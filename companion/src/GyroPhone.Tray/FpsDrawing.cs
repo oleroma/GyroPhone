@@ -6,9 +6,10 @@ namespace GyroPhone.Tray;
 
 /// <summary>
 /// The FPS overlay (docs/spec/pc-overlays.md): the game's frames per second big, then 1% low, jumps and the
-/// worst frame of the last minute, and the last 10 seconds of frame times as a strip with jumps as dots. Its
-/// edge lights in the jump colour for a second after a jump. While Diagnostics is on, "● DIAG" and how long
-/// show top left ("● DIAG 4:12"), and under the frame times a graph of the link's last 60 s.
+/// worst frame of the last minute, the last 60 seconds of fps as a graph (each second's slowest frame a fainter
+/// line), and the last 10 seconds of frame times as a strip with jumps as dots. Its edge lights in the jump colour
+/// for a second after a jump. While Diagnostics is on, "● DIAG" and how long show top left ("● DIAG 4:12").
+/// The link's graph is the Connection overlay's (<see cref="LinkDrawing"/>).
 /// </summary>
 internal static class FpsDrawing
 {
@@ -19,6 +20,7 @@ internal static class FpsDrawing
     {
         var text = Color.FromArgb(s.Color("text"));
         var line = Color.FromArgb(s.Color("line"));
+        var fpsLine = Color.FromArgb(s.Color("graph"));
         var jump = Color.FromArgb(s.Color("jump"));
         var panel = Color.FromArgb(s.Color("panel"));
         if (panel.A > 0) g.FillRectangle(panel, area);
@@ -59,9 +61,7 @@ internal static class FpsDrawing
         if (test != null) g.DrawText(TestText(test), headPx, true, jump, head, TextAlign.Near, TextAlign.Center);
         var body = new RectangleF(inner.X, inner.Y + headH, inner.Width, inner.Height - headH);
 
-        // While a test records, the link's last 60 s get a graph under the frame times.
-        var link = test != null ? scene.FpsLink : null;
-        float graphsH = strip ? body.Height * (link != null ? 0.55f : 0.45f) : 0f;
+        float graphsH = strip ? body.Height * 0.58f : 0f;
         float textH = body.Height - graphsH;
         float bigPx = Math.Clamp(textH * 0.55f, 10f, 120f);
         float subPx = Math.Clamp(textH * 0.18f, 8f, 28f);
@@ -71,9 +71,11 @@ internal static class FpsDrawing
         if (strip)
         {
             var graphs = new RectangleF(body.X, body.Y + textH + pad / 2, body.Width, graphsH - pad / 2);
-            var frames = link != null ? new RectangleF(graphs.X, graphs.Y, graphs.Width, graphs.Height / 2 - pad / 4) : graphs;
+            // The 60 s fps graph on top, the 10 s frame times under it.
+            var history = new RectangleF(graphs.X, graphs.Y, graphs.Width, graphs.Height * 0.55f - pad / 4);
+            var frames = new RectangleF(graphs.X, graphs.Y + graphs.Height * 0.55f + pad / 4, graphs.Width, graphs.Height * 0.45f - pad / 4);
+            if (f is { PerSecond.Length: > 0 } && watching) FpsGraph(g, history, f.PerSecond, f.SlowestPerSecond, fpsLine, text);
             if (f is { Recent.Length: > 1 } && watching) Strip(g, frames, f.Recent, line, jump, text);
-            if (link != null) LinkStrip(g, new RectangleF(graphs.X, graphs.Y + graphs.Height / 2 + pad / 4, graphs.Width, graphs.Height / 2 - pad / 4), link, line, jump, text);
         }
 
         // A jump in the last second lights the edge.
@@ -81,44 +83,11 @@ internal static class FpsDrawing
             g.DrawRectangle(jump, Math.Max(2f, pad / 2), RectangleF.Inflate(area, -pad / 4, -pad / 4));
     }
 
-    /// <summary>"● DIAG 1:12": Diagnostics is on, for how long (the link graph shows under it meanwhile).</summary>
+    /// <summary>"● DIAG 1:12": Diagnostics is on, for how long.</summary>
     internal static string TestText(RecordingView r)
     {
         double elapsed = Math.Max(0, r.Elapsed);
         return $"● DIAG {(int)elapsed / 60}:{(int)elapsed % 60:00}";
-    }
-
-    /// <summary>The link's last 60 s, a bar per second as high as its latest packet's delay (0 to 100 ms); lost packets,
-    /// phone pauses or let-go keys make it full height in the jump colour. The newest second's latency is written over it.</summary>
-    private static void LinkStrip(ICanvas g, RectangleF r, IReadOnlyList<LinkSecond> seconds, Color line, Color jump, Color text)
-    {
-        if (r.Height < 8) return;
-        g.DrawLine(Color.FromArgb(60, text), 1f, new PointF(r.X, r.Bottom - 1), new PointF(r.Right, r.Bottom - 1));
-        float label = Math.Clamp(r.Height * 0.3f, 7f, 13f);
-        var dim = Color.FromArgb(text.A * 2 / 3, text);
-        if (seconds.Count == 0)
-        {
-            g.DrawText("link: waiting for the phone", label, false, dim, r, TextAlign.Near, TextAlign.Near);
-            return;
-        }
-        const int Span = 60;
-        float w = r.Width / Span;
-        long newest = seconds[^1].AtUs;
-        foreach (var sec in seconds)
-        {
-            int age = (int)((newest - sec.AtUs + 500_000) / 1_000_000);
-            if (age >= Span) continue;
-            float x = r.Right - (age + 1) * w;
-            bool bad = sec.Lost > 0 || sec.Gaps > 0 || sec.Releases > 0;
-            float k = bad ? 1f : Math.Clamp(sec.MaxLateMs / 100f, 0f, 1f);
-            if (!bad && sec.Late == 0) k = 0.04f; // a clean second: a stub
-            g.FillRectangle(bad ? jump : sec.Late > 0 ? line : Color.FromArgb(90, line), new RectangleF(x + w * 0.15f, r.Bottom - 1 - (r.Height - 2) * k, w * 0.7f, (r.Height - 2) * k));
-        }
-        var last = seconds[^1];
-        string now = last.LatP50Ms >= 0
-            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"link {last.LatP50Ms:0.0} ms · p99 {last.LatP99Ms:0} · late {last.Late}")
-            : $"link · late {last.Late}";
-        g.DrawText(now, label, false, dim, r, TextAlign.Near, TextAlign.Near);
     }
 
     private static bool JumpedLately(Frame[] frames)
@@ -128,6 +97,61 @@ internal static class FpsDrawing
         for (int i = frames.Length - 1; i >= 0 && frames[i].AtUs > from; i--)
             if (frames[i].Jump) return true;
         return false;
+    }
+
+    /// <summary>
+    /// The last 60 seconds of fps, newest at the right edge, as the System overlay's graphs: filled under the fps, each
+    /// second's slowest frame (as fps) a fainter line below it. The scale fits the minute's best second (at least 60),
+    /// with a faint guide at 60 fps and the top's value written in the corner.
+    /// </summary>
+    private static void FpsGraph(ICanvas g, RectangleF r, float[] fps, float[] slowest, Color color, Color text)
+    {
+        if (r.Height < 8 || fps.Length < 2) return;
+        float top = 60f;
+        foreach (float v in fps)
+            if (!float.IsNaN(v) && v > top) top = v;
+        // A round top: 60, 90, 120, 150… so the scale doesn't wobble with every second.
+        top = MathF.Ceiling(top * 1.05f / 30f) * 30f;
+        g.DrawRectangle(Color.FromArgb(40, text), 1f, r);
+        float Y(float v) => r.Bottom - r.Height * Math.Clamp(v / top, 0f, 1f);
+        if (top > 60f) g.DrawLine(Color.FromArgb(28, text), 1f, new PointF(r.X, Y(60f)), new PointF(r.Right, Y(60f)));
+        float step = r.Width / (fps.Length - 1);
+        Series(g, r, slowest, step, Y, Color.FromArgb(color.A * 110 / 255, color), false);
+        Series(g, r, fps, step, Y, color, true);
+        float label = Math.Clamp(r.Height * 0.28f, 7f, 12f);
+        g.DrawText($"{top:0}", label, false, Color.FromArgb(text.A / 2, text), RectangleF.Inflate(r, -2, -1), TextAlign.Far, TextAlign.Near);
+    }
+
+    /// <summary>One line of <see cref="FpsGraph"/>, broken where a second is NaN; filled below when <paramref name="fill"/>.</summary>
+    private static void Series(ICanvas g, RectangleF r, float[] values, float step, Func<float, float> y, Color color, bool fill)
+    {
+        var pts = new List<PointF>(values.Length);
+        void Flush()
+        {
+            if (pts.Count >= 2)
+            {
+                if (fill)
+                {
+                    var area = new PointF[pts.Count + 2];
+                    pts.CopyTo(area);
+                    area[^2] = new PointF(pts[^1].X, r.Bottom);
+                    area[^1] = new PointF(pts[0].X, r.Bottom);
+                    g.FillPolygon(Color.FromArgb(color.A * 70 / 255, color), area);
+                }
+                g.DrawLines(color, fill ? 1.5f : 1f, [.. pts]);
+            }
+            pts.Clear();
+        }
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (float.IsNaN(values[i]))
+            {
+                Flush();
+                continue;
+            }
+            pts.Add(new PointF(r.Right - (values.Length - 1 - i) * step, y(values[i])));
+        }
+        Flush();
     }
 
     /// <summary>The frames as a line: the longest frame in each pixel column, so every hitch shows at any width.</summary>

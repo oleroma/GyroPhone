@@ -134,10 +134,23 @@ public sealed class PerfMonitor : IDisposable
         RaiseShowsLink();
     }
 
-    /// <summary>The Performance page is shown or an FPS overlay is on: they show the link's seconds, so the engine counts them.</summary>
+    /// <summary>The Performance page is shown or a Connection overlay is on: they show the link's seconds, so the engine counts them.</summary>
     public bool ShowsLink
     {
-        get { lock (_lock) return _checking || _watch; }
+        get { lock (_lock) return _checking || _linkShown; }
+    }
+
+    private bool _linkShown;
+
+    /// <summary>A Connection overlay is on (or not): it shows the link's seconds.</summary>
+    public void WatchLink(bool on)
+    {
+        lock (_lock)
+        {
+            if (_linkShown == on) return;
+            _linkShown = on;
+        }
+        RaiseShowsLink();
     }
 
     /// <summary><see cref="ShowsLink"/> may have changed (raised on the thread that changed it).</summary>

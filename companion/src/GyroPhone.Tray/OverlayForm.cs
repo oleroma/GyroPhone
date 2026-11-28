@@ -19,13 +19,13 @@ namespace GyroPhone.Tray;
 /// </summary>
 internal sealed class OverlayForm : Form
 {
-    /// <summary>The game's frames for FPS overlays (set once by the tray app): the view, the game's name and the watcher's state.</summary>
-    /// <summary>The link's last 60 seconds, for the FPS overlay while a test records.</summary>
-    public static Func<IReadOnlyList<GyroPhone.Host.Perf.LinkSecond>>? FpsLinkSource;
+    /// <summary>The link's last 60 seconds and Diagnostics' time (null while off), for Connection overlays (set once by the tray app).</summary>
+    public static Func<(IReadOnlyList<GyroPhone.Host.Perf.LinkSecond>, GyroPhone.Host.Perf.RecordingView?)>? LinkSource;
     /// <summary>The System overlay's numbers (the PC's last 60 seconds of load).</summary>
     public static Func<GyroPhone.Host.Perf.SystemView>? SystemSource;
     // The System overlay's second last drawn.
     private int _drawnSystem = -1;
+    /// <summary>The game's frames for FPS overlays (set once by the tray app): the view, the game's name, the watcher's state and Diagnostics' time.</summary>
     public static Func<(GyroPhone.Host.Perf.FrameView, string?, GyroPhone.Host.Perf.FrameWatchState, GyroPhone.Host.Perf.RecordingView?)>? FpsSource;
 
     private readonly OverlayHost _engine;
@@ -837,6 +837,12 @@ internal sealed class OverlayForm : Form
         // The FPS overlay shows nothing of the phone: it draws only on a change of its own settings, and 4 times a second.
         bool isFps = Settings is { Kind: OverlayKind.Fps };
         if (isFps) changed = _dirty || now - _lastDrawTicks >= FpsDrawing.EveryMs;
+        // The Connection overlay likewise: twice a second, enough for a bar a second and its "● DIAG" time.
+        if (Settings is { Kind: OverlayKind.Link })
+        {
+            isFps = true;
+            changed = _dirty || now - _lastDrawTicks >= LinkDrawing.EveryMs;
+        }
         // The System overlay draws when a new second comes, or its settings change.
         if (Settings is { Kind: OverlayKind.System })
         {
@@ -945,7 +951,7 @@ internal sealed class OverlayForm : Form
     {
         var rf = _engine.Ui.OverlayRestFade;
         // The FPS and Keys overlays don't show the phone: they never fade with it.
-        bool resting = ClickThrough && Settings is not { Kind: OverlayKind.Fps or OverlayKind.Keys or OverlayKind.System } && _engine.OverlayResting(_id);
+        bool resting = ClickThrough && Settings is not { Kind: OverlayKind.Fps or OverlayKind.Keys or OverlayKind.System or OverlayKind.Link } && _engine.OverlayResting(_id);
         float target = resting ? Math.Clamp(rf.FadeTo, 0.05f, 1f) : 1f;
         float was = _restFade;
         long dtMs = _restFadeAt == 0 ? 0 : Math.Clamp(now - _restFadeAt, 0, 100);
@@ -1033,8 +1039,9 @@ internal sealed class OverlayForm : Form
         if (Settings is { Kind: OverlayKind.Fps } && FpsSource is { } fps)
         {
             (_scene.Fps, _scene.FpsGame, _scene.FpsState, _scene.FpsTest) = fps();
-            _scene.FpsLink = _scene.FpsTest != null ? FpsLinkSource?.Invoke() : null;
         }
+        if (Settings is { Kind: OverlayKind.Link } && LinkSource is { } link)
+            (_scene.Link, _scene.FpsTest) = link();
         _scene.SystemLoad = Settings is { Kind: OverlayKind.System } ? SystemSource?.Invoke() : null;
         _drawnSystem = _scene.SystemLoad?.Version ?? -1;
         double start = _clock.Elapsed.TotalMilliseconds;

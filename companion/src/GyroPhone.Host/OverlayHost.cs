@@ -140,6 +140,7 @@ public sealed class OverlayHost
             else if (kind == OverlayKind.Graph) (o.Width, o.Height) = (420, 115);
             else if (kind == OverlayKind.Keys) (o.Width, o.Height) = (240, 220);
             else if (kind == OverlayKind.System) (o.Width, o.Height) = (280, 300);
+            else if (kind == OverlayKind.Link) (o.Width, o.Height) = (300, 110);
             else if (kind != OverlayKind.Phone) o.Width = o.Height = 260;
             _ui.Overlays.Add(o);
             Changed();

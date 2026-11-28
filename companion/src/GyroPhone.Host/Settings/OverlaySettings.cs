@@ -75,7 +75,7 @@ public enum OverlayKind
     Disk,
     /// <summary>A see-through sphere seen from a fixed angle, a laser at its centre shining out of the phone's back onto its inside.</summary>
     Laser,
-    /// <summary>The game's frames per second, 1% low and jumps, with a frame-time strip; the only thing that watches the game's frames.</summary>
+    /// <summary>The game's frames per second, 1% low and jumps, with the last 60 s of fps as a graph and a frame-time strip; the only thing that watches the game's frames.</summary>
     Fps,
     /// <summary>Yaw, pitch and roll arcs, lit while that axis moves the mouse, dim while a ratchet pauses it.</summary>
     Ring,
@@ -88,6 +88,8 @@ public enum OverlayKind
     Keys,
     /// <summary>The PC's load: processor, memory and each graphics card's load and memory, with the last 60 s as graphs.</summary>
     System,
+    /// <summary>The phone link's last 60 s, a bar a second (late packets, losses, pauses), with its latency now.</summary>
+    Link,
 }
 
 public enum OverlayShape
@@ -392,9 +394,13 @@ public sealed class OverlaySettings
     [JsonIgnore]
     public bool WantsSamples => FollowsSamples || Kind == OverlayKind.Graph;
 
-    /// <summary>It turns with the phone (the FPS overlay, Ratchet ring, Speed graph and Keys overlay don't).</summary>
+    /// <summary>It turns with the phone (the FPS, Connection, System, Keys overlays, Ratchet ring and Speed graph don't).</summary>
     [JsonIgnore]
-    public bool Turns => Kind is not (OverlayKind.Fps or OverlayKind.Ring or OverlayKind.Graph or OverlayKind.Keys or OverlayKind.System);
+    public bool Turns => Kind is not (OverlayKind.Fps or OverlayKind.Ring or OverlayKind.Graph or OverlayKind.Keys or OverlayKind.System or OverlayKind.Link);
+
+    /// <summary>It shows nothing of the phone's pose (the FPS, Connection and System overlays): it never needs the pose packets.</summary>
+    [JsonIgnore]
+    public bool PoseFree => Kind is OverlayKind.Fps or OverlayKind.System or OverlayKind.Link;
 
     /// <summary>System overlay: the rows it shows (<see cref="SystemRowIds"/>), in that order whatever the list's.</summary>
     public List<string> SystemRows { get; set; } = [.. SystemRowIds];
@@ -634,6 +640,7 @@ public sealed class OverlaySettings
         OverlayKind.Graph => GraphColors,
         OverlayKind.Keys => KeysColors,
         OverlayKind.System => SystemColors,
+        OverlayKind.Link => LinkColors,
         _ => shape switch
         {
             null => ShapeColors,
@@ -654,6 +661,7 @@ public sealed class OverlaySettings
         OverlayKind.Graph => "Speed graph",
         OverlayKind.Keys => "Keys",
         OverlayKind.System => "System",
+        OverlayKind.Link => "Connection",
         _ => "Bubble disk",
     };
 
@@ -750,8 +758,17 @@ public sealed class OverlaySettings
     private static readonly OverlayColor[] FpsColors =
     [
         new("text", "Numbers", 0xFFFFFFFF),
+        new("graph", "FPS graph", 0xFF8FE39A),
         new("line", "Frame times", 0xFF7CC4FF),
         new("jump", "Jumps", 0xFFFF5A5A),
+        new("panel", "Panel", 0x99000000),
+    ];
+
+    private static readonly OverlayColor[] LinkColors =
+    [
+        new("text", "Numbers", 0xFFFFFFFF),
+        new("line", "Late packets", 0xFF7CC4FF),
+        new("jump", "Lost or paused", 0xFFFF5A5A),
         new("panel", "Panel", 0x99000000),
     ];
 

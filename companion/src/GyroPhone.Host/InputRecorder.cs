@@ -534,7 +534,7 @@ public sealed class InputRecorder
     /// </summary>
     private bool EventAllowed()
     {
-        // No lines written (a Link test watch or an FPS overlay without Diagnostics): no text made either.
+        // No lines written (a Link test watch or a Connection overlay without Diagnostics): no text made either.
         if (!WriteLines) return false;
         if (_sEvents >= MaxEventsPerSecond)
         {

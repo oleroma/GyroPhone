@@ -142,10 +142,10 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _system = new SystemMonitor(_log.Write, GpuCards.Infos);
         OverlayForm.SystemSource = () => _system.View;
         OverlayForm.FpsSource = () => (_perf.View(), _perf.GameName, _perf.State, _perf.Recording);
-        OverlayForm.FpsLinkSource = () =>
+        OverlayForm.LinkSource = () =>
         {
             long now = _clock.NowUs;
-            return _perf.Link.Between(now - 61_000_000, now + 1_000_000);
+            return (_perf.Link.Between(now - 61_000_000, now + 1_000_000), _perf.Recording);
         };
         _input.Event += OnInputEvent;
         _input.Connected += OnInputConnected;
@@ -1348,7 +1348,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     }
 
     /// <summary>An overlay window that needs the phone's data is open (its pose, or the Keys overlay's keys; the FPS overlay needs nothing from the phone).</summary>
-    private bool PoseOverlaysOpen() => _overlayForms.Keys.Any(id => OverlayOf(id) is not { Kind: OverlayKind.Fps or OverlayKind.System });
+    private bool PoseOverlaysOpen() => _overlayForms.Keys.Any(id => OverlayOf(id) is not { PoseFree: true });
 
     private void ApplyOverlays()
     {
@@ -1375,6 +1375,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         if (_shortcutsActive != _overlays.Ui.Overlays.Count > 0) ApplyShortcuts();
         // The game's frames are watched only while an FPS overlay is on.
         _perf.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.Fps && o.Shown));
+        // The link's seconds are counted for it only while a Connection overlay is on (or the Performance page shows).
+        _perf.WatchLink(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.Link && o.Shown));
         // The PC's load is read only while a System overlay is on.
         _system.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown));
         OverlaysChanged();

@@ -6,7 +6,7 @@ namespace GyroPhone.Host.Settings;
 /// <summary>Persisted host settings (%APPDATA%\GyroPhone\settings.json). byte[] fields serialize as base64.</summary>
 public sealed class HostSettings
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public int Version { get; set; } = CurrentVersion;
     public byte[] HostId { get; set; } = [];
@@ -91,6 +91,7 @@ public sealed class HostSettings
             Diagnostics = false;
             migrated = true;
         }
+        bool splitFps = Version < 3;
         Version = CurrentVersion;
         PairedPhones ??= [];
         CatchUpMs = ClampCatchUpMs(CatchUpMs);
@@ -126,7 +127,36 @@ public sealed class HostSettings
             o.Colors ??= [];
             o.MigrateOld();
         }
+        if (splitFps && AddConnectionOverlays()) migrated = true;
         return migrated;
+    }
+
+    /// <summary>
+    /// Earlier builds' FPS overlay also showed the link's graph (while Diagnostics was on); it is the Connection
+    /// overlay's now. Each FPS overlay gets one just under it, as wide, shown as it is. Returns whether any was added.
+    /// </summary>
+    private bool AddConnectionOverlays()
+    {
+        var fps = Overlays.Where(o => o.Kind == OverlayKind.Fps).ToList();
+        foreach (var f in fps)
+        {
+            var c = new OverlaySettings
+            {
+                Kind = OverlayKind.Link,
+                Shown = f.Shown,
+                Background = f.Background,
+                BehindWindows = f.BehindWindows,
+                Opacity = f.Opacity,
+                Width = f.Width,
+                Height = 110,
+                X = f.X,
+                Y = f.X < 0 && f.Y < 0 ? -1 : f.Y + f.Height + 8,
+            };
+            if (f.Colors.TryGetValue("panel", out var panel)) c.Colors["panel"] = panel;
+            if (f.Colors.TryGetValue("text", out var text)) c.Colors["text"] = text;
+            Overlays.Insert(Overlays.IndexOf(f) + 1, c);
+        }
+        return fps.Count > 0;
     }
 
     public static HostSettings CreateDefault(string hostName)

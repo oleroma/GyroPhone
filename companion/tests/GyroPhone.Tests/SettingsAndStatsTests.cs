@@ -228,6 +228,33 @@ public sealed class SettingsAndStatsTests : IDisposable
     }
 
     [Fact]
+    public void OldFpsOverlayGetsAConnectionOverlayUnderItOnce()
+    {
+        Directory.CreateDirectory(_dir);
+        var path = Path.Combine(_dir, "settings.json");
+        var id = Convert.ToBase64String(new byte[16]);
+        File.WriteAllText(path, $$"""
+            { "Version": 2, "HostId": "{{id}}", "HostName": "PC", "Overlays": [
+              { "Id": "p", "Kind": "Phone", "Shown": true },
+              { "Id": "f", "Kind": "Fps", "Shown": true, "X": 100, "Y": 50, "Width": 260, "Height": 200 },
+              { "Id": "g", "Kind": "Fps", "Shown": false } ] }
+            """);
+        var s = new SettingsStore(path).Load("PC");
+        Assert.Equal(HostSettings.CurrentVersion, s.Version);
+        Assert.Equal(new[] { "p", "f", "", "g", "" }, s.Overlays.Select(o => o.Kind == OverlayKind.Link ? "" : o.Id));
+        var c = s.Overlays[2];
+        Assert.True(c.Shown);
+        Assert.Equal((100, 258, 260), (c.X, c.Y, c.Width));
+        var unplaced = s.Overlays[4];
+        Assert.False(unplaced.Shown);
+        Assert.Equal((-1, -1), (unplaced.X, unplaced.Y));
+
+        // Saved and read again: no more are added.
+        new SettingsStore(path).Save(s);
+        Assert.Equal(5, new SettingsStore(path).Load("PC").Overlays.Count);
+    }
+
+    [Fact]
     public void OldRatchetSettingsCarryOverAndAreNotWrittenBack()
     {
         Directory.CreateDirectory(_dir);

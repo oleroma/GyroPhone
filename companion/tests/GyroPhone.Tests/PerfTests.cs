@@ -54,6 +54,27 @@ public class PerfTests
     }
 
     [Fact]
+    public void FpsGraphHasASecondEachUpToTheNewestFrame()
+    {
+        var s = Stats();
+        s.Present(Game, 0);
+        s.Tick(Game, 0);
+        // 5 s at 100 fps, then 5 s at 50 fps.
+        long t = Frames(s, Game, 10_000, 500, 10);
+        t = Frames(s, Game, t + 10_000, 250, 20);
+        var v = s.View(t);
+        Assert.Equal(FrameStats.HistorySeconds, v.PerSecond.Length);
+        Assert.Equal(FrameStats.HistorySeconds, v.SlowestPerSecond.Length);
+        // Newest on the right: 50 fps, then 100 fps further back, nothing before the first frame.
+        Assert.InRange(v.PerSecond[^1], 49, 51);
+        Assert.InRange(v.PerSecond[^7], 99, 101);
+        Assert.True(float.IsNaN(v.PerSecond[0]));
+        Assert.True(float.IsNaN(v.PerSecond[^12]));
+        Assert.InRange(v.SlowestPerSecond[^1], 49, 51);
+        Assert.Empty(FrameView.None.PerSecond);
+    }
+
+    [Fact]
     public void APauseIsNotAFrame()
     {
         var s = Stats();

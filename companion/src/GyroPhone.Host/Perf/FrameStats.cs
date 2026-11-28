@@ -11,9 +11,15 @@ public readonly record struct Frame(long AtUs, float Ms, bool Jump);
 /// <param name="Jumps">Jumps in the last minute.</param>
 /// <param name="WorstMs">The longest frame in the last minute.</param>
 /// <param name="Recent">The last <see cref="FrameStats.GraphUs"/> of frames, oldest first.</param>
-public sealed record FrameView(int Pid, bool Focused, double Fps, double Low1Fps, int Jumps, double WorstMs, Frame[] Recent)
+/// <param name="PerSecond">
+/// The last <see cref="FrameStats.HistorySeconds"/> seconds up to the newest frame, oldest first: frames in each
+/// (NaN before the game's first frame); empty without a game.
+/// </param>
+/// <param name="SlowestPerSecond">The same seconds' longest frame each, as frames per second (NaN with none).</param>
+public sealed record FrameView(int Pid, bool Focused, double Fps, double Low1Fps, int Jumps, double WorstMs, Frame[] Recent,
+    float[] PerSecond, float[] SlowestPerSecond)
 {
-    public static readonly FrameView None = new(0, false, 0, 0, 0, 0, []);
+    public static readonly FrameView None = new(0, false, 0, 0, 0, 0, [], [], []);
 }
 
 /// <summary>
@@ -36,6 +42,8 @@ public sealed class FrameStats
     /// <summary>How much the graph shows.</summary>
     public const long GraphUs = 10_000_000;
     private const long KeepUs = 60_000_000;
+    /// <summary>Seconds the FPS overlay's graph shows.</summary>
+    public const int HistorySeconds = 60;
     /// <summary>Frames this much older than now count as stopped (more than the watcher's delivery delay).</summary>
     private const long StaleUs = 1_500_000;
 
@@ -148,6 +156,11 @@ public sealed class FrameStats
             // The second up to the newest frame; none for a game that stopped showing frames.
             long newest = _frames.Count > 0 ? _lastUs : -1;
             long secondFrom = newest >= nowUs - StaleUs ? newest - 1_000_000 : long.MaxValue;
+            // The graph's seconds end at the newest frame while frames come (as the number does), else now.
+            long end = newest >= nowUs - StaleUs ? newest : nowUs;
+            var perSecond = new float[HistorySeconds];
+            var longest = new float[HistorySeconds];
+            long first = _frames.Count > 0 ? _frames.Peek().AtUs - (long)(_frames.Peek().Ms * 1000) : end;
             foreach (var f in _frames)
             {
                 if (f.AtUs > secondFrom) fps++;
@@ -155,8 +168,21 @@ public sealed class FrameStats
                 if (f.Jump) jumps++;
                 if (f.Ms > worst) worst = f.Ms;
                 all.Add(f.Ms);
+                long back = end - f.AtUs;
+                if (back < 0 || back >= HistorySeconds * 1_000_000L) continue;
+                int i = HistorySeconds - 1 - (int)(back / 1_000_000);
+                perSecond[i]++;
+                if (f.Ms > longest[i]) longest[i] = f.Ms;
             }
-            return new FrameView(_game, _focused, fps, Low1Fps(all), jumps, worst, [.. recent]);
+            var slowest = new float[HistorySeconds];
+            for (int i = 0; i < HistorySeconds; i++)
+            {
+                // A second that ended before the game's first frame wasn't watched.
+                long secondEnd = end - (HistorySeconds - 1 - i) * 1_000_000L;
+                if (secondEnd <= first) perSecond[i] = float.NaN;
+                slowest[i] = longest[i] > 0 ? 1000f / longest[i] : float.NaN;
+            }
+            return new FrameView(_game, _focused, fps, Low1Fps(all), jumps, worst, [.. recent], perSecond, slowest);
         }
     }
 
