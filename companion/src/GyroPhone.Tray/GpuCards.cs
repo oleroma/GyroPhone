@@ -14,7 +14,20 @@ namespace GyroPhone.Tray;
 internal static class GpuCards
 {
     /// <summary>One card: its adapter (the caller disposes it), name, id, and whether it is integrated.</summary>
-    public readonly record struct Card(IDXGIAdapter1 Adapter, string Name, long Luid, bool Integrated);
+    public readonly record struct Card(IDXGIAdapter1 Adapter, string Name, long Luid, bool Integrated, double Dedicated, double Shared);
+
+    /// <summary>The cards for the System overlay (names, kinds, memory sizes), none opened; empty when they can't be listed.</summary>
+    public static IReadOnlyList<GyroPhone.Host.Perf.GpuInfo> Infos()
+    {
+        var cards = List();
+        var infos = new List<GyroPhone.Host.Perf.GpuInfo>(cards.Count);
+        foreach (var c in cards)
+        {
+            infos.Add(new(c.Luid, c.Name, c.Integrated, c.Dedicated, c.Shared));
+            c.Adapter.Dispose();
+        }
+        return infos;
+    }
 
     public enum PickResult
     {
@@ -100,7 +113,7 @@ internal static class GpuCards
             bool integrated = d.VendorId == NvidiaVendor ? false
                 : hybrid ? luid == saver
                 : AskIntegrated(adapter, luid, d);
-            cards.Add(new Card(adapter, d.Description.Trim(), luid, integrated));
+            cards.Add(new Card(adapter, d.Description.Trim(), luid, integrated, (double)(ulong)d.DedicatedVideoMemory, (double)(ulong)d.SharedSystemMemory));
         }
         return cards;
     }

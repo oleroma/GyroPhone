@@ -62,6 +62,8 @@ internal sealed class OverlayScene
     public GyroPhone.Host.Perf.RecordingView? FpsTest;
     /// <summary>While a test records: the link's last 60 seconds, oldest first.</summary>
     public IReadOnlyList<GyroPhone.Host.Perf.LinkSecond>? FpsLink;
+    /// <summary>The System overlay: the PC's last 60 seconds of load.</summary>
+    public GyroPhone.Host.Perf.SystemView? SystemLoad;
 }
 
 /// <summary>
@@ -229,6 +231,11 @@ internal static class OverlayRenderer
         if (settings.Kind == OverlayKind.Fps)
         {
             FpsDrawing.Draw(g, new RectangleF(0, 0, size.Width, size.Height), scene, settings);
+            return;
+        }
+        if (settings.Kind == OverlayKind.System)
+        {
+            SystemDrawing.Draw(g, new RectangleF(0, 0, size.Width, size.Height), scene, settings);
             return;
         }
         if (settings.Kind == OverlayKind.Keys)

@@ -86,6 +86,8 @@ public enum OverlayKind
     /// held and fades out when let go, with a row for each stick that sends something.
     /// </summary>
     Keys,
+    /// <summary>The PC's load: processor, memory and each graphics card's load and memory, with the last 60 s as graphs.</summary>
+    System,
 }
 
 public enum OverlayShape
@@ -392,7 +394,13 @@ public sealed class OverlaySettings
 
     /// <summary>It turns with the phone (the FPS overlay, Ratchet ring, Speed graph and Keys overlay don't).</summary>
     [JsonIgnore]
-    public bool Turns => Kind is not (OverlayKind.Fps or OverlayKind.Ring or OverlayKind.Graph or OverlayKind.Keys);
+    public bool Turns => Kind is not (OverlayKind.Fps or OverlayKind.Ring or OverlayKind.Graph or OverlayKind.Keys or OverlayKind.System);
+
+    /// <summary>System overlay: the rows it shows (<see cref="SystemRowIds"/>), in that order whatever the list's.</summary>
+    public List<string> SystemRows { get; set; } = [.. SystemRowIds];
+
+    /// <summary>The System overlay's rows: processor, memory, integrated and dedicated graphics cards.</summary>
+    public static readonly string[] SystemRowIds = ["cpu", "ram", "igpu", "dgpu"];
 
     /// <summary>Keys overlay: how long a let-go key's row takes to fade out, ms (0 = gone at once; up to 2000).</summary>
     public int KeysFadeMs { get; set; } = 400;
@@ -625,6 +633,7 @@ public sealed class OverlaySettings
         OverlayKind.Ring => RingColors,
         OverlayKind.Graph => GraphColors,
         OverlayKind.Keys => KeysColors,
+        OverlayKind.System => SystemColors,
         _ => shape switch
         {
             null => ShapeColors,
@@ -644,6 +653,7 @@ public sealed class OverlaySettings
         OverlayKind.Ring => "Ratchet ring",
         OverlayKind.Graph => "Speed graph",
         OverlayKind.Keys => "Keys",
+        OverlayKind.System => "System",
         _ => "Bubble disk",
     };
 
@@ -742,6 +752,14 @@ public sealed class OverlaySettings
         new("text", "Numbers", 0xFFFFFFFF),
         new("line", "Frame times", 0xFF7CC4FF),
         new("jump", "Jumps", 0xFFFF5A5A),
+        new("panel", "Panel", 0x99000000),
+    ];
+
+    private static readonly OverlayColor[] SystemColors =
+    [
+        new("text", "Numbers", 0xFFFFFFFF),
+        new("load", "Load", 0xFF7CC4FF),
+        new("memory", "Memory", 0xFFFFB74D),
         new("panel", "Panel", 0x99000000),
     ];
 

@@ -46,6 +46,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     private readonly Pairing _pairing;
     /// <summary>The Performance page's frame watcher and test records (logs\perf).</summary>
     private readonly PerfMonitor _perf;
+    // The System overlay's numbers: read only while one is on.
+    private readonly SystemMonitor _system;
     private readonly NetArrivalWatch _net;
     private readonly AbTest _ab;
 
@@ -137,6 +139,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         {
             if (_debug.Enabled) _debug.Add(DebugTrace.Kind.Note, line);
         };
+        _system = new SystemMonitor(_log.Write, GpuCards.Infos);
+        OverlayForm.SystemSource = () => _system.View;
         OverlayForm.FpsSource = () => (_perf.View(), _perf.GameName, _perf.State, _perf.Recording);
         OverlayForm.FpsLinkSource = () =>
         {
@@ -1344,7 +1348,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     }
 
     /// <summary>An overlay window that needs the phone's data is open (its pose, or the Keys overlay's keys; the FPS overlay needs nothing from the phone).</summary>
-    private bool PoseOverlaysOpen() => _overlayForms.Keys.Any(id => OverlayOf(id) is not { Kind: OverlayKind.Fps });
+    private bool PoseOverlaysOpen() => _overlayForms.Keys.Any(id => OverlayOf(id) is not { Kind: OverlayKind.Fps or OverlayKind.System });
 
     private void ApplyOverlays()
     {
@@ -1371,6 +1375,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         if (_shortcutsActive != _overlays.Ui.Overlays.Count > 0) ApplyShortcuts();
         // The game's frames are watched only while an FPS overlay is on.
         _perf.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.Fps && o.Shown));
+        // The PC's load is read only while a System overlay is on.
+        _system.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown));
         OverlaysChanged();
         foreach (var f in _overlayForms.Values)
         {
@@ -2038,6 +2044,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             _refreshSoon?.Stop();
             _updater.Dispose();
             _perf.Dispose();
+            _system.Dispose();
             _net.Dispose();
             if (_overlays.TakeDirty() is { } json) _uiStore.WriteAtomic(json);
             _debug.SetOn(false, "exit");
