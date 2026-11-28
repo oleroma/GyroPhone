@@ -249,6 +249,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _pacer = new OverlayPacer(TickOverlays, OverlayWantHz, OverlayScreenHz, OverlaysBusy, _log.Write);
         _overlays.Published = _pacer.Wake;
         GpuDevice.SetChoice(_overlays.Ui.OverlayGpu);
+        ApplyWindowRendering(_overlays.Ui.OverlayGpu);
         ApplyOverlays(); // shown last time: shown again
         try
         {
@@ -631,7 +632,21 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         if (_overlays.Ui.OverlayGpu == gpu) return;
         _overlays.Change(s => s.OverlayGpu = gpu);
         GpuDevice.SetChoice(gpu);
+        ApplyWindowRendering(gpu);
         Refresh();
+    }
+
+    /// <summary>
+    /// The settings windows (WPF) draw through Direct3D 9, which loads every card's driver, the laptop's dedicated one too,
+    /// so that card lists the companion and can't sleep. With an integrated choice they draw on the CPU instead (a few
+    /// small redraws while a window is open; nothing while none is). A driver already loaded stays until the companion
+    /// restarts, so a change takes full effect then.
+    /// </summary>
+    private void ApplyWindowRendering(OverlayGpu gpu)
+    {
+        bool integrated = gpu is OverlayGpu.Integrated or OverlayGpu.IntegratedOnly;
+        System.Windows.Media.RenderOptions.ProcessRenderMode = integrated
+            ? System.Windows.Interop.RenderMode.SoftwareOnly : System.Windows.Interop.RenderMode.Default;
     }
 
     public void ToggleUseInputDriver()
