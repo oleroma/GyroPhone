@@ -113,7 +113,8 @@ public sealed class SystemMonitor : IDisposable
             var dedicated = ByCard(_dedicated);
             var shared = ByCard(_shared);
             // The cards' names and sizes: listed again every 30 s, and at once (5 s apart at most) when an unknown card counts.
-            bool unknown = dedicated.Keys.Concat(loads.Keys).Any(l => !cards.Any(k => k.Luid == l));
+            var known = cards;
+            bool unknown = dedicated.Keys.Concat(loads.Keys).Any(l => !known.Any(k => k.Luid == l));
             if (now - cardsAt > 30_000 || unknown && now - cardsAt > 5_000)
             {
                 cardsAt = now;
