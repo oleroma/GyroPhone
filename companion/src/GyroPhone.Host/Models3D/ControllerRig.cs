@@ -354,9 +354,9 @@ public sealed class RigState
             if (grp.Motion == ControllerRig.Motion.Rock)
             {
                 var was = _arms[g];
-                var now = new Vector4(Fade(was.X, armsLit.X, dt), Fade(was.Y, armsLit.Y, dt), Fade(was.Z, armsLit.Z, dt), Fade(was.W, armsLit.W, dt));
-                if (now != was) moving = true;
-                _arms[g] = now;
+                var faded = new Vector4(Fade(was.X, armsLit.X, dt), Fade(was.Y, armsLit.Y, dt), Fade(was.Z, armsLit.Z, dt), Fade(was.W, armsLit.W, dt));
+                if (faded != was) moving = true;
+                _arms[g] = faded;
             }
             moving |= _a[g].Step(ta, dt, hz, damping);
             moving |= _b[g].Step(tb, dt, hz, damping);
