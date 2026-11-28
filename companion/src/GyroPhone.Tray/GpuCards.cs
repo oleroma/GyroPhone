@@ -26,6 +26,9 @@ internal static class GpuCards
         Unknown,
     }
 
+    // The last cards and pick logged (logged again only when it changes).
+    private static string? _lastSeen;
+
     // Integrated or not, by card (asking makes a small device, so once per card).
     private static readonly Dictionary<long, bool> Kinds = [];
 
@@ -44,16 +47,19 @@ internal static class GpuCards
         }
         if (cards.Count == 0) return (null, PickResult.Unknown);
         int i = OverlayGpuPick.Choose(choice, cards.Select(c => c.Integrated).ToList());
+        string seen = string.Join(", ", cards.Select(c => $"{c.Name} ({(c.Integrated ? "integrated" : "dedicated")})"))
+            + $"; {OverlayGpuPick.Name(choice)} picks {(i < 0 ? "none" : cards[i].Name)}";
+        if (Interlocked.Exchange(ref _lastSeen, seen) != seen) GpuDevice.Log?.Invoke("overlay: cards: " + seen);
         for (int k = 0; k < cards.Count; k++)
             if (k != i) cards[k].Adapter.Dispose();
         return i < 0 ? (null, PickResult.NoCard) : (cards[i], PickResult.Card);
     }
 
     /// <summary>
-    /// The hardware cards, fastest first (no software renderer). Told integrated or dedicated without opening any of them:
+    /// The hardware cards, fastest first (no software renderer). Told integrated or dedicated without opening a dedicated one:
     /// opening a card (even to ask) loads its driver into the companion, and a laptop's dedicated card then counts the
-    /// companion as running on it and can't sleep. With two or more cards, Windows' power-saving order puts the integrated
-    /// one first; only a lone card is opened to ask (it is the one drawn on anyway).
+    /// companion as running on it and can't sleep. With switchable graphics, Windows' power-saving order puts the integrated
+    /// one first; otherwise each card that isn't NVIDIA's is asked whether it shares the PC's memory.
     /// </summary>
     private static List<Card> List()
     {
@@ -87,10 +93,13 @@ internal static class GpuCards
         var cards = new List<Card>();
         foreach (var (adapter, d, luid) in found)
         {
-            bool integrated = found.Count >= 2
-                // The power-saving one, when it isn't also the fastest (two cards of one kind: both dedicated).
-                ? luid == saver && saver != found[0].Luid && d.VendorId != NvidiaVendor
-                : d.VendorId != NvidiaVendor && AskIntegrated(adapter, luid, d);
+            // With switchable graphics Windows puts the integrated card first by power and the dedicated one first by
+            // speed. Where both orders agree (a laptop whose screen is wired to the dedicated card, a desktop), the order
+            // says nothing: each card that isn't NVIDIA's is asked (that loads only its own driver), NVIDIA's is dedicated.
+            bool hybrid = found.Count >= 2 && saver != 0 && saver != found[0].Luid;
+            bool integrated = d.VendorId == NvidiaVendor ? false
+                : hybrid ? luid == saver
+                : AskIntegrated(adapter, luid, d);
             cards.Add(new Card(adapter, d.Description.Trim(), luid, integrated));
         }
         return cards;
@@ -101,7 +110,7 @@ internal static class GpuCards
 
     private static long LuidOf(AdapterDescription1 d) => ((long)d.Luid.HighPart << 32) | d.Luid.LowPart;
 
-    /// <summary>A lone card: whether it shares the PC's memory (Direct3D's unified memory flag), asked once.</summary>
+    /// <summary>A card (never NVIDIA's): whether it shares the PC's memory (Direct3D's unified memory flag), asked once.</summary>
     private static bool AskIntegrated(IDXGIAdapter1 adapter, long luid, AdapterDescription1 d)
     {
         lock (Kinds)
