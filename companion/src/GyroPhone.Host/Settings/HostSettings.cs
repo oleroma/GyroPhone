@@ -60,6 +60,8 @@ public sealed class HostSettings
     /// before Rust was the default keeps the choice written in it.
     /// </summary>
     public bool RustInput { get; set; } = true;
+    /// <summary>"Graphics card" on Performance › Overlays: which card draws the overlays (<see cref="Settings.OverlayGpu"/>).</summary>
+    public OverlayGpu OverlayGpu { get; set; } = OverlayGpu.Integrated;
     /// <summary>"Use this PC's keys for Press a key" on the App page: off, the PC's keyboard, mouse and controller are never read for it.</summary>
     public bool PressKeyListen { get; set; } = true;
     /// <summary>"Notify when the phone listens for a key" on the App page: a tray notification each time the phone's "Press a key" opens.</summary>
@@ -256,3 +258,51 @@ public sealed class PairedPhone
 [JsonSerializable(typeof(HostSettings))]
 [JsonSerializable(typeof(OverlaySettings))]
 internal sealed partial class HostSettingsJson : JsonSerializerContext;
+
+/// <summary>
+/// "Graphics card" for the overlays (Performance › Overlays): which card draws them on a PC with two, such as a laptop with
+/// switchable graphics. A choice that allows no card present (an "only" one) hides the overlays until that card is back.
+/// </summary>
+public enum OverlayGpu
+{
+    /// <summary>The integrated card (the power-saving one), or the dedicated one on a PC without it. The default.</summary>
+    Integrated,
+    IntegratedOnly,
+    /// <summary>The dedicated card, or the integrated one while it is off (a laptop's Eco mode).</summary>
+    DedicatedElseIntegrated,
+    DedicatedOnly,
+}
+
+/// <summary>Picks the card for <see cref="OverlayGpu"/>.</summary>
+public static class OverlayGpuPick
+{
+    /// <summary>
+    /// The card to draw on: an index into <paramref name="integrated"/> (each card there, fastest first, says whether it is
+    /// integrated), or −1 when the choice allows none of them.
+    /// </summary>
+    public static int Choose(OverlayGpu choice, IReadOnlyList<bool> integrated)
+    {
+        int firstIntegrated = -1, firstDedicated = -1;
+        for (int i = 0; i < integrated.Count; i++)
+        {
+            if (integrated[i]) { if (firstIntegrated < 0) firstIntegrated = i; }
+            else if (firstDedicated < 0) firstDedicated = i;
+        }
+        return choice switch
+        {
+            OverlayGpu.IntegratedOnly => firstIntegrated,
+            OverlayGpu.DedicatedOnly => firstDedicated,
+            OverlayGpu.DedicatedElseIntegrated => firstDedicated >= 0 ? firstDedicated : firstIntegrated,
+            _ => firstIntegrated >= 0 ? firstIntegrated : firstDedicated,
+        };
+    }
+
+    /// <summary>The choice's name as the settings show it.</summary>
+    public static string Name(OverlayGpu choice) => choice switch
+    {
+        OverlayGpu.IntegratedOnly => "Integrated only",
+        OverlayGpu.DedicatedElseIntegrated => "Dedicated, else integrated",
+        OverlayGpu.DedicatedOnly => "Dedicated only",
+        _ => "Integrated",
+    };
+}

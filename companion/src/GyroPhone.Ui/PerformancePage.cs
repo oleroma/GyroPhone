@@ -34,6 +34,8 @@ internal sealed class PerformancePage : Page
     private readonly CheckBox _rustInput;
     private readonly TextBlock _programSub;
     private readonly TextBlock _routeSub;
+    private readonly Seg<OverlayGpu> _overlayGpu;
+    private readonly TextBlock _overlayGpuSub;
     private readonly TextBlock _logPath;
     private readonly TextBlock _buttonsSub;
     private readonly TextBlock _busyLine, _diagSub, _abSub;
@@ -204,6 +206,24 @@ internal sealed class PerformancePage : Page
         pb.Children.Add(_rustInput);
         _root.Children.Add(program);
 
+        // Overlays: which graphics card draws them
+        var (ovl, ob) = Parts.Card("Overlays");
+        ob.Children.Add(Parts.Text("Graphics card"));
+        _overlayGpu = new Seg<OverlayGpu>(app.SetOverlayGpu, true,
+            (OverlayGpuPick.Name(OverlayGpu.Integrated), OverlayGpu.Integrated),
+            (OverlayGpuPick.Name(OverlayGpu.IntegratedOnly), OverlayGpu.IntegratedOnly),
+            (OverlayGpuPick.Name(OverlayGpu.DedicatedElseIntegrated), OverlayGpu.DedicatedElseIntegrated),
+            (OverlayGpuPick.Name(OverlayGpu.DedicatedOnly), OverlayGpu.DedicatedOnly));
+        _overlayGpu.View.Margin = new Thickness(0, 8, 0, 4);
+        ob.Children.Add(_overlayGpu.View);
+        _overlayGpuSub = Parts.Text("", "Sub");
+        ob.Children.Add(_overlayGpuSub);
+        ob.Children.Add(Parts.Text("Which graphics card draws the overlays on a PC with two, such as a laptop with switchable graphics. " +
+            "Integrated (the default) leaves the dedicated card to the game; a PC without an integrated one uses its dedicated card. " +
+            "When a laptop's Eco mode switches the dedicated card off, Dedicated, else integrated moves the overlays to the integrated one " +
+            "and back when it is on again; with an Only choice the overlays hide until their card is there. The overlays move at once.", "Hint"));
+        _root.Children.Add(ovl);
+
         // The companion's own log
         var (debug, db) = Parts.Card("Log");
         _logPath = Parts.Text("", "Sub");
@@ -248,6 +268,10 @@ internal sealed class PerformancePage : Page
             ?? (v.RustInput == RustInputState.NotInBuild ? "The original input program runs. This build was made without the Rust one."
                 : v.InputProgram == null ? "Starting…"
                 : $"Running now: the {(v.InputProgram == "Rust" ? "Rust" : "original")} input program.");
+        _overlayGpu.Set(v.OverlayGpu);
+        _overlayGpuSub.Text = v.OverlayGpuInUse == null
+            ? $"Overlays hidden: no {(v.OverlayGpu == OverlayGpu.DedicatedOnly ? "dedicated" : "integrated")} card is on now."
+            : v.OverlayGpuInUse.Length == 0 ? "No overlay is drawing yet." : $"Drawing on {v.OverlayGpuInUse}.";
         _logPath.Text = $"Log: {v.LogPath}";
         var p = _app.Perf;
         var s = v.Status;

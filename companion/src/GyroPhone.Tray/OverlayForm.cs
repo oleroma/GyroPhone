@@ -72,6 +72,8 @@ internal sealed class OverlayForm : Form
     // This window's next try at a new graphics card surface, and whether its handle is being made
     // again for one (a swap-chain window).
     private long _gpuRetryAt;
+    // The card change (GpuDevice.Generation) this window last saw: a new one lets it try the card again at once.
+    private int _gpuGeneration = GpuDevice.Generation;
     private bool _recreating;
     // This window showed a swap chain before its surface failed: its next try makes its handle
     // again for a new swap chain, not a copied surface.
@@ -320,7 +322,7 @@ internal sealed class OverlayForm : Form
             _direct = false;
             _recreating = false;
             bool gpuOff = GpuOff;
-            bool tryDirect = !gpuOff && (_directTry || !DirectBroken);
+            bool tryDirect = !gpuOff && !GpuDevice.NoCard && (_directTry || !DirectBroken);
             _directTry = false;
             if (tryDirect)
             {
@@ -374,7 +376,7 @@ internal sealed class OverlayForm : Form
                     SetWindowLongPtr(Handle, GwlExStyle, new IntPtr(ex0));
                 }
             }
-            if (!_direct && !gpuOff)
+            if (!_direct && !gpuOff && !GpuDevice.NoCard)
             {
                 try
                 {
@@ -1022,6 +1024,17 @@ internal sealed class OverlayForm : Form
             _scene.FpsLink = _scene.FpsTest != null ? FpsLinkSource?.Invoke() : null;
         }
         double start = _clock.Elapsed.TotalMilliseconds;
+        // The overlays' card changed (Graphics card, Eco mode): every wait for a card starts over.
+        int generation = GpuDevice.Generation;
+        if (generation != _gpuGeneration)
+        {
+            _gpuGeneration = generation;
+            _gpuRetryAt = 0;
+            _gpuOffUntil = 0;
+            _gpuFailures.Clear();
+            Interlocked.Exchange(ref _directRetryAt, 0);
+            Volatile.Write(ref _directFailures, 0);
+        }
         // Another window found the shared device lost: move to the new one now (not a failure of this window's).
         if (_gpuSurface is { Lost: true })
         {
@@ -1036,7 +1049,7 @@ internal sealed class OverlayForm : Form
         // A window drawing with the CPU (its surface failed, or the graphics card was off) tries the
         // graphics card again now and then. A window that showed a swap chain makes its handle again
         // for a new one (OnHandleCreated); the others make a new copied surface here.
-        if (_gpuSurface == null && !_direct && !_recreating && _lastDrawTicks >= _gpuRetryAt && !GpuOff)
+        if (_gpuSurface == null && !_direct && !_recreating && _lastDrawTicks >= _gpuRetryAt && !GpuOff && !GpuDevice.NoCard)
         {
             if (_wasDirect && !DirectBroken)
             {
@@ -1087,6 +1100,15 @@ internal sealed class OverlayForm : Form
             _surface = new DibSurface(width, height);
         }
         var g = _surface.Graphics;
+        // No card the Graphics card choice allows (Dedicated only in Eco mode): nothing shows until one is back.
+        if (GpuDevice.NoCard)
+        {
+            g.Clear(Color.Transparent);
+            g.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
+            Present(hwnd, _surface.Dc, width, height);
+            Count(start);
+            return;
+        }
         try
         {
             if (Settings is { } settings)
@@ -1181,6 +1203,14 @@ internal sealed class OverlayForm : Form
     private void GpuFailed(Exception e)
     {
         long now = Environment.TickCount64;
+        // No card the choice allows: wait for a card change (no retries, no CPU drawing).
+        if (e is GpuDevice.NoCardException)
+        {
+            _log($"overlay: {e.Message}, hidden until it is back");
+            _gpuRetryAt = long.MaxValue;
+            DropGpuSurface();
+            return;
+        }
         // Its device already found lost by another window: just move to the new one.
         if (_gpuSurface is { Lost: true })
         {

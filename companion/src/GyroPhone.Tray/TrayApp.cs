@@ -92,6 +92,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         _log = new FileLog();
         Gpu3D.Log = m => _log.Write(m);
+        GpuDevice.Log = m => _log.Write(m);
         _exePath = Environment.ProcessPath ?? Application.ExecutablePath;
         _startUs = _clock.NowUs;
         _ui = new Control();
@@ -247,6 +248,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         GcWatch.NameCurrentThread("window thread");
         _pacer = new OverlayPacer(TickOverlays, OverlayWantHz, OverlayScreenHz, OverlaysBusy, _log.Write);
         _overlays.Published = _pacer.Wake;
+        GpuDevice.SetChoice(_overlays.Ui.OverlayGpu);
         ApplyOverlays(); // shown last time: shown again
         try
         {
@@ -556,7 +558,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             !RustInput.InThisBuild ? RustInputState.NotInBuild : _overlays.Ui.RustInput ? RustInputState.On : RustInputState.Off,
             !_input.Attached || _input.Hello is not { } hello ? null : hello.Version.EndsWith(RustInput.VersionSuffix, StringComparison.Ordinal) ? "Rust" : "Original",
             _rustInputNote,
-            AbText());
+            AbText(),
+            _overlays.Ui.OverlayGpu,
+            GpuDevice.NoCard ? null : GpuDevice.InUse);
     }
 
     private string? AbText()
@@ -619,6 +623,14 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _rustInputNote = null;
         _log.Write($"input program: {(on ? "Rust" : "original")} chosen on the Performance page");
         _input.SetRust(on);
+        Refresh();
+    }
+
+    public void SetOverlayGpu(OverlayGpu gpu)
+    {
+        if (_overlays.Ui.OverlayGpu == gpu) return;
+        _overlays.Change(s => s.OverlayGpu = gpu);
+        GpuDevice.SetChoice(gpu);
         Refresh();
     }
 

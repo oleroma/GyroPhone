@@ -54,7 +54,10 @@ public sealed record CompanionView(
     // Why the Rust input program was switched off by GP itself, until the switch is used again.
     string? RustInputNote = null,
     // Diagnostics' A/B test now ("Phase 3, B: input program C#, 1:20 left"), or null when none runs.
-    string? AbTest = null);
+    string? AbTest = null,
+    // "Graphics card" on Performance › Overlays, and the card the overlays draw on now (null: none the choice allows).
+    OverlayGpu OverlayGpu = OverlayGpu.Integrated,
+    string? OverlayGpuInUse = "");
 
 /// <summary>"Use the Rust input program" on Performance › Input program.</summary>
 public enum RustInputState
@@ -131,6 +134,8 @@ public interface ICompanion
     void SetCatchUpMs(int ms);
     /// <summary>"Use input driver" (Performance › Keyboard and mouse): the input driver instead of SendInput, when it is installed.</summary>
     void ToggleUseInputDriver();
+    /// <summary>"Graphics card" (Performance › Overlays): which card draws the overlays; they move to it at once.</summary>
+    void SetOverlayGpu(OverlayGpu gpu);
     /// <summary>
     /// "Use the Rust input program" (Performance › Input program): the input process runs as the Rust program instead
     /// of the original one. Switching restarts the input process: everything held is let go and the phone reconnects.

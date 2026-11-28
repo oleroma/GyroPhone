@@ -38,12 +38,38 @@ internal sealed class GpuDevice
     private readonly IDXGIDevice1? _dxgi1;
     private int _swapChains;
 
+    /// <summary>The card this device is on (its adapter's id), 0 when Windows picked it.</summary>
+    public readonly long Luid;
+
     private GpuDevice()
     {
-        D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport,
-            [Vortice.Direct3D.FeatureLevel.Level_11_1, Vortice.Direct3D.FeatureLevel.Level_11_0, Vortice.Direct3D.FeatureLevel.Level_10_1, Vortice.Direct3D.FeatureLevel.Level_10_0],
-            out var d3d).CheckError();
-        D3D = d3d ?? throw new InvalidOperationException("no Direct3D device");
+        var (card, pick) = GpuCards.Pick(Choice);
+        try
+        {
+            if (card is { } c)
+            {
+                // A card picked by its adapter: the driver type must be Unknown then.
+                D3D11.D3D11CreateDevice(c.Adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, Levels, out var d).CheckError();
+                D3D = d ?? throw new InvalidOperationException("no Direct3D device");
+                Luid = c.Luid;
+            }
+            else if (pick == GpuCards.PickResult.NoCard)
+            {
+                throw new NoCardException(Choice);
+            }
+            else
+            {
+                // The cards couldn't be listed (an old Windows): the one Windows picks, as before.
+                D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, Levels, out var d).CheckError();
+                D3D = d ?? throw new InvalidOperationException("no Direct3D device");
+            }
+        }
+        finally
+        {
+            card?.Adapter.Dispose();
+        }
+        InUse = card is { } u ? $"{u.Name} ({(u.Integrated ? "integrated" : "dedicated")})" : "the card Windows picks";
+        Log?.Invoke($"overlay: drawing on {InUse}, Graphics card {OverlayGpuPick.Name(Choice)}");
         try
         {
             Dxgi = D3D.QueryInterface<IDXGIDevice>();
@@ -59,6 +85,71 @@ internal sealed class GpuDevice
             DisposeAll();
             throw;
         }
+    }
+
+    private static readonly Vortice.Direct3D.FeatureLevel[] Levels =
+        [Vortice.Direct3D.FeatureLevel.Level_11_1, Vortice.Direct3D.FeatureLevel.Level_11_0, Vortice.Direct3D.FeatureLevel.Level_10_1, Vortice.Direct3D.FeatureLevel.Level_10_0];
+
+    /// <summary>The companion's log (the card chosen, and changes of it).</summary>
+    public static Action<string>? Log;
+
+    /// <summary>"Graphics card" (Performance › Overlays): which card the overlays draw on.</summary>
+    public static OverlayGpu Choice { get; private set; } = OverlayGpu.Integrated;
+
+    /// <summary>The card the overlays draw on now ("AMD Radeon(TM) Graphics (integrated)"), for the settings; empty before any.</summary>
+    public static string InUse { get; private set; } = "";
+
+    /// <summary>
+    /// The choice allows none of the cards there now (Dedicated only while a laptop's Eco mode has the dedicated card off):
+    /// the overlays draw nothing until a card change or another choice (<see cref="Generation"/>) brings one.
+    /// </summary>
+    public static volatile bool NoCard;
+
+    /// <summary>Counts the changes of card (a choice, a card turned on or off): windows waiting for a card try again on a new one.</summary>
+    public static int Generation => Volatile.Read(ref _generation);
+    private static int _generation;
+
+    /// <summary>No card the choice allows is there.</summary>
+    public sealed class NoCardException(OverlayGpu choice) : Exception($"no card for Graphics card {OverlayGpuPick.Name(choice)}");
+
+    /// <summary>
+    /// Sets the overlays' card (at start and from the setting): if it differs from the one in use, the device is retired and
+    /// every window moves to the new one. Starts watching for cards turned on and off (Eco mode).
+    /// </summary>
+    public static void SetChoice(OverlayGpu choice)
+    {
+        bool changed;
+        lock (Gate)
+        {
+            changed = Choice != choice;
+            Choice = choice;
+        }
+        GpuCards.Watch(CardsChanged);
+        if (changed) Log?.Invoke($"overlay: Graphics card set to {OverlayGpuPick.Name(choice)}");
+        Recheck(changed);
+    }
+
+    // A card was turned on or off (Eco mode, a driver update): move if the choice now picks another one.
+    private static void CardsChanged()
+    {
+        Log?.Invoke("overlay: the graphics cards changed");
+        Recheck(false);
+    }
+
+    /// <summary>Which card the choice picks now; retires the device when that is not the one in use (or when <paramref name="force"/>).</summary>
+    private static void Recheck(bool force)
+    {
+        var (card, pick) = GpuCards.Pick(Choice);
+        long want = card?.Luid ?? 0;
+        card?.Adapter.Dispose();
+        NoCard = pick == GpuCards.PickResult.NoCard;
+        if (NoCard) InUse = "";
+        lock (Gate)
+        {
+            if (_current != null && (force || pick == GpuCards.PickResult.NoCard || (pick == GpuCards.PickResult.Card && _current.Luid != want)))
+                _current = null;
+        }
+        Interlocked.Increment(ref _generation);
     }
 
     /// <summary>The overlays' drawing on the graphics chip, against other programs' (-7 to 7, 0 normal).</summary>
