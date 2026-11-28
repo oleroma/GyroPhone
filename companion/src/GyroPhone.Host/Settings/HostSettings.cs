@@ -61,7 +61,7 @@ public sealed class HostSettings
     /// </summary>
     public bool RustInput { get; set; } = true;
     /// <summary>"Graphics card" on Performance › Overlays: which card draws the overlays (<see cref="Settings.OverlayGpu"/>).</summary>
-    public OverlayGpu OverlayGpu { get; set; } = OverlayGpu.Integrated;
+    public OverlayGpu OverlayGpu { get; set; } = OverlayGpu.ScreensCard;
     /// <summary>"Use this PC's keys for Press a key" on the App page: off, the PC's keyboard, mouse and controller are never read for it.</summary>
     public bool PressKeyListen { get; set; } = true;
     /// <summary>"Notify when the phone listens for a key" on the App page: a tray notification each time the phone's "Press a key" opens.</summary>
@@ -265,12 +265,18 @@ internal sealed partial class HostSettingsJson : JsonSerializerContext;
 /// </summary>
 public enum OverlayGpu
 {
-    /// <summary>The integrated card (the power-saving one), or the dedicated one on a PC without it. The default.</summary>
+    /// <summary>The integrated card (the power-saving one), or the dedicated one on a PC without it.</summary>
     Integrated,
     IntegratedOnly,
     /// <summary>The dedicated card, or the integrated one while it is off (a laptop's Eco mode).</summary>
     DedicatedElseIntegrated,
     DedicatedOnly,
+    /// <summary>
+    /// Each overlay on the card its screen is wired to, so Windows never copies its pictures from one card to the other;
+    /// a dedicated card is used only while an overlay is on a screen it drives (it is on for that screen anyway).
+    /// Where the screen's card isn't known, as Integrated. The default.
+    /// </summary>
+    ScreensCard,
 }
 
 /// <summary>Picks the card for <see cref="OverlayGpu"/>.</summary>
@@ -280,8 +286,10 @@ public static class OverlayGpuPick
     /// The card to draw on: an index into <paramref name="integrated"/> (each card there, fastest first, says whether it is
     /// integrated), or −1 when the choice allows none of them.
     /// </summary>
-    public static int Choose(OverlayGpu choice, IReadOnlyList<bool> integrated)
+    /// <param name="screen">The card the overlay's screen is wired to (an index there), or −1 when not known; only Screen's card uses it.</param>
+    public static int Choose(OverlayGpu choice, IReadOnlyList<bool> integrated, int screen = -1)
     {
+        if (choice == OverlayGpu.ScreensCard && screen >= 0 && screen < integrated.Count) return screen;
         int firstIntegrated = -1, firstDedicated = -1;
         for (int i = 0; i < integrated.Count; i++)
         {
@@ -303,6 +311,7 @@ public static class OverlayGpuPick
         OverlayGpu.IntegratedOnly => "Integrated only",
         OverlayGpu.DedicatedElseIntegrated => "Dedicated, else integrated",
         OverlayGpu.DedicatedOnly => "Dedicated only",
+        OverlayGpu.ScreensCard => "Screen's card",
         _ => "Integrated",
     };
 }

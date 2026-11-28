@@ -56,7 +56,7 @@ public sealed record CompanionView(
     // Diagnostics' A/B test now ("Phase 3, B: input program C#, 1:20 left"), or null when none runs.
     string? AbTest = null,
     // "Graphics card" on Performance › Overlays, and the card the overlays draw on now (null: none the choice allows).
-    OverlayGpu OverlayGpu = OverlayGpu.Integrated,
+    OverlayGpu OverlayGpu = OverlayGpu.ScreensCard,
     string? OverlayGpuInUse = "");
 
 /// <summary>"Use the Rust input program" on Performance › Input program.</summary>

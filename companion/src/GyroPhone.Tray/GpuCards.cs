@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using GyroPhone.Host.Settings;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -42,11 +43,17 @@ internal static class GpuCards
     // The last cards and pick logged (logged again only when it changes).
     private static string? _lastSeen;
 
+    // The cards listed last (by id), for Listed.
+    private static long[] _listed = [];
+
+    /// <summary>Whether card <paramref name="luid"/> was there when the cards were last listed.</summary>
+    public static bool Listed(long luid) => Array.IndexOf(Volatile.Read(ref _listed), luid) >= 0;
+
     // Integrated or not, by card (asking makes a small device, so once per card).
     private static readonly Dictionary<long, bool> Kinds = [];
 
-    /// <summary>The card <paramref name="choice"/> picks now.</summary>
-    public static (Card? Card, PickResult Result) Pick(OverlayGpu choice)
+    /// <summary>The card <paramref name="choice"/> picks now, for a window on a screen wired to card <paramref name="screen"/> (0 = not known).</summary>
+    public static (Card? Card, PickResult Result) Pick(OverlayGpu choice, long screen = 0)
     {
         List<Card> cards;
         try
@@ -59,9 +66,9 @@ internal static class GpuCards
             return (null, PickResult.Unknown);
         }
         if (cards.Count == 0) return (null, PickResult.Unknown);
-        int i = OverlayGpuPick.Choose(choice, cards.Select(c => c.Integrated).ToList());
-        string seen = string.Join(", ", cards.Select(c => $"{c.Name} ({(c.Integrated ? "integrated" : "dedicated")})"))
-            + $"; {OverlayGpuPick.Name(choice)} picks {(i < 0 ? "none" : cards[i].Name)}";
+        int i = OverlayGpuPick.Choose(choice, cards.Select(c => c.Integrated).ToList(), cards.FindIndex(c => c.Luid == screen && screen != 0));
+        string seen = string.Join(", ", cards.Select(c => $"{c.Name} ({(c.Integrated ? "integrated" : "dedicated")}, {c.Luid:x})"))
+            + $"; {OverlayGpuPick.Name(choice)}{(choice == OverlayGpu.ScreensCard ? $" (screen on {screen:x})" : "")} picks {(i < 0 ? "none" : cards[i].Name)}";
         if (Interlocked.Exchange(ref _lastSeen, seen) != seen) GpuDevice.Log?.Invoke("overlay: cards: " + seen);
         for (int k = 0; k < cards.Count; k++)
             if (k != i) cards[k].Adapter.Dispose();
@@ -115,6 +122,7 @@ internal static class GpuCards
                 : AskIntegrated(adapter, luid, d);
             cards.Add(new Card(adapter, d.Description.Trim(), luid, integrated, (double)(ulong)d.DedicatedVideoMemory, (double)(ulong)d.SharedSystemMemory));
         }
+        Volatile.Write(ref _listed, [.. cards.Select(c => c.Luid)]);
         return cards;
     }
 
@@ -148,6 +156,130 @@ internal static class GpuCards
         lock (Kinds) Kinds[luid] = integrated;
         return integrated;
     }
+
+    // The card each screen is wired to, by monitor (found again after a card or screen change).
+    private static readonly Dictionary<IntPtr, long> Screens = [];
+
+    /// <summary>Forgets which card each screen is on (cards or screens changed).</summary>
+    public static void ForgetScreens()
+    {
+        lock (Screens) Screens.Clear();
+    }
+
+    /// <summary>
+    /// The card the screen showing <paramref name="hwnd"/> (most of it) is wired to, by its id, or 0 when not known. Asks
+    /// Windows' display setup (the card that scans the screen out), not DXGI, which on a laptop with switchable graphics can
+    /// list a screen under the card the program runs on. No card is opened.
+    /// </summary>
+    public static long ScreenOf(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return 0;
+        IntPtr monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor == IntPtr.Zero) return 0;
+        lock (Screens)
+            if (Screens.TryGetValue(monitor, out long known)) return known;
+        long luid = 0;
+        try
+        {
+            luid = AdapterOfMonitor(monitor);
+        }
+        catch (Exception e)
+        {
+            GpuDevice.Log?.Invoke($"overlay: the screen's graphics card not found: {e.GetType().Name}: {e.Message}");
+        }
+        lock (Screens) Screens[monitor] = luid;
+        GpuDevice.Log?.Invoke($"overlay: screen {monitor:x} is on card {luid:x}");
+        return luid;
+    }
+
+    // The display setup's source for the monitor's GDI name (\\.\DISPLAY2): its adapter's id.
+    private static long AdapterOfMonitor(IntPtr monitor)
+    {
+        var mi = new MonitorInfoEx { Size = (uint)Marshal.SizeOf<MonitorInfoEx>() };
+        if (!GetMonitorInfoW(monitor, ref mi)) return 0;
+        if (GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out uint np, out uint nm) != 0 || np == 0) return 0;
+        var paths = new PathInfo[np];
+        var modes = new ModeInfo[nm];
+        if (QueryDisplayConfig(QdcOnlyActivePaths, ref np, paths, ref nm, modes, IntPtr.Zero) != 0) return 0;
+        for (int i = 0; i < np; i++)
+        {
+            var name = new SourceName
+            {
+                Type = DeviceInfoGetSourceName,
+                Size = (uint)Marshal.SizeOf<SourceName>(),
+                AdapterLow = paths[i].SourceAdapterLow,
+                AdapterHigh = paths[i].SourceAdapterHigh,
+                Id = paths[i].SourceId,
+            };
+            if (DisplayConfigGetDeviceInfo(ref name) != 0) continue;
+            if (string.Equals(name.GdiName, mi.Device, StringComparison.OrdinalIgnoreCase))
+                return ((long)paths[i].SourceAdapterHigh << 32) | paths[i].SourceAdapterLow;
+        }
+        return 0;
+    }
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const uint QdcOnlyActivePaths = 2;
+    private const uint DeviceInfoGetSourceName = 1;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MonitorInfoEx
+    {
+        public uint Size;
+        public int ML, MT, MR, MB, WL, WT, WR, WB;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string Device;
+    }
+
+    // DISPLAYCONFIG_PATH_INFO: source (adapter, id, mode, status), target (adapter, id, mode, output, rotation, scaling,
+    // refresh num/den, scan line order, available, status), flags: 72 bytes.
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PathInfo
+    {
+        public uint SourceAdapterLow;
+        public int SourceAdapterHigh;
+        public uint SourceId, SourceMode, SourceStatus;
+        public uint TargetAdapterLow;
+        public int TargetAdapterHigh;
+        public uint TargetId, TargetMode, Output, Rotation, Scaling, RefreshNum, RefreshDen, ScanLine;
+        public int Available;
+        public uint TargetStatus, Flags;
+    }
+
+    // DISPLAYCONFIG_MODE_INFO: 64 bytes, not read.
+    [StructLayout(LayoutKind.Sequential, Size = 64)]
+    private struct ModeInfo
+    {
+        public uint InfoType;
+    }
+
+    // DISPLAYCONFIG_SOURCE_DEVICE_NAME: header (type, size, adapter, id), then the GDI name.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SourceName
+    {
+        public uint Type, Size, AdapterLow;
+        public int AdapterHigh;
+        public uint Id;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string GdiName;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfoEx info);
+
+    [DllImport("user32.dll")]
+    private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+
+    [DllImport("user32.dll")]
+    private static extern int QueryDisplayConfig(uint flags, ref uint paths, [Out] PathInfo[] pathArray, ref uint modes, [Out] ModeInfo[] modeArray, IntPtr topology);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int DisplayConfigGetDeviceInfo(ref SourceName info);
 
     // Watching for cards turned on and off: Windows signals the event, a pool thread calls back.
     private static IDXGIFactory7? _watchFactory;

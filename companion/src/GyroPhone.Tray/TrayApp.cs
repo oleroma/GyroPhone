@@ -648,7 +648,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     /// </summary>
     private void ApplyWindowRendering(OverlayGpu gpu)
     {
-        bool integrated = gpu is OverlayGpu.Integrated or OverlayGpu.IntegratedOnly;
+        bool integrated = gpu is OverlayGpu.Integrated or OverlayGpu.IntegratedOnly or OverlayGpu.ScreensCard;
         System.Windows.Media.RenderOptions.ProcessRenderMode = integrated
             ? System.Windows.Interop.RenderMode.SoftwareOnly : System.Windows.Interop.RenderMode.Default;
     }

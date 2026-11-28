@@ -384,7 +384,7 @@ internal sealed class OverlayForm : Form
             {
                 try
                 {
-                    _gpuSurface = new GpuSurface();
+                    _gpuSurface = new GpuSurface(window: _hwnd);
                 }
                 catch (Exception ex)
                 {
@@ -1074,7 +1074,7 @@ internal sealed class OverlayForm : Form
             {
                 try
                 {
-                    _gpuSurface = new GpuSurface();
+                    _gpuSurface = new GpuSurface(window: _hwnd);
                 }
                 catch (Exception e)
                 {

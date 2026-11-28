@@ -14,6 +14,7 @@ public class OverlayGpuPickTests
     [InlineData(OverlayGpu.IntegratedOnly, 1, 0, -1)]
     [InlineData(OverlayGpu.DedicatedElseIntegrated, 0, 0, 0)]
     [InlineData(OverlayGpu.DedicatedOnly, 0, -1, 0)]
+    [InlineData(OverlayGpu.ScreensCard, 1, 0, 0)]
     public void PicksTheCardTheChoiceAllows(OverlayGpu choice, int laptop, int eco, int desktop)
     {
         Assert.Equal(laptop, OverlayGpuPick.Choose(choice, Laptop));
@@ -23,5 +24,14 @@ public class OverlayGpuPickTests
     }
 
     [Fact]
-    public void TheDefaultIsIntegrated() => Assert.Equal(OverlayGpu.Integrated, new HostSettings().OverlayGpu);
+    public void ScreensCardPicksTheScreensCard()
+    {
+        Assert.Equal(0, OverlayGpuPick.Choose(OverlayGpu.ScreensCard, Laptop, screen: 0));  // a monitor on the NVIDIA card
+        Assert.Equal(1, OverlayGpuPick.Choose(OverlayGpu.ScreensCard, Laptop, screen: 1));  // the laptop's own screen
+        Assert.Equal(1, OverlayGpuPick.Choose(OverlayGpu.ScreensCard, Laptop, screen: -1)); // not known: as Integrated
+        Assert.Equal(1, OverlayGpuPick.Choose(OverlayGpu.Integrated, Laptop, screen: 0));   // only Screen's card looks at it
+    }
+
+    [Fact]
+    public void TheDefaultIsScreensCard() => Assert.Equal(OverlayGpu.ScreensCard, new HostSettings().OverlayGpu);
 }

@@ -210,6 +210,7 @@ internal sealed class PerformancePage : Page
         var (ovl, ob) = Parts.Card("Overlays");
         ob.Children.Add(Parts.Text("Graphics card"));
         _overlayGpu = new Seg<OverlayGpu>(app.SetOverlayGpu, true,
+            (OverlayGpuPick.Name(OverlayGpu.ScreensCard), OverlayGpu.ScreensCard),
             (OverlayGpuPick.Name(OverlayGpu.Integrated), OverlayGpu.Integrated),
             (OverlayGpuPick.Name(OverlayGpu.IntegratedOnly), OverlayGpu.IntegratedOnly),
             (OverlayGpuPick.Name(OverlayGpu.DedicatedElseIntegrated), OverlayGpu.DedicatedElseIntegrated),
@@ -219,7 +220,10 @@ internal sealed class PerformancePage : Page
         _overlayGpuSub = Parts.Text("", "Sub");
         ob.Children.Add(_overlayGpuSub);
         ob.Children.Add(Parts.Text("Which graphics card draws the overlays on a PC with two, such as a laptop with switchable graphics. " +
-            "Integrated (the default) leaves the dedicated card to the game; a PC without an integrated one uses its dedicated card. " +
+            "Screen's card (the default) draws each overlay on the card its screen is wired to, so Windows never copies its pictures " +
+            "from one card to the other: on a laptop, overlays on its own screen use the integrated card, and the dedicated card " +
+            "only draws overlays on a monitor plugged into it (it is on for that monitor anyway). " +
+            "Integrated leaves the dedicated card to the game, wherever the overlays are; a PC without an integrated one uses its dedicated card. " +
             "When a laptop's Eco mode switches the dedicated card off, Dedicated, else integrated moves the overlays to the integrated one " +
             "and back when it is on again; with an Only choice the overlays hide until their card is there. The overlays move at once.", "Hint"));
         _root.Children.Add(ovl);
