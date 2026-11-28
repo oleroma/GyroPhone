@@ -6,8 +6,8 @@ namespace GyroPhone.Tray;
 
 /// <summary>
 /// The PC's graphics cards, for the overlays' "Graphics card" (<see cref="OverlayGpu"/>): listed by Windows fastest first
-/// (DXGI's high-performance order), each told integrated or dedicated by whether it shares the PC's memory (Direct3D's
-/// unified memory flag), not by its name. A laptop with switchable graphics (Optimus and the like) lists both; in Eco
+/// (DXGI's high-performance order), each told integrated or dedicated by Windows' power-saving order (see <see cref="List"/>),
+/// not by its name. A laptop with switchable graphics (Optimus and the like) lists both; in Eco
 /// mode its dedicated card is switched off and Windows lists only the integrated one. Windows signals each change of
 /// cards (<see cref="Watch"/>), so the overlays move without a restart.
 /// </summary>
@@ -49,11 +49,16 @@ internal static class GpuCards
         return i < 0 ? (null, PickResult.NoCard) : (cards[i], PickResult.Card);
     }
 
-    /// <summary>The hardware cards, fastest first (no software renderer).</summary>
+    /// <summary>
+    /// The hardware cards, fastest first (no software renderer). Told integrated or dedicated without opening any of them:
+    /// opening a card (even to ask) loads its driver into the companion, and a laptop's dedicated card then counts the
+    /// companion as running on it and can't sleep. With two or more cards, Windows' power-saving order puts the integrated
+    /// one first; only a lone card is opened to ask (it is the one drawn on anyway).
+    /// </summary>
     private static List<Card> List()
     {
         using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory6>();
-        var cards = new List<Card>();
+        var found = new List<(IDXGIAdapter1 Adapter, AdapterDescription1 D, long Luid)>();
         for (uint i = 0; ; i++)
         {
             if (factory.EnumAdapterByGpuPreference(i, GpuPreference.HighPerformance, out IDXGIAdapter1? adapter).Failure || adapter == null) break;
@@ -64,13 +69,40 @@ internal static class GpuCards
                 adapter.Dispose();
                 continue;
             }
-            long luid = ((long)d.Luid.HighPart << 32) | d.Luid.LowPart;
-            cards.Add(new Card(adapter, d.Description.Trim(), luid, IsIntegrated(adapter, luid, d)));
+            found.Add((adapter, d, LuidOf(d)));
+        }
+        long saver = 0;
+        if (found.Count >= 2)
+            for (uint i = 0; ; i++)
+            {
+                if (factory.EnumAdapterByGpuPreference(i, GpuPreference.MinimumPower, out IDXGIAdapter1? a).Failure || a == null) break;
+                using (a)
+                {
+                    var d = a.Description1;
+                    if ((d.Flags & AdapterFlags.Software) != 0 || (d.VendorId == 0x1414 && d.DeviceId == 0x8C)) continue;
+                    saver = LuidOf(d);
+                    break;
+                }
+            }
+        var cards = new List<Card>();
+        foreach (var (adapter, d, luid) in found)
+        {
+            bool integrated = found.Count >= 2
+                // The power-saving one, when it isn't also the fastest (two cards of one kind: both dedicated).
+                ? luid == saver && saver != found[0].Luid && d.VendorId != NvidiaVendor
+                : d.VendorId != NvidiaVendor && AskIntegrated(adapter, luid, d);
+            cards.Add(new Card(adapter, d.Description.Trim(), luid, integrated));
         }
         return cards;
     }
 
-    private static bool IsIntegrated(IDXGIAdapter1 adapter, long luid, AdapterDescription1 d)
+    // NVIDIA makes no integrated cards for Windows PCs.
+    private const uint NvidiaVendor = 0x10DE;
+
+    private static long LuidOf(AdapterDescription1 d) => ((long)d.Luid.HighPart << 32) | d.Luid.LowPart;
+
+    /// <summary>A lone card: whether it shares the PC's memory (Direct3D's unified memory flag), asked once.</summary>
+    private static bool AskIntegrated(IDXGIAdapter1 adapter, long luid, AdapterDescription1 d)
     {
         lock (Kinds)
             if (Kinds.TryGetValue(luid, out bool known)) return known;
@@ -89,7 +121,7 @@ internal static class GpuCards
         catch (Exception)
         {
             // Not answered: a card with little memory of its own is the integrated one.
-            integrated = (long)d.DedicatedVideoMemory < 512L * 1024 * 1024;
+            integrated = (long)d.DedicatedVideoMemory <= 512L * 1024 * 1024;
         }
         lock (Kinds) Kinds[luid] = integrated;
         return integrated;
