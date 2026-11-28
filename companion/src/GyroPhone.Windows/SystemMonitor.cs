@@ -52,7 +52,7 @@ public sealed class SystemMonitor : IDisposable
             using (var q = new Counters(_log))
             {
                 IReadOnlyList<GpuInfo> cards = [];
-                long cardsAt = long.MinValue;
+                long cardsAt = 0; // 0 = never listed
                 while (_on && !_closing)
                 {
                     long now = Environment.TickCount64;
@@ -115,12 +115,15 @@ public sealed class SystemMonitor : IDisposable
             // The cards' names and sizes: listed again every 30 s, and at once (5 s apart at most) when an unknown card counts.
             var known = cards;
             bool unknown = dedicated.Keys.Concat(loads.Keys).Any(l => !known.Any(k => k.Luid == l));
-            if (now - cardsAt > 30_000 || unknown && now - cardsAt > 5_000)
+            if (cardsAt == 0 || now - cardsAt > 30_000 || unknown && now - cardsAt > 5_000)
             {
                 cardsAt = now;
                 try
                 {
+                    var was = cards;
                     cards = list();
+                    if (!was.SequenceEqual(cards))
+                        log("system overlay: cards: " + (cards.Count == 0 ? "none" : string.Join(", ", cards.Select(k => $"{k.Name} ({(k.Integrated ? "integrated" : "dedicated")}, {k.Luid:x})"))));
                 }
                 catch (Exception e)
                 {
