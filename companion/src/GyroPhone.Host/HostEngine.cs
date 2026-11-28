@@ -232,8 +232,7 @@ public sealed class HostEngine
     private long _linkTestUntilUs = long.MinValue;
     /// <summary>HOST_STATUSes still to carry a TEST_MODE of 0 after the last test ended.</summary>
     private int _testModeOffRepeats;
-    /// <summary>The clock's whole second the last 1 Hz STATUS (and link second) went in.</summary>
-    private long _statusSecond = long.MinValue;
+    private long _lastStatusUs;
     private KeyLabels? _keyLabels;
     private int _rumbleNext; // (large << 8) | small, plus RumbleDirty while unsent
     /// <summary>The rumble the phone was last sent (a new phone starts at 0).</summary>
@@ -1547,13 +1546,8 @@ public sealed class HostEngine
                     if (n > 0) a.SendSealed(PacketType.Captured, _capturedPlain.AsSpan(0, n), _sender);
                 }
             }
-            // On each whole second of the clock (not a second after the last STATUS): the link's seconds then fall on the
-            // grid the overlays' 60 s graphs share (SecondGrid), so a link second lines up with the game's frames and the
-            // PC's load of that second. A STATUS sent for a change in between doesn't move it.
-            long statusSecond = nowUs / StatusIntervalUs;
-            if (a != null && statusSecond != _statusSecond)
+            if (a != null && nowUs - _lastStatusUs >= StatusIntervalUs)
             {
-                _statusSecond = statusSecond;
                 _stats.Roll();
                 Rec?.Second(_stats, nowUs);
                 SendStatus(a, nowUs);
@@ -2768,6 +2762,7 @@ public sealed class HostEngine
 
     private void SendStatus(HostSession s, long nowUs)
     {
+        _lastStatusUs = nowUs;
         byte flags = 0;
         if (PadDriverOk) flags |= HostStatusFlags.VigemOk;
         if (PadOut != OutputMode.None) flags |= HostStatusFlags.PadPlugged;
