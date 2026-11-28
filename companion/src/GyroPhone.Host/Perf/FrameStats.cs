@@ -11,9 +11,15 @@ public readonly record struct Frame(long AtUs, float Ms, bool Jump);
 /// <param name="Jumps">Jumps in the last minute.</param>
 /// <param name="WorstMs">The longest frame in the last minute.</param>
 /// <param name="Recent">The last <see cref="FrameStats.GraphUs"/> of frames, oldest first.</param>
-public sealed record FrameView(int Pid, bool Focused, double Fps, double Low1Fps, int Jumps, double WorstMs, Frame[] Recent)
+/// <param name="PerSecond">
+/// The last <see cref="SecondGrid.Span"/> whole seconds of <see cref="SecondGrid"/>, oldest first: frames in each
+/// (NaN up to the game's first frame's second); empty without a game.
+/// </param>
+/// <param name="SlowestPerSecond">The same seconds' longest frame each, as frames per second (NaN with none).</param>
+public sealed record FrameView(int Pid, bool Focused, double Fps, double Low1Fps, int Jumps, double WorstMs, Frame[] Recent,
+    float[] PerSecond, float[] SlowestPerSecond)
 {
-    public static readonly FrameView None = new(0, false, 0, 0, 0, 0, []);
+    public static readonly FrameView None = new(0, false, 0, 0, 0, 0, [], [], []);
 }
 
 /// <summary>
@@ -148,6 +154,11 @@ public sealed class FrameStats
             // The second up to the newest frame; none for a game that stopped showing frames.
             long newest = _frames.Count > 0 ? _lastUs : -1;
             long secondFrom = newest >= nowUs - StaleUs ? newest - 1_000_000 : long.MaxValue;
+            // The graph's seconds: whole seconds on the grid the other graphs share.
+            long last = SecondGrid.Newest(nowUs);
+            var perSecond = new float[SecondGrid.Span];
+            var longest = new float[SecondGrid.Span];
+            long first = _frames.Count > 0 ? (_frames.Peek().AtUs - (long)(_frames.Peek().Ms * 1000)) / 1_000_000 : long.MaxValue;
             foreach (var f in _frames)
             {
                 if (f.AtUs > secondFrom) fps++;
@@ -155,8 +166,19 @@ public sealed class FrameStats
                 if (f.Jump) jumps++;
                 if (f.Ms > worst) worst = f.Ms;
                 all.Add(f.Ms);
+                int i = SecondGrid.Slot(f.AtUs / 1_000_000, last);
+                if (i < 0) continue;
+                perSecond[i]++;
+                if (f.Ms > longest[i]) longest[i] = f.Ms;
             }
-            return new FrameView(_game, _focused, fps, Low1Fps(all), jumps, worst, [.. recent]);
+            var slowest = new float[SecondGrid.Span];
+            for (int i = 0; i < SecondGrid.Span; i++)
+            {
+                // Seconds up to the game's first frame's (only partly watched) are left out.
+                if (last - SecondGrid.Span + 1 + i <= first) perSecond[i] = float.NaN;
+                slowest[i] = longest[i] > 0 ? 1000f / longest[i] : float.NaN;
+            }
+            return new FrameView(_game, _focused, fps, Low1Fps(all), jumps, worst, [.. recent], perSecond, slowest);
         }
     }
 

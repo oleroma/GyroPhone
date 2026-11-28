@@ -54,6 +54,46 @@ public class PerfTests
     }
 
     [Fact]
+    public void FpsGraphHasAWholeSecondEachOnTheSharedGrid()
+    {
+        var s = Stats();
+        s.Present(Game, 0);
+        s.Tick(Game, 0);
+        // 5 s at 100 fps, then 5 s at 50 fps.
+        long t = Frames(s, Game, 10_000, 500, 10);
+        t = Frames(s, Game, t + 10_000, 250, 20);
+        var v = s.View(t);
+        Assert.Equal(SecondGrid.Span, v.PerSecond.Length);
+        Assert.Equal(SecondGrid.Span, v.SlowestPerSecond.Length);
+        // Whole seconds of the clock, the newest one 0.25 s after it ended (second 8 at 10.02 s): 50 fps, then 100 fps
+        // further back, nothing up to the first frame's second.
+        Assert.Equal(8, SecondGrid.Newest(t));
+        Assert.Equal(50, v.PerSecond[^1]);
+        Assert.Equal(100, v.PerSecond[^7]);
+        Assert.True(float.IsNaN(v.PerSecond[0]));
+        Assert.True(float.IsNaN(v.PerSecond[^9]));
+        Assert.Equal(100, v.PerSecond[^8]);
+        Assert.InRange(v.SlowestPerSecond[^1], 49, 51);
+        Assert.Empty(FrameView.None.PerSecond);
+    }
+
+    [Fact]
+    public void ReadingsJustAfterASecondFallInIt()
+    {
+        Assert.Equal(4, SecondGrid.EndedBefore(5_030_000));
+        Assert.Equal(SecondGrid.Span - 1, SecondGrid.Slot(4, 4));
+        Assert.Equal(0, SecondGrid.Slot(4 - SecondGrid.Span + 1, 4));
+        Assert.Equal(-1, SecondGrid.Slot(5, 4));
+        Assert.Equal(-1, SecondGrid.Slot(4 - SecondGrid.Span, 4));
+        // A link second ending 0.3 s into second 5 is mostly second 4; one ending 0.7 s in, mostly second 5.
+        Assert.Equal(4, SecondGrid.Nearest(5_300_000));
+        Assert.Equal(5, SecondGrid.Nearest(5_700_000));
+        // Shown 0.25 s after it ended.
+        Assert.Equal(3, SecondGrid.Newest(5_200_000));
+        Assert.Equal(4, SecondGrid.Newest(5_250_000));
+    }
+
+    [Fact]
     public void APauseIsNotAFrame()
     {
         var s = Stats();

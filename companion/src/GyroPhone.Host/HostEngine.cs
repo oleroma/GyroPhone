@@ -351,7 +351,7 @@ public sealed class HostEngine
     private InputRecorder? _recorder;
     /// <summary>
     /// The recorder counts the link's seconds only when something needs them: Diagnostics (<see cref="SetDiagnostics"/>),
-    /// or the Performance page or an FPS overlay showing the link (<see cref="SetLinkWatch"/>).
+    /// or the Performance page or a Connection overlay showing the link (<see cref="SetLinkWatch"/>).
     /// </summary>
     private InputRecorder? Rec => RecOn ? Recorder : null;
     private bool RecOn => Writing || _linkWatch;
@@ -374,7 +374,7 @@ public sealed class HostEngine
         if (on && (!wasOn || wasWriting != Writing) && _sessions.Active is { } a) r.SessionStarted(a.PhoneName, now);
     }
 
-    /// <summary>The Performance page is shown or an FPS overlay is on: the link's seconds are counted for them (nothing is written without the input log).</summary>
+    /// <summary>The Performance page is shown or a Connection overlay is on: the link's seconds are counted for them (nothing is written without the input log).</summary>
     public void SetLinkWatch(bool on)
     {
         using (Lock(ByUi))

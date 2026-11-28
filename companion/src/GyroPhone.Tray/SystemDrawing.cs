@@ -6,7 +6,8 @@ namespace GyroPhone.Tray;
 
 /// <summary>
 /// The System overlay (docs/spec/pc-overlays.md): a row each for the processor, memory and every graphics card (those
-/// the overlay's rows pick), each with its numbers and the last 60 seconds as a graph, newest on the right. Load is a
+/// the overlay's rows pick), each with its numbers and the last 60 seconds as a graph on the 60 s graphs' shared grid
+/// (<see cref="SecondGrid"/>, so it lines up with the FPS and Connection overlays' seconds), newest on the right. Load is a
 /// filled graph in the load colour, memory a line in the memory colour (memory's own row fills it). It draws only when
 /// a new second comes (or its settings change), so it costs nothing between.
 /// </summary>
@@ -28,7 +29,7 @@ internal static class SystemDrawing
             g.DrawText("Reading the PC's load…", Math.Clamp(inner.Height * 0.08f, 9f, 16f), false, dim, inner, TextAlign.Near, TextAlign.Near);
             return;
         }
-        var rows = Rows(samples, s.SystemRows);
+        var rows = Rows(samples, s.SystemRows, scene.GridSecond);
         if (rows.Count == 0)
         {
             g.DrawText("No rows: pick some in Look", Math.Clamp(inner.Height * 0.08f, 9f, 16f), false, dim, inner, TextAlign.Near, TextAlign.Near);
@@ -46,8 +47,9 @@ internal static class SystemDrawing
     /// <summary>One row: its name and numbers now, and its history (0-100 each, oldest first; NaN where it wasn't there).</summary>
     private sealed record Row(string Name, string Value, string Right, float[]? Load, float[]? Memory, bool Off);
 
-    private static List<Row> Rows(SystemSample[] samples, List<string> picked)
+    private static List<Row> Rows(SystemSample[] samples, List<string> picked, long newest)
     {
+        float[] History(SystemSample[] all, Func<SystemSample, double> pick) => SystemDrawing.History(all, pick, newest);
         var rows = new List<Row>();
         var now = samples[^1];
         if (picked.Contains("cpu"))
@@ -81,12 +83,16 @@ internal static class SystemDrawing
         return null;
     }
 
-    private static float[] History(SystemSample[] samples, Func<SystemSample, double> pick)
+    /// <summary>A 0-100 value per second of the shared grid ending at <paramref name="newest"/> (<see cref="SecondGrid"/>), NaN where there is no reading.</summary>
+    private static float[] History(SystemSample[] samples, Func<SystemSample, double> pick, long newest)
     {
-        var h = new float[samples.Length];
-        for (int i = 0; i < samples.Length; i++)
+        var h = new float[SecondGrid.Span];
+        Array.Fill(h, float.NaN);
+        foreach (var sample in samples)
         {
-            double v = pick(samples[i]);
+            int i = SecondGrid.Slot(SecondGrid.EndedBefore(sample.AtUs), newest);
+            if (i < 0) continue;
+            double v = pick(sample);
             h[i] = double.IsNaN(v) ? float.NaN : (float)Math.Clamp(v, 0, 100);
         }
         return h;
@@ -110,10 +116,10 @@ internal static class SystemDrawing
         if (row.Memory != null) Graph(g, graph, row.Memory, memory, row.Load == null);
     }
 
-    /// <summary>A 0-100 history over the last <see cref="SystemView.Span"/> seconds, newest at the right edge; filled below when <paramref name="fill"/>.</summary>
+    /// <summary>A 0-100 history over the shared grid's 60 seconds, each at the middle of its slot, newest at the right; filled below when <paramref name="fill"/>.</summary>
     private static void Graph(ICanvas g, RectangleF r, float[] values, Color color, bool fill)
     {
-        float step = r.Width / (SystemView.Span - 1);
+        float w = r.Width / SecondGrid.Span;
         var pts = new List<PointF>(values.Length);
         void Flush()
         {
@@ -139,7 +145,7 @@ internal static class SystemDrawing
                 Flush();
                 continue;
             }
-            float x = r.Right - (values.Length - 1 - i) * step;
+            float x = r.X + (i + 0.5f) * w;
             pts.Add(new PointF(x, r.Bottom - r.Height * v / 100f));
         }
         Flush();
