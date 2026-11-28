@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GyroPhone.Host.Abstractions;
+using GyroPhone.Host.Settings;
 
 namespace GyroPhone.Host.Perf;
 
@@ -78,6 +79,10 @@ public sealed class PerfMonitor : IDisposable
     private readonly List<(long AtUs, DateTime At, string Text)> _setupChanges = [];
     private int _setupTick;
     private FloorBook? _floors;
+    // What Diagnostics records besides the link (HostSettings.RecordLoad, RecordFrames).
+    private bool _recordLoad = true, _recordFrames = true;
+    // Diagnostics' System readings (memory, graphics cards), each with its time, while it records the PC's load.
+    private readonly Queue<SystemSample> _systems = new();
 
     public PerfMonitor(IFrameSource source, ISystemLoad? load, IForeground foreground, IClock clock, string folder, Action<string> log)
     {
@@ -281,13 +286,14 @@ public sealed class PerfMonitor : IDisposable
 
     private void Apply()
     {
-        if (_watch && State is FrameWatchState.Off)
+        bool watch = _watch || DiagnosticsFrames;
+        if (watch && State is FrameWatchState.Off)
         {
             State = _source.Start(Frames.Present, out var error);
             Error = error;
             _log($"frame watch: {State}{(error != null ? $" ({error})" : "")}");
         }
-        else if (!_watch && State != FrameWatchState.Off)
+        else if (!watch && State != FrameWatchState.Off)
         {
             if (State == FrameWatchState.On) _source.Stop();
             State = FrameWatchState.Off;
@@ -296,12 +302,71 @@ public sealed class PerfMonitor : IDisposable
         }
         // The timer runs while watching (picks the game), checking (load) or Diagnostics is on (load, path).
         bool tick = State == FrameWatchState.On || _checking || _diagSinceUs != long.MinValue;
-        if (tick) _timer ??= new Timer(_ => Tick(), null, 1000, 1000);
+        if (tick) _timer ??= new Timer(_ => Tick(), null, DueMs(), Timeout.Infinite);
         else
         {
             _timer?.Dispose();
             _timer = null;
         }
+        Frames.Keep(DiagnosticsFrames ? _diagMinutes * 60_000_000L + 60_000_000L : 0);
+    }
+
+    /// <summary>Diagnostics is on and records the game's frames.</summary>
+    private bool DiagnosticsFrames => _diagSinceUs != long.MinValue && _recordFrames;
+
+    /// <summary>
+    /// Milliseconds to just after the next whole second of the clock (SecondGrid): each tick then reads the second
+    /// that just ended, the same second the link, the frames and the System readings are kept by.
+    /// </summary>
+    private int DueMs() => (int)((1_000_000 - _clock.NowUs % 1_000_000) / 1000) + 20;
+
+    /// <summary>What Diagnostics records besides the link: the PC's load with memory and graphics cards, and the game's frames.</summary>
+    public void SetRecording(bool load, bool frames)
+    {
+        lock (_lock)
+        {
+            if (_recordLoad == load && _recordFrames == frames) return;
+            _recordLoad = load;
+            _recordFrames = frames;
+            if (!load) _systems.Clear();
+            Apply();
+        }
+    }
+
+    /// <summary>Diagnostics is on and records the PC's memory and graphics cards: the System readings are wanted.</summary>
+    public bool WantsSystem
+    {
+        get { lock (_lock) return _diagSinceUs != long.MinValue && _recordLoad; }
+    }
+
+    /// <summary>A System reading (the System overlay's monitor's thread): kept while <see cref="WantsSystem"/>.</summary>
+    public void AddSystem(SystemSample sample)
+    {
+        lock (_lock)
+        {
+            if (_diagSinceUs == long.MinValue || !_recordLoad) return;
+            _systems.Enqueue(sample);
+            long keep = sample.AtUs - (_diagMinutes * 60L + 60) * 1_000_000L;
+            while (_systems.Count > 0 && _systems.Peek().AtUs < keep) _systems.Dequeue();
+        }
+    }
+
+    /// <summary>
+    /// While Diagnostics is on and records what overlay <paramref name="kind"/> shows (the link for Connection, the
+    /// frames for FPS, the load for System): how long it has been on, for its recording dot; else null.
+    /// </summary>
+    public RecordingView? RecordingOf(OverlayKind kind)
+    {
+        bool shown;
+        lock (_lock)
+            shown = _diagSinceUs != long.MinValue && kind switch
+            {
+                OverlayKind.Link => true,
+                OverlayKind.Fps => _recordFrames,
+                OverlayKind.System => _recordLoad,
+                _ => false,
+            };
+        return shown ? Recording : null;
     }
 
     /// <summary>Diagnostics switched: on, the PC's load is kept each second (with the minutes it keeps, for the FPS overlay).</summary>
@@ -313,6 +378,7 @@ public sealed class PerfMonitor : IDisposable
             if (on == (_diagSinceUs != long.MinValue)) return;
             _diagSinceUs = on ? _clock.NowUs : long.MinValue;
             _loadsHead = _loadsCount = 0;
+            _systems.Clear();
             _setup = null;
             _setupChanges.Clear();
             _setupTick = 0;
@@ -333,7 +399,8 @@ public sealed class PerfMonitor : IDisposable
         lock (_lock)
         {
             if (_diagSinceUs == long.MinValue) return null;
-            from = Math.Max(_diagSinceUs, end - minutes * 60_000_000L);
+            // From a whole second of the clock: the record's seconds are then the overlays' graphs' (SecondGrid).
+            from = Math.Max(_diagSinceUs, end - minutes * 60_000_000L) / 1_000_000 * 1_000_000;
             int start = (_loadsHead - _loadsCount + KeepLoads) % KeepLoads;
             for (int i = 0; i < _loadsCount; i++)
             {
@@ -343,11 +410,17 @@ public sealed class PerfMonitor : IDisposable
         }
         string path = PathNow?.Invoke() ?? "";
         var r = new PerfRecording(name, path, from, DateTime.Now.AddSeconds(-(end - from) / 1e6), 0) { Self = Name(Environment.ProcessId) };
+        r.Game = GameName ?? "";
         foreach (var l in loads)
         {
             r.NotePath(l.Path);
-            if (l.Load is { } load) r.AddLoad(load, l.AtUs, l.Front);
+            // Read just after the second it covers (the tick is aligned to whole seconds).
+            if (l.Load is { } load) r.AddLoad(load, l.AtUs - 1_000_000, l.Front);
         }
+        List<SystemSample> systems;
+        lock (_lock) systems = [.. _systems.Where(x => x.AtUs > from && x.AtUs <= end + 1_100_000)];
+        foreach (var x in systems) r.AddSystem(x, SecondGrid.EndedBefore(x.AtUs) * 1_000_000);
+        foreach (var f in Frames.Kept(from, end)) r.Add(f);
         r.NotePath(path);
         var (run, text) = r.Finish(end, Link.Between(from, end + 1_100_000), Phone.Between(from, end + 1_100_000));
         // The setup it was made on, its changes during the run, and whether the floor moved on the same setup.
@@ -489,6 +562,20 @@ public sealed class PerfMonitor : IDisposable
         catch (Exception e)
         {
             _log($"performance monitor tick failed: {e}");
+        }
+        finally
+        {
+            // The next tick just after the next whole second (a one-shot timer, so it never drifts off the grid).
+            lock (_lock)
+            {
+                try
+                {
+                    _timer?.Change(DueMs(), Timeout.Infinite);
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
         }
     }
 

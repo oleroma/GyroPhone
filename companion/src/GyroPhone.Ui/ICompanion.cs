@@ -57,7 +57,10 @@ public sealed record CompanionView(
     string? AbTest = null,
     // "Graphics card" on Performance › Overlays, and the card the overlays draw on now (null: none the choice allows).
     OverlayGpu OverlayGpu = OverlayGpu.ScreensCard,
-    string? OverlayGpuInUse = "");
+    string? OverlayGpuInUse = "",
+    // What Diagnostics records besides the link: the PC's load with memory and graphics cards, the game's frames.
+    bool RecordLoad = true,
+    bool RecordFrames = true);
 
 /// <summary>"Use the Rust input program" on Performance › Input program.</summary>
 public enum RustInputState
@@ -121,6 +124,10 @@ public interface ICompanion
     void OpenLogFolder();
     /// <summary>"Diagnostics" (Performance): everything logs into a ring of the last Keep minutes, here and on the phone.</summary>
     void ToggleDiagnostics();
+    /// <summary>Diagnostics records the PC's load (CPU, memory, graphics cards) or not.</summary>
+    void ToggleRecordLoad();
+    /// <summary>Diagnostics records the game's frames or not.</summary>
+    void ToggleRecordFrames();
     /// <summary>Diagnostics' "Keep" slider, 1 to 30 minutes.</summary>
     void SetDiagnosticsMinutes(int minutes);
     /// <summary>Diagnostics' "Save": both sides' kept minutes; the PC's side also becomes a record in Results.</summary>

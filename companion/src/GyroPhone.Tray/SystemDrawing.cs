@@ -23,6 +23,14 @@ internal static class SystemDrawing
         float pad = Math.Max(4f, Math.Min(area.Width, area.Height) * 0.04f);
         var inner = RectangleF.Inflate(area, -pad, -pad);
         var dim = Color.FromArgb(text.A * 2 / 3, text);
+        // While Diagnostics records the PC's load: the recording dot and how long, in a row of its own on top.
+        if (scene.Recording is { } rec)
+        {
+            float px = Math.Clamp(inner.Height * 0.06f, 8f, 14f);
+            var head = new RectangleF(inner.X, inner.Y, inner.Width, px * 1.5f);
+            g.DrawText(FpsDrawing.TestText(rec), px, true, Color.FromArgb(unchecked((int)0xFFFF5A5A)), head, TextAlign.Near, TextAlign.Center);
+            inner = new RectangleF(inner.X, inner.Y + head.Height, inner.Width, inner.Height - head.Height);
+        }
         var samples = scene.SystemLoad?.Samples ?? [];
         if (samples.Length == 0)
         {

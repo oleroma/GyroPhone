@@ -8,7 +8,7 @@ namespace GyroPhone.Tray;
 /// The Connection overlay (docs/spec/pc-overlays.md): the phone link's latency now on top ("1.8 ms · p99 4 · late 0"),
 /// and its last 60 seconds as a bar each on the 60 s graphs' shared grid (<see cref="SecondGrid"/>), newest on the right, as high as that second's latest packet's delay (0 to
 /// 100 ms). A second with lost packets, a phone pause or let-go keys is a full bar in the jump colour; a clean one a
-/// stub. While Diagnostics is on, "● DIAG" and how long show top right. It draws twice a second.
+/// stub. While Diagnostics is on (it always records the link), the recording dot and how long show top right ("● 4:12"). It draws twice a second.
 /// </summary>
 internal static class LinkDrawing
 {
@@ -26,7 +26,7 @@ internal static class LinkDrawing
         var inner = RectangleF.Inflate(area, -pad, -pad);
         var dim = Color.FromArgb(text.A * 2 / 3, text);
         var seconds = scene.Link ?? [];
-        var test = scene.FpsTest;
+        var test = scene.Recording;
 
         float headH = Math.Clamp(inner.Height * 0.2f, 10f, 26f);
         float px = headH * 0.75f;

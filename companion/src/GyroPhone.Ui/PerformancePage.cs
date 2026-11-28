@@ -26,7 +26,7 @@ internal sealed class PerformancePage : Page
     private readonly Sparkline _latGraph = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly FrameGraph _graph = new() { Margin = new Thickness(0, 10, 0, 4) };
     private readonly CheckBox _measureButtons;
-    private readonly CheckBox _diag;
+    private readonly CheckBox _diag, _recordLoad, _recordFrames;
     private readonly SliderRow _keep;
     private readonly Button _save;
     private readonly Seg<int> _catchUp;
@@ -120,6 +120,19 @@ internal sealed class PerformancePage : Page
         gb.Children.Add(_diag);
         _keep = new SliderRow("Keep", HostSettings.MinKeepMinutes, DebugTrace.MaxKeepMinutes, 1, v => $"{v:0} min", v => app.SetDiagnosticsMinutes((int)v));
         gb.Children.Add(_keep.View);
+        var recordTitle = Parts.Text("Record", "Caps");
+        recordTitle.Margin = new Thickness(0, 10, 0, 0);
+        gb.Children.Add(recordTitle);
+        gb.Children.Add(Parts.Text("The link, the phone's numbers and each press are always recorded. Every second of a record is the same whole second " +
+            "of the PC's clock for all of them, the same seconds the FPS, Connection and System overlays' graphs show. An overlay shows a red dot while what it shows is recorded.", "Sub"));
+        _recordLoad = Parts.Toggle("PC load", app.ToggleRecordLoad,
+            "The processor, memory and each graphics card's load and memory every second, as the System overlay shows them. " +
+            "Read from Windows' own counters on a low-priority thread, about a millisecond a second; nothing on the input path.");
+        gb.Children.Add(_recordLoad);
+        _recordFrames = Parts.Toggle("Game frames", app.ToggleRecordFrames,
+            "The game's frames per second, its slowest frames and jumps every second, as the FPS overlay shows them, even with no FPS overlay open. " +
+            "Watches the game's frames through the FPS helper (Windows' own event tracing, which costs the game a little); nothing on the input path.");
+        gb.Children.Add(_recordFrames);
         _busyLine = Parts.Text("", "Sub");
         _busyLine.SetResourceReference(TextBlock.ForegroundProperty, "WarnTextBrush");
         _busyLine.Margin = new Thickness(0, 6, 0, 0);
@@ -253,6 +266,8 @@ internal sealed class PerformancePage : Page
     public override void Refresh(CompanionView v)
     {
         Parts.SetChecked(_diag, v.Diagnostics);
+        Parts.SetChecked(_recordLoad, v.RecordLoad);
+        Parts.SetChecked(_recordFrames, v.RecordFrames);
         _keep.Set(v.DiagnosticsMinutes);
         _catchUp.Set(v.CatchUpMs);
         Parts.SetChecked(_useInputDriver, v.UseInputDriver);

@@ -28,6 +28,9 @@ public sealed class SystemMonitor : IDisposable
 
     public SystemView View => _history.View;
 
+    /// <summary>Each new reading, on this monitor's thread (Diagnostics keeps them while it records the PC's load).</summary>
+    public Action<SystemSample>? Sampled { get; set; }
+
     /// <summary>Samples while <paramref name="on"/>; off, the thread waits and holds no counters.</summary>
     public void Watch(bool on)
     {
@@ -59,7 +62,19 @@ public sealed class SystemMonitor : IDisposable
                     long now = Environment.TickCount64;
                     long atUs = StopwatchClock.Instance.NowUs;
                     var s = q.Sample(ref cards, ref cardsAt, now, _cards, _log);
-                    if (s != null) _history.Add(s with { AtUs = atUs });
+                    if (s != null)
+                    {
+                        s = s with { AtUs = atUs };
+                        _history.Add(s);
+                        try
+                        {
+                            Sampled?.Invoke(s);
+                        }
+                        catch (Exception e)
+                        {
+                            _log($"system reading not kept: {e.GetType().Name}: {e.Message}");
+                        }
+                    }
                     // Just after the next whole second of the clock the overlays' graphs share (SecondGrid), however
                     // long reading took, so each reading covers one of their seconds.
                     long toNextUs = 1_000_000 - StopwatchClock.Instance.NowUs % 1_000_000;
