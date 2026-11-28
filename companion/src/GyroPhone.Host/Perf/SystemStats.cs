@@ -9,7 +9,11 @@ namespace GyroPhone.Host.Perf;
 public readonly record struct GpuStat(long Luid, string Name, bool Integrated, double LoadPct, double MemUsed, double MemTotal);
 
 /// <summary>One second of the PC's load (the System overlay, docs/spec/pc-overlays.md).</summary>
-public sealed record SystemSample(double CpuPct, double RamUsed, double RamTotal, GpuStat[] Gpus);
+public sealed record SystemSample(double CpuPct, double RamUsed, double RamTotal, GpuStat[] Gpus)
+{
+    /// <summary>When it was read, on the engine's clock: just after the second it covers (<see cref="SecondGrid.EndedBefore"/>).</summary>
+    public long AtUs { get; init; }
+}
 
 /// <summary>A graphics card as Windows lists it: no card is opened to know this.</summary>
 public readonly record struct GpuInfo(long Luid, string Name, bool Integrated, double Dedicated, double Shared);

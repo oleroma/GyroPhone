@@ -100,7 +100,7 @@ internal static class FpsDrawing
     }
 
     /// <summary>
-    /// The last 60 seconds of fps, newest at the right edge, as the System overlay's graphs: filled under the fps, each
+    /// The last 60 seconds of fps on the shared grid (<see cref="SecondGrid"/>), newest at the right edge, as the System overlay's graphs: filled under the fps, each
     /// second's slowest frame (as fps) a fainter line below it. The scale fits the minute's best second (at least 60),
     /// with a faint guide at 60 fps and the top's value written in the corner.
     /// </summary>
@@ -115,16 +115,17 @@ internal static class FpsDrawing
         g.DrawRectangle(Color.FromArgb(40, text), 1f, r);
         float Y(float v) => r.Bottom - r.Height * Math.Clamp(v / top, 0f, 1f);
         if (top > 60f) g.DrawLine(Color.FromArgb(28, text), 1f, new PointF(r.X, Y(60f)), new PointF(r.Right, Y(60f)));
-        float step = r.Width / (fps.Length - 1);
-        Series(g, r, slowest, step, Y, Color.FromArgb(color.A * 110 / 255, color), false);
-        Series(g, r, fps, step, Y, color, true);
+        Series(g, r, slowest, Y, Color.FromArgb(color.A * 110 / 255, color), false);
+        Series(g, r, fps, Y, color, true);
         float label = Math.Clamp(r.Height * 0.28f, 7f, 12f);
         g.DrawText($"{top:0}", label, false, Color.FromArgb(text.A / 2, text), RectangleF.Inflate(r, -2, -1), TextAlign.Far, TextAlign.Near);
     }
 
     /// <summary>One line of <see cref="FpsGraph"/>, broken where a second is NaN; filled below when <paramref name="fill"/>.</summary>
-    private static void Series(ICanvas g, RectangleF r, float[] values, float step, Func<float, float> y, Color color, bool fill)
+    private static void Series(ICanvas g, RectangleF r, float[] values, Func<float, float> y, Color color, bool fill)
     {
+        // Each second at the middle of its slot on the shared grid, as the Connection overlay's bars.
+        float w = r.Width / SecondGrid.Span;
         var pts = new List<PointF>(values.Length);
         void Flush()
         {
@@ -149,7 +150,7 @@ internal static class FpsDrawing
                 Flush();
                 continue;
             }
-            pts.Add(new PointF(r.Right - (values.Length - 1 - i) * step, y(values[i])));
+            pts.Add(new PointF(r.X + (i + 0.5f) * w, y(values[i])));
         }
         Flush();
     }

@@ -62,6 +62,8 @@ internal sealed class OverlayScene
     public GyroPhone.Host.Perf.RecordingView? FpsTest;
     /// <summary>The Connection overlay: the link's last 60 seconds, oldest first.</summary>
     public IReadOnlyList<GyroPhone.Host.Perf.LinkSecond>? Link;
+    /// <summary>The Connection and System overlays: the newest second their graphs show (<see cref="GyroPhone.Host.Perf.SecondGrid"/>).</summary>
+    public long GridSecond;
     /// <summary>The System overlay: the PC's last 60 seconds of load.</summary>
     public GyroPhone.Host.Perf.SystemView? SystemLoad;
 }

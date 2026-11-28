@@ -25,6 +25,8 @@ internal sealed class OverlayForm : Form
     public static Func<GyroPhone.Host.Perf.SystemView>? SystemSource;
     // The System overlay's second last drawn.
     private int _drawnSystem = -1;
+    // The 60 s graphs' newest second last drawn (SecondGrid).
+    private long _drawnGridSecond = long.MinValue;
     /// <summary>The game's frames for FPS overlays (set once by the tray app): the view, the game's name, the watcher's state and Diagnostics' time.</summary>
     public static Func<(GyroPhone.Host.Perf.FrameView, string?, GyroPhone.Host.Perf.FrameWatchState, GyroPhone.Host.Perf.RecordingView?)>? FpsSource;
 
@@ -836,18 +838,20 @@ internal sealed class OverlayForm : Form
             _scene.Animating;
         // The FPS overlay shows nothing of the phone: it draws only on a change of its own settings, and 4 times a second.
         bool isFps = Settings is { Kind: OverlayKind.Fps };
-        if (isFps) changed = _dirty || now - _lastDrawTicks >= FpsDrawing.EveryMs;
-        // The Connection overlay likewise: twice a second, enough for a bar a second and its "● DIAG" time.
+        // The 60 s graphs (FPS, Connection, System) all step on when the shared grid's second does, together.
+        bool stepped = Settings is { PoseFree: true } && GyroPhone.Host.Perf.SecondGrid.Newest(GyroPhone.Host.Abstractions.StopwatchClock.Instance.NowUs) != _drawnGridSecond;
+        if (isFps) changed = _dirty || stepped || now - _lastDrawTicks >= FpsDrawing.EveryMs;
+        // The Connection overlay likewise: twice a second, enough for its "● DIAG" time.
         if (Settings is { Kind: OverlayKind.Link })
         {
             isFps = true;
-            changed = _dirty || now - _lastDrawTicks >= LinkDrawing.EveryMs;
+            changed = _dirty || stepped || now - _lastDrawTicks >= LinkDrawing.EveryMs;
         }
-        // The System overlay draws when a new second comes, or its settings change.
+        // The System overlay draws when its grid second steps on or a new reading comes, or its settings change.
         if (Settings is { Kind: OverlayKind.System })
         {
             isFps = true;
-            changed = _dirty || (SystemSource?.Invoke().Version ?? -1) != _drawnSystem;
+            changed = _dirty || stepped || (SystemSource?.Invoke().Version ?? -1) != _drawnSystem;
             // Nothing else it shows changes: no status redraws.
             if (!changed) return;
         }
@@ -1043,6 +1047,7 @@ internal sealed class OverlayForm : Form
         if (Settings is { Kind: OverlayKind.Link } && LinkSource is { } link)
             (_scene.Link, _scene.FpsTest) = link();
         _scene.SystemLoad = Settings is { Kind: OverlayKind.System } ? SystemSource?.Invoke() : null;
+        _scene.GridSecond = _drawnGridSecond = GyroPhone.Host.Perf.SecondGrid.Newest(GyroPhone.Host.Abstractions.StopwatchClock.Instance.NowUs);
         _drawnSystem = _scene.SystemLoad?.Version ?? -1;
         double start = _clock.Elapsed.TotalMilliseconds;
         // The overlays' card changed (Graphics card, Eco mode): every wait for a card starts over.

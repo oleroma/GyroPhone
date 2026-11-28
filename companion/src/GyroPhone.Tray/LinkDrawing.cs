@@ -6,7 +6,7 @@ namespace GyroPhone.Tray;
 
 /// <summary>
 /// The Connection overlay (docs/spec/pc-overlays.md): the phone link's latency now on top ("1.8 ms · p99 4 · late 0"),
-/// and its last 60 seconds as a bar each, newest on the right, as high as that second's latest packet's delay (0 to
+/// and its last 60 seconds as a bar each on the 60 s graphs' shared grid (<see cref="SecondGrid"/>), newest on the right, as high as that second's latest packet's delay (0 to
 /// 100 ms). A second with lost packets, a phone pause or let-go keys is a full bar in the jump colour; a clean one a
 /// stub. While Diagnostics is on, "● DIAG" and how long show top right. It draws twice a second.
 /// </summary>
@@ -14,8 +14,6 @@ internal static class LinkDrawing
 {
     /// <summary>How often the overlay draws again without anything else changing, ms.</summary>
     public const int EveryMs = 500;
-
-    private const int Span = 60;
 
     public static void Draw(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings s)
     {
@@ -50,13 +48,12 @@ internal static class LinkDrawing
         g.DrawRectangle(Color.FromArgb(40, text), 1f, r);
         // Half way (50 ms), faint.
         g.DrawLine(Color.FromArgb(28, text), 1f, new PointF(r.X, r.Y + r.Height / 2), new PointF(r.Right, r.Y + r.Height / 2));
-        float w = r.Width / Span;
-        long newest = last.AtUs;
+        float w = r.Width / SecondGrid.Span;
         foreach (var sec in seconds)
         {
-            int age = (int)((newest - sec.AtUs + 500_000) / 1_000_000);
-            if (age >= Span || age < 0) continue;
-            float x = r.Right - (age + 1) * w;
+            int slot = SecondGrid.Slot(SecondGrid.EndedBefore(sec.AtUs), scene.GridSecond);
+            if (slot < 0) continue;
+            float x = r.X + slot * w;
             bool bad = sec.Lost > 0 || sec.Gaps > 0 || sec.Releases > 0;
             float k = bad ? 1f : Math.Clamp(sec.MaxLateMs / 100f, 0f, 1f);
             if (!bad && sec.Late == 0) k = 0.04f; // a clean second: a stub

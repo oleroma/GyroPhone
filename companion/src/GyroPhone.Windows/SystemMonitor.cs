@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using GyroPhone.Host.Abstractions;
 using GyroPhone.Host.Perf;
 
 namespace GyroPhone.Windows;
@@ -56,11 +57,13 @@ public sealed class SystemMonitor : IDisposable
                 while (_on && !_closing)
                 {
                     long now = Environment.TickCount64;
+                    long atUs = StopwatchClock.Instance.NowUs;
                     var s = q.Sample(ref cards, ref cardsAt, now, _cards, _log);
-                    if (s != null) _history.Add(s);
-                    // A second after the last one began, however long reading took.
-                    int took = (int)(Environment.TickCount64 - now);
-                    _wake.WaitOne(Math.Max(50, 1000 - took));
+                    if (s != null) _history.Add(s with { AtUs = atUs });
+                    // Just after the next whole second of the clock the overlays' graphs share (SecondGrid), however
+                    // long reading took, so each reading covers one of their seconds.
+                    long toNextUs = 1_000_000 - StopwatchClock.Instance.NowUs % 1_000_000;
+                    _wake.WaitOne(Math.Max(50, (int)(toNextUs / 1000) + 5));
                 }
             }
             _history.Clear();
