@@ -404,6 +404,8 @@ public sealed class OverlaySettings
 
     /// <summary>System overlay: the rows it shows (<see cref="SystemRowIds"/>), in that order whatever the list's.</summary>
     public List<string> SystemRows { get; set; } = [.. SystemRowIds];
+    /// <summary>System overlay: the hungriest programs listed under each row (0 none, up to 5, TopApps.Kept); 0 reads nothing per program.</summary>
+    public int SystemTopApps { get; set; }
 
     /// <summary>The System overlay's rows: processor, memory, integrated and dedicated graphics cards.</summary>
     public static readonly string[] SystemRowIds = ["cpu", "ram", "igpu", "dgpu"];

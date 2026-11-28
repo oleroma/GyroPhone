@@ -466,8 +466,12 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     }
 
     /// <summary>The PC's memory and graphics cards are read only while a System overlay is on, or Diagnostics records the PC's load.</summary>
-    private void ApplySystemWatch() =>
+    private void ApplySystemWatch()
+    {
+        // The hungriest programs are read only while a shown System overlay lists them.
+        _system.ShowTopApps = _overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown && o.SystemTopApps > 0);
         _system.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown) || _perf.WantsSystem);
+    }
 
     public void ToggleRecordLoad()
     {

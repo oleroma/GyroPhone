@@ -65,7 +65,7 @@ internal sealed class OverlaysPage : Page
     private readonly List<(string Id, RadioButton Chip)> _keysShown = [];
     private readonly List<(string Id, RadioButton Chip)> _systemRows = [];
     private readonly Border _systemLook;
-    private readonly Seg<int> _graphRange, _graphSeconds;
+    private readonly Seg<int> _graphRange, _graphSeconds, _systemTop;
     private readonly CheckBox _laserAxon, _laserSphereTurns, _laserGrid, _laserAxes, _laserGimbal, _laserDraw, _laserClearOnRatchet, _laserSnakeClearOnRatchet;
     private readonly CheckBox _laserPerspective, _laserSnake, _laserOutline;
     private readonly StackPanel _laserSnakeOptions;
@@ -443,6 +443,15 @@ internal sealed class OverlaysPage : Page
             _systemRows.Add((rowId, chip));
         }
         syb.Children.Add(rowsWrap);
+        var topTitle = Parts.Text("Top apps");
+        topTitle.Margin = new Thickness(0, 10, 0, 0);
+        syb.Children.Add(topTitle);
+        _systemTop = new Seg<int>(v => Change(o => o.SystemTopApps = v), true, ("Off", 0), ("3", 3), ("5", 5));
+        _systemTop.View.Margin = new Thickness(0, 4, 0, 2);
+        syb.Children.Add(_systemTop.View);
+        syb.Children.Add(Parts.Text("The programs using each row most, under its graph: processor share, own memory, and each graphics card's load and memory, " +
+            "an app's processes together, as Task Manager groups them. Off reads nothing per program. On, one list of every process a second " +
+            "(no program is opened) and the graphics cards' per-program counters, about a millisecond on the overlay's own low-priority thread; nothing on the input path.", "Hint"));
         _systemLook = systemCard;
         _lookTab.Children.Add(systemCard);
 
@@ -1093,6 +1102,7 @@ internal sealed class OverlaysPage : Page
         foreach (var (id, chip) in _keysShown) Parts.SetChecked(chip, o.KeysShown.Contains(id));
         Parts.Show(_systemLook, o.Kind == OverlayKind.System);
         foreach (var (id, chip) in _systemRows) Parts.SetChecked(chip, o.SystemRows.Contains(id));
+        _systemTop.Set(o.SystemTopApps >= 5 ? 5 : o.SystemTopApps >= 3 ? 3 : 0);
         _graphRange.Set(o.GraphRange);
         _graphSeconds.Set(o.GraphSeconds);
         bool laser = o.Kind == OverlayKind.Laser;

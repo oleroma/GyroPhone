@@ -37,7 +37,7 @@ internal static class SystemDrawing
             g.DrawText("Reading the PC's load…", Math.Clamp(inner.Height * 0.08f, 9f, 16f), false, dim, inner, TextAlign.Near, TextAlign.Near);
             return;
         }
-        var rows = Rows(samples, s.SystemRows, scene.GridSecond);
+        var rows = Rows(samples, s.SystemRows, scene.GridSecond, Math.Clamp(s.SystemTopApps, 0, TopApps.Kept));
         if (rows.Count == 0)
         {
             g.DrawText("No rows: pick some in Look", Math.Clamp(inner.Height * 0.08f, 9f, 16f), false, dim, inner, TextAlign.Near, TextAlign.Near);
@@ -53,18 +53,27 @@ internal static class SystemDrawing
     }
 
     /// <summary>One row: its name and numbers now, and its history (0-100 each, oldest first; NaN where it wasn't there).</summary>
-    private sealed record Row(string Name, string Value, string Right, float[]? Load, float[]? Memory, bool Off);
-
-    private static List<Row> Rows(SystemSample[] samples, List<string> picked, long newest)
+    private sealed record Row(string Name, string Value, string Right, float[]? Load, float[]? Memory, bool Off)
     {
+        /// <summary>Top apps: the hungriest programs on it, each a name and what it uses ("12%", "1.2 GB", "85% · 3.1 GB").</summary>
+        public (string Name, string Use)[] Apps { get; init; } = [];
+    }
+
+    private static List<Row> Rows(SystemSample[] samples, List<string> picked, long newest, int apps)
+    {
+        var top = apps > 0 ? samples[^1].Top : null;
+        (string, string)[] AppsOf(AppStat[]? list, Func<AppStat, string> use) =>
+            list == null ? [] : [.. list.Take(apps).Select(a => (a.Name, use(a)))];
         float[] History(SystemSample[] all, Func<SystemSample, double> pick) => SystemDrawing.History(all, pick, newest);
         var rows = new List<Row>();
         var now = samples[^1];
         if (picked.Contains("cpu"))
-            rows.Add(new("CPU", $"{now.CpuPct:0}%", "", History(samples, x => x.CpuPct), null, false));
+            rows.Add(new("CPU", $"{now.CpuPct:0}%", "", History(samples, x => x.CpuPct), null, false)
+                { Apps = AppsOf(top?.Cpu, a => $"{a.Value:0}%") });
         if (picked.Contains("ram"))
             rows.Add(new("RAM", now.RamTotal > 0 ? $"{100 * now.RamUsed / now.RamTotal:0}%" : "", SystemText.Memory(now.RamUsed, now.RamTotal),
-                null, History(samples, x => x.RamTotal > 0 ? 100 * x.RamUsed / x.RamTotal : double.NaN), false));
+                null, History(samples, x => x.RamTotal > 0 ? 100 * x.RamUsed / x.RamTotal : double.NaN), false)
+                { Apps = AppsOf(top?.Ram, a => SystemText.Bytes(a.Value)) });
         foreach (bool integrated in (bool[])[true, false])
         {
             if (!picked.Contains(integrated ? "igpu" : "dgpu")) continue;
@@ -76,7 +85,8 @@ internal static class SystemDrawing
                 long luid = card.Luid;
                 rows.Add(new(SystemText.ShortName(card.Name), $"{card.LoadPct:0}%", SystemText.Memory(card.MemUsed, card.MemTotal),
                     History(samples, x => Of(x, luid) is { } c ? c.LoadPct : double.NaN),
-                    History(samples, x => Of(x, luid) is { MemTotal: > 0 } c ? 100 * c.MemUsed / c.MemTotal : double.NaN), false));
+                    History(samples, x => Of(x, luid) is { MemTotal: > 0 } c ? 100 * c.MemUsed / c.MemTotal : double.NaN), false)
+                    { Apps = AppsOf(top?.Gpus.GetValueOrDefault(luid), a => a.Memory > 0 ? $"{a.Value:0}% · {SystemText.Bytes(a.Memory)}" : $"{a.Value:0}%") });
             }
             // A laptop's dedicated card in Eco mode isn't there at all: say so rather than leave the row out.
             if (!any) rows.Add(new(integrated ? "Integrated GPU" : "Dedicated GPU", "off", "", null, null, true));
@@ -115,7 +125,20 @@ internal static class SystemDrawing
         g.DrawText(left, px, true, row.Off ? dim : text, head, TextAlign.Near, TextAlign.Center);
         if (row.Right.Length > 0) g.DrawText(row.Right, px * 0.85f, false, memory, head, TextAlign.Far, TextAlign.Center);
         if (row.Off) return;
-        var graph = new RectangleF(r.X, r.Y + headH + 2, r.Width, r.Height - headH - 2);
+        // Top apps under the graph, a line each.
+        float lineH = Math.Clamp(r.Height * 0.11f, 8f, 15f);
+        float appsH = row.Apps.Length > 0 ? Math.Min(row.Apps.Length * lineH, (r.Height - headH) * 0.55f) : 0f;
+        if (appsH > 0)
+        {
+            int fit = Math.Max(1, (int)(appsH / lineH));
+            for (int i = 0; i < Math.Min(fit, row.Apps.Length); i++)
+            {
+                var line = new RectangleF(r.X, r.Bottom - appsH + i * lineH, r.Width, lineH);
+                g.DrawText(row.Apps[i].Name, lineH * 0.78f, false, dim, line, TextAlign.Near, TextAlign.Center);
+                g.DrawText(row.Apps[i].Use, lineH * 0.78f, false, dim, line, TextAlign.Far, TextAlign.Center);
+            }
+        }
+        var graph = new RectangleF(r.X, r.Y + headH + 2, r.Width, r.Height - headH - 2 - appsH);
         if (graph.Height < 6) return;
         g.DrawRectangle(Color.FromArgb(40, text), 1f, graph);
         // Half way, faint.

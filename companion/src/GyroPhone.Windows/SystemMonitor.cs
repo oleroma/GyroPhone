@@ -28,6 +28,18 @@ public sealed class SystemMonitor : IDisposable
 
     public SystemView View => _history.View;
 
+    /// <summary>
+    /// A System overlay shows Top apps: each reading also lists the hungriest programs (the process table and the
+    /// graphics cards' per-program counters, added only then). Off, nothing per program is read.
+    /// </summary>
+    public bool ShowTopApps
+    {
+        get => _topApps;
+        set => _topApps = value;
+    }
+
+    private volatile bool _topApps;
+
     /// <summary>Each new reading, on this monitor's thread (Diagnostics keeps them while it records the PC's load).</summary>
     public Action<SystemSample>? Sampled { get; set; }
 
@@ -61,7 +73,7 @@ public sealed class SystemMonitor : IDisposable
                 {
                     long now = Environment.TickCount64;
                     long atUs = StopwatchClock.Instance.NowUs;
-                    var s = q.Sample(ref cards, ref cardsAt, now, _cards, _log);
+                    var s = q.Sample(ref cards, ref cardsAt, now, _cards, _log, _topApps);
                     if (s != null)
                     {
                         s = s with { AtUs = atUs };
@@ -95,11 +107,14 @@ public sealed class SystemMonitor : IDisposable
     /// <summary>One open set of counters (closed while no System overlay is on).</summary>
     private sealed class Counters : IDisposable
     {
-        private IntPtr _query, _cpu, _engines, _dedicated, _shared;
-        private bool _primed;
+        private IntPtr _query, _cpu, _engines, _dedicated, _shared, _procDedicated, _procShared;
+        private bool _primed, _procAdded;
+        private readonly Action<string> _log;
+        private ProcessTable? _processes;
 
         public Counters(Action<string> log)
         {
+            _log = log;
             if (PdhOpenQueryW(null, IntPtr.Zero, out _query) != 0)
             {
                 _query = IntPtr.Zero;
@@ -116,9 +131,27 @@ public sealed class SystemMonitor : IDisposable
             if (_engines == IntPtr.Zero || _dedicated == IntPtr.Zero) log("system overlay: GPU counters unavailable (Windows 10 1709 or later has them)");
         }
 
-        public SystemSample? Sample(ref IReadOnlyList<GpuInfo> cards, ref long cardsAt, long now, Func<IReadOnlyList<GpuInfo>> list, Action<string> log)
+        public SystemSample? Sample(ref IReadOnlyList<GpuInfo> cards, ref long cardsAt, long now, Func<IReadOnlyList<GpuInfo>> list, Action<string> log, bool top)
         {
-            if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return null;
+            if (_query == IntPtr.Zero) return null;
+            // Top apps' per-program memory counters join the query only once they are wanted (they count from their first collect).
+            if (top && !_procAdded)
+            {
+                _procAdded = true;
+                if (PdhAddEnglishCounterW(_query, @"\GPU Process Memory(*)\Dedicated Usage", IntPtr.Zero, out _procDedicated) != 0) _procDedicated = IntPtr.Zero;
+                if (PdhAddEnglishCounterW(_query, @"\GPU Process Memory(*)\Shared Usage", IntPtr.Zero, out _procShared) != 0) _procShared = IntPtr.Zero;
+            }
+            if (!top && _procAdded)
+            {
+                // Off again: nothing per program is read any more.
+                _procAdded = false;
+                if (_procDedicated != IntPtr.Zero) PdhRemoveCounter(_procDedicated);
+                if (_procShared != IntPtr.Zero) PdhRemoveCounter(_procShared);
+                _procDedicated = _procShared = IntPtr.Zero;
+                _processes?.Dispose();
+                _processes = null;
+            }
+            if (PdhCollectQueryData(_query) != 0) return null;
             if (!_primed)
             {
                 _primed = true; // rates need two samples
@@ -127,7 +160,8 @@ public sealed class SystemMonitor : IDisposable
             double cpu = _cpu != IntPtr.Zero && Single(_cpu, out double c) ? Math.Clamp(c, 0, 100) : 0;
             var (ramUsed, ramTotal) = Ram();
 
-            var loads = _engines != IntPtr.Zero ? SystemText.Loads(Array(_engines)) : new Dictionary<long, double>();
+            var engines = _engines != IntPtr.Zero ? Array(_engines) : [];
+            var loads = SystemText.Loads(engines);
             var dedicated = ByCard(_dedicated);
             var shared = ByCard(_shared);
             // The cards' names and sizes: listed again every 30 s, and at once (5 s apart at most) when an unknown card counts.
@@ -157,7 +191,30 @@ public sealed class SystemMonitor : IDisposable
                     ? new GpuStat(k.Luid, k.Name, true, loads.GetValueOrDefault(k.Luid), own + sh, k.Dedicated + k.Shared)
                     : new GpuStat(k.Luid, k.Name, false, loads.GetValueOrDefault(k.Luid), own, k.Dedicated);
             }
-            return new SystemSample(cpu, ramUsed, ramTotal, gpus);
+            return new SystemSample(cpu, ramUsed, ramTotal, gpus) { Top = top ? Top(engines, cards) : null };
+        }
+
+        /// <summary>The hungriest programs now: the process table for processor and memory, the per-program GPU counters for each card.</summary>
+        private TopApps? Top(List<KeyValuePair<string, double>> engines, IReadOnlyList<GpuInfo> cards)
+        {
+            try
+            {
+                _processes ??= new ProcessTable();
+                var table = _processes.Read();
+                if (table is not { } t) return null;
+                var integrated = cards.Where(c => c.Integrated).Select(c => c.Luid).ToHashSet();
+                var memory = new List<KeyValuePair<string, double>>();
+                if (_procDedicated != IntPtr.Zero) memory.AddRange(Array(_procDedicated));
+                // The integrated card's memory is its own plus shared, as its row counts it.
+                if (_procShared != IntPtr.Zero) memory.AddRange(Array(_procShared).Where(x => integrated.Contains(SystemText.LuidOf(x.Key))));
+                var procs = _processes;
+                return new TopApps(t.Cpu, t.Ram, TopApps.OnCards(engines, memory, procs.NameOf));
+            }
+            catch (Exception e)
+            {
+                _log($"system overlay: top apps not read: {e.GetType().Name}: {e.Message}");
+                return null;
+            }
         }
 
         private Dictionary<long, double> ByCard(IntPtr counter)
@@ -176,6 +233,8 @@ public sealed class SystemMonitor : IDisposable
         {
             if (_query != IntPtr.Zero) PdhCloseQuery(_query);
             _query = IntPtr.Zero;
+            _processes?.Dispose();
+            _processes = null;
         }
     }
 
@@ -272,4 +331,7 @@ public sealed class SystemMonitor : IDisposable
 
     [DllImport("pdh.dll")]
     private static extern int PdhCloseQuery(IntPtr query);
+
+    [DllImport("pdh.dll")]
+    private static extern int PdhRemoveCounter(IntPtr counter);
 }
