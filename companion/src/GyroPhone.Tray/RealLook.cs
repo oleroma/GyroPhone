@@ -31,6 +31,8 @@ internal static class RealLook
         public Gpu3D.PartPose[] PhoneParts = [], ControllerParts = [];
         public Matrix4x4[] Moves = [];
         public float[] Glows = [];
+        public Vector4[] Arms = [];
+        public Vector3[] ArmCentres = [];
         public readonly Gpu3D.Material[] Mats = new Gpu3D.Material[Gpu3D.MaterialRoom];
         public int MatsFor;
     }
@@ -60,6 +62,8 @@ internal static class RealLook
                 st.ControllerParts = new Gpu3D.PartPose[st.Rig.Model.Parts.Length];
                 st.Moves = new Matrix4x4[st.Rig.Model.Parts.Length];
                 st.Glows = new float[st.Rig.Model.Parts.Length];
+                st.Arms = new Vector4[st.Rig.Model.Parts.Length];
+                st.ArmCentres = new Vector3[st.Rig.Model.Parts.Length];
             }
             else
             {
@@ -120,18 +124,21 @@ internal static class RealLook
     }
 
     /// <summary>A part moved by <paramref name="full"/> (model space to the slab) as the card reads it.</summary>
-    private static Gpu3D.PartPose Pose(Matrix4x4 full, float glow)
+    /// <param name="arms">A rocking D-pad's arms' glows (right, left, up, down); <paramref name="armCentre"/> its centre (x, y) and 1, else 0.</param>
+    private static Gpu3D.PartPose Pose(Matrix4x4 full, float glow, Vector4 arms = default, Vector3 armCentre = default)
     {
+        // A D-pad part: X carries its arms' glows, and the normal rows' spare w its centre and a flag (read by LitPs).
+        bool rock = armCentre.Z > 0.5f;
         Matrix4x4.Invert(full, out var inv);
         return new Gpu3D.PartPose
         {
             R0 = new Vector4(full.M11, full.M21, full.M31, full.M41),
             R1 = new Vector4(full.M12, full.M22, full.M32, full.M42),
             R2 = new Vector4(full.M13, full.M23, full.M33, full.M43),
-            N0 = new Vector4(inv.M11, inv.M12, inv.M13, 0f),
-            N1 = new Vector4(inv.M21, inv.M22, inv.M23, 0f),
-            N2 = new Vector4(inv.M31, inv.M32, inv.M33, 0f),
-            X = new Vector4(glow, 0f, 0f, 0f),
+            N0 = new Vector4(inv.M11, inv.M12, inv.M13, armCentre.X),
+            N1 = new Vector4(inv.M21, inv.M22, inv.M23, armCentre.Y),
+            N2 = new Vector4(inv.M31, inv.M32, inv.M33, rock ? 1f : 0f),
+            X = rock ? arms : new Vector4(glow, 0f, 0f, 0f),
         };
     }
 
@@ -143,8 +150,8 @@ internal static class RealLook
     {
         if (st.Rig == null || st.Springs == null) return false;
         bool moving = st.Springs.Step(f, Stopwatch.GetTimestamp() * TickSeconds);
-        st.Rig.Pose(st.Springs, st.Moves, st.Glows);
-        for (int i = 0; i < st.ControllerParts.Length; i++) st.ControllerParts[i] = Pose(st.Moves[i] * st.Place, st.Glows[i]);
+        st.Rig.Pose(st.Springs, st.Moves, st.Glows, st.Arms, st.ArmCentres);
+        for (int i = 0; i < st.ControllerParts.Length; i++) st.ControllerParts[i] = Pose(st.Moves[i] * st.Place, st.Glows[i], st.Arms[i], st.ArmCentres[i]);
         return moving;
     }
 
@@ -236,11 +243,21 @@ internal static class RealLook
             {
                 var grp = rig.Groups[g];
                 float glow = sp.Glow(g);
+                var at = grp.Pivot;
+                float size = grp.Size;
+                if (grp.Motion == ControllerRig.Motion.Rock)
+                {
+                    // A D-pad glows round the arms held, not round the whole pad.
+                    var arms = sp.Arms(g);
+                    glow = MathF.Max(MathF.Max(arms.X, arms.Y), MathF.Max(arms.Z, arms.W));
+                    at += new Vector3(arms.X - arms.Y, arms.Z - arms.W, 0f) * (grp.Size * 0.3f);
+                    size = grp.Size * 0.45f;
+                }
                 if (!grp.Front || glow < 0.02f) continue;
-                var p = Vector3.Transform(grp.Pivot, st.Place);
+                var p = Vector3.Transform(at, st.Place);
                 float vx = m[0] * p.X + m[1] * p.Y + m[2] * p.Z, vy = m[3] * p.X + m[4] * p.Y + m[5] * p.Z, vz = m[6] * p.X + m[7] * p.Y + m[8] * p.Z;
                 float s = k * camera / (camera - vz);
-                float r = MathF.Max(grp.Size * st.ScaleZ * s * 1.1f, 3f);
+                float r = MathF.Max(size * st.ScaleZ * s * 1.1f, 3f);
                 fr.Glow(new PointF(c.X + vx * s, c.Y - vy * s), r, lit, glow * 0.45f * Math.Clamp(m[8], 0f, 1f));
             }
         }

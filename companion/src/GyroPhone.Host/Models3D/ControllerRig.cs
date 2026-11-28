@@ -153,12 +153,16 @@ public sealed class ControllerRig
 
     /// <summary>
     /// Each part's move (model space, cm) and glow (0..1) for <paramref name="state"/>: parts that don't move keep the
-    /// identity and 0. <paramref name="moves"/> and <paramref name="glows"/> are as long as the model's parts.
+    /// identity and 0. <paramref name="moves"/> and <paramref name="glows"/> are as long as the model's parts. A one-piece
+    /// D-pad lights only the arms held: its parts get <paramref name="arms"/> (right, left, up, down glow, 0..1) and
+    /// <paramref name="armCentres"/> (its centre's x, y in model space, and 1); the other parts get zeros there.
     /// </summary>
-    public void Pose(RigState state, Matrix4x4[] moves, float[] glows)
+    public void Pose(RigState state, Matrix4x4[] moves, float[] glows, Vector4[]? arms = null, Vector3[]? armCentres = null)
     {
         Array.Fill(moves, Matrix4x4.Identity);
         Array.Clear(glows);
+        if (arms != null) Array.Clear(arms);
+        if (armCentres != null) Array.Clear(armCentres);
         for (int g = 0; g < _groups.Count; g++)
         {
             var grp = _groups[g];
@@ -201,6 +205,11 @@ public sealed class ControllerRig
             {
                 moves[i] = m;
                 glows[i] = glow;
+                if (grp.Motion == Motion.Rock && arms != null && armCentres != null)
+                {
+                    arms[i] = state.Arms(g);
+                    armCentres[i] = new Vector3(grp.Pivot.X, grp.Pivot.Y, 1f);
+                }
             }
         }
     }
@@ -251,6 +260,8 @@ public sealed class RigState
     private readonly ControllerRig _rig;
     private readonly Spring[] _a, _b, _click;
     private readonly float[] _glow;
+    // A rocking D-pad's arms' glows (right, left, up, down), by group.
+    private readonly Vector4[] _arms;
     private double _last = -1;
 
     public RigState(ControllerRig rig)
@@ -261,7 +272,11 @@ public sealed class RigState
         _b = new Spring[n];
         _click = new Spring[n];
         _glow = new float[n];
+        _arms = new Vector4[n];
     }
+
+    /// <summary>A rocking D-pad's arms' glows, 0..1: right, left, up, down (each fades out on its own when let go).</summary>
+    public Vector4 Arms(int group) => _arms[group];
 
     public ControllerRig Rig => _rig;
 
@@ -291,6 +306,7 @@ public sealed class RigState
         {
             var grp = groups[g];
             float ta = 0f, tb = 0f, tc = 0f, lit;
+            var armsLit = Vector4.Zero;
             bool held = f != null && grp.Button != 0 && f.PadHeld(grp.Button);
             float hz = PressHz, damping = PressDamping;
             switch (grp.Motion)
@@ -310,6 +326,8 @@ public sealed class RigState
                     {
                         ta = (f.PadHeld(OverlayFrame.PadRight) ? 1f : 0f) - (f.PadHeld(OverlayFrame.PadLeft) ? 1f : 0f);
                         tb = (f.PadHeld(OverlayFrame.PadDown) ? 1f : 0f) - (f.PadHeld(OverlayFrame.PadUp) ? 1f : 0f);
+                        armsLit = new Vector4(f.PadHeld(OverlayFrame.PadRight) ? 1f : 0f, f.PadHeld(OverlayFrame.PadLeft) ? 1f : 0f,
+                            f.PadHeld(OverlayFrame.PadUp) ? 1f : 0f, f.PadHeld(OverlayFrame.PadDown) ? 1f : 0f);
                     }
                     lit = ta != 0f || tb != 0f ? 1f : 0f;
                     break;
@@ -330,7 +348,15 @@ public sealed class RigState
                 _b[g] = new Spring { X = tb };
                 _click[g] = new Spring { X = tc };
                 _glow[g] = lit;
+                _arms[g] = armsLit;
                 continue;
+            }
+            if (grp.Motion == ControllerRig.Motion.Rock)
+            {
+                var was = _arms[g];
+                var now = new Vector4(Fade(was.X, armsLit.X, dt), Fade(was.Y, armsLit.Y, dt), Fade(was.Z, armsLit.Z, dt), Fade(was.W, armsLit.W, dt));
+                if (now != was) moving = true;
+                _arms[g] = now;
             }
             moving |= _a[g].Step(ta, dt, hz, damping);
             moving |= _b[g].Step(tb, dt, hz, damping);
@@ -349,13 +375,21 @@ public sealed class RigState
         return moving;
     }
 
+    // A glow toward lit: on at once, fading out after.
+    private static float Fade(float glow, float lit, float dt)
+    {
+        if (lit >= glow) return lit;
+        glow = lit + (glow - lit) * MathF.Exp(-dt / GlowFade);
+        return glow - lit < 0.01f ? lit : glow;
+    }
+
     /// <summary>A number that changes whenever what the springs show does (for the picture's key).</summary>
     public int Stamp()
     {
         var h = new HashCode();
         for (int g = 0; g < _a.Length; g++)
         {
-            h.Add(_a[g].X); h.Add(_b[g].X); h.Add(_click[g].X); h.Add(_glow[g]);
+            h.Add(_a[g].X); h.Add(_b[g].X); h.Add(_click[g].X); h.Add(_glow[g]); h.Add(_arms[g]);
         }
         return h.ToHashCode();
     }

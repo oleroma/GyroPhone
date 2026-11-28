@@ -1275,7 +1275,9 @@ internal static class Gpu3D
             float3 N : TEXCOORD1;
             float3 O : TEXCOORD2;
             nointerpolation uint MatId : TEXCOORD3;
-            nointerpolation float Glow : TEXCOORD4;
+            nointerpolation float4 Glow : TEXCOORD4;
+            // A rocking D-pad: its centre (x, y, model space) and 1; else 0 (see ArmGlow).
+            nointerpolation float3 Arm : TEXCOORD5;
         };
 
         static const uint ScreenMat = 10;
@@ -1299,7 +1301,8 @@ internal static class Gpu3D
             o.N = Turn(n);
             o.O = lv.P.xyz;
             o.MatId = mat;
-            o.Glow = px.X.x;
+            o.Glow = px.X;
+            o.Arm = float3(px.N0.w, px.N1.w, px.N2.w);
             return o;
         }
 
@@ -1382,6 +1385,19 @@ internal static class Gpu3D
             float a = Wide(max(rough * rough, 0.002), spread);
             float3 f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);
             return nl * (diff / Pi * (1.0 - f) + f * Ggx(nh, a) * Vis(nv, nl, a));
+        }
+
+        // How much a point glows: the part's glow, or on a rocking D-pad only the arms held (Glow = right, left, up, down),
+        // each arm by where the point lies from the centre (a soft edge along the diagonals, none at the very middle).
+        float ArmGlow(LitOut i)
+        {
+            if (i.Arm.z < 0.5) return i.Glow.x;
+            float2 d = i.O.xy - i.Arm.xy;
+            float ax = abs(d.x), ay = abs(d.y);
+            float across = saturate((ax - ay) / max(ax + ay, 1e-4) * 2.5 + 0.5);
+            float h = d.x >= 0.0 ? i.Glow.x : i.Glow.y;
+            float u = d.y >= 0.0 ? i.Glow.z : i.Glow.w;
+            return lerp(u, h, across) * saturate((max(ax, ay) - 0.12) / 0.18);
         }
 
         float4 LitPs(LitOut i) : SV_Target
@@ -1490,7 +1506,7 @@ internal static class Gpu3D
                 }
                 col = col * (1.0 - fc) + cc * fc;
             }
-            col += mt.Emit.rgb + GlowCol.rgb * i.Glow * 1.4;
+            col += mt.Emit.rgb + GlowCol.rgb * ArmGlow(i) * 1.4;
             return float4(pow(Aces(col), 1.0 / 2.2), 1.0);
         }
 

@@ -145,4 +145,31 @@ public class Models3DTests
         // The pivot itself stays.
         Assert.True(Vector3.Distance(Vector3.Transform(stick.Pivot, moves[cap]), stick.Pivot) < 1e-3f);
     }
+
+    [Fact]
+    public void DpadRocksAndLightsOnlyTheArmHeld()
+    {
+        var rig = new ControllerRig(Model3D.Shipped(Model3D.EightBitDo));
+        var st = new RigState(rig);
+        var f = new OverlayFrame { PadButtons = OverlayFrame.PadUp };
+        st.Step(f, 0);
+        int g = rig.Groups.ToList().FindIndex(x => x.Motion == ControllerRig.Motion.Rock);
+        Assert.True(g >= 0);
+        Assert.Equal(new Vector4(0f, 0f, 1f, 0f), st.Arms(g)); // right, left, up, down
+        var moves = new Matrix4x4[rig.Model.Parts.Length];
+        var arms = new Vector4[moves.Length];
+        var centres = new Vector3[moves.Length];
+        rig.Pose(st, moves, new float[moves.Length], arms, centres);
+        int pad = rig.Model.PartIndex("8b_dpad");
+        Assert.Equal(1f, arms[pad].Z);
+        Assert.Equal(1f, centres[pad].Z);
+        // The up arm sinks into the face, the down arm rises a little.
+        var p = rig.Model.Parts[pad];
+        var up = new Vector3(p.Centre.X, p.Max.Y, p.Max.Z);
+        var down = new Vector3(p.Centre.X, p.Min.Y, p.Max.Z);
+        Assert.True(Vector3.Transform(up, moves[pad]).Z < up.Z - 0.05f);
+        Assert.True(Vector3.Transform(down, moves[pad]).Z > down.Z);
+        // Other parts carry no arms.
+        Assert.Equal(0f, centres[rig.Model.PartIndex("8b_stick_l_cap")].Z);
+    }
 }
