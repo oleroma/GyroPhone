@@ -63,6 +63,8 @@ internal sealed class OverlaysPage : Page
     private readonly SliderRow _keysFade;
     private readonly CheckBox _keysTransparent;
     private readonly List<(string Id, RadioButton Chip)> _keysShown = [];
+    private readonly List<(string Id, RadioButton Chip)> _systemRows = [];
+    private readonly Border _systemLook;
     private readonly Seg<int> _graphRange, _graphSeconds;
     private readonly CheckBox _laserAxon, _laserSphereTurns, _laserGrid, _laserAxes, _laserGimbal, _laserDraw, _laserClearOnRatchet, _laserSnakeClearOnRatchet;
     private readonly CheckBox _laserPerspective, _laserSnake, _laserOutline;
@@ -91,7 +93,9 @@ internal sealed class OverlaysPage : Page
     private readonly CheckBox _laserSmoothColours;
     private readonly TextBlock _laserMovesHint;
     private readonly StackPanel _laserDrawOptions;
-    private readonly CheckBox _dots, _trails, _phoneAxon, _shapeAxon;
+    private readonly CheckBox _dots, _trails, _phoneAxon, _shapeAxon, _realLook;
+    private readonly Seg<OverlayHandleModel> _handleModel;
+    private readonly StackPanel _handleModelPanel;
     private readonly Seg<OverlayHandles> _handles;
     private readonly Seg<OverlayHandleSource> _handleSource;
     private readonly Seg<OverlayShape> _shape;
@@ -326,6 +330,9 @@ internal sealed class OverlaysPage : Page
         pb.Children.Add(_trails);
         _phoneAxon = Parts.Toggle("Axonometric view", () => Change(o => o.Axonometric = !o.Axonometric), AxonHint);
         pb.Children.Add(_phoneAxon);
+        _realLook = Parts.Toggle("Real look", () => Change(o => o.RealLook = !o.RealLook),
+            "The phone as a real OnePlus 15, with real materials and light, and a controller model whose buttons spring. Drawn by the graphics card; without it, the plain look.");
+        pb.Children.Add(_realLook);
         pb.Children.Add(Parts.Divider());
         pb.Children.Add(Parts.Text("Controller handles"));
         _handles = new Seg<OverlayHandles>(h => Change(o => o.Handles = h), false,
@@ -338,6 +345,14 @@ internal sealed class OverlaysPage : Page
         _handleSource.View.Margin = new Thickness(0, 6, 0, 2);
         pb.Children.Add(_handleSource.View);
         pb.Children.Add(Parts.Text("PC: the controller plugged into this PC, while \"Use PC controller for gyro ratchet\" is on in the phone's Connection settings.", "Hint"));
+        // Real look only: which controller's model the handles show.
+        _handleModelPanel = new StackPanel();
+        _handleModelPanel.Children.Add(Parts.Text("Controller model"));
+        _handleModel = new Seg<OverlayHandleModel>(h => Change(o => o.HandleModel = h), false,
+            ("GP handles", OverlayHandleModel.Gp), ("8BitDo Ultimate Mobile", OverlayHandleModel.EightBitDo));
+        _handleModel.View.Margin = new Thickness(0, 6, 0, 2);
+        _handleModelPanel.Children.Add(_handleModel.View);
+        pb.Children.Add(_handleModelPanel);
         _phoneLook = phone;
         _lookTab.Children.Add(phone);
 
@@ -408,6 +423,28 @@ internal sealed class OverlaysPage : Page
         kyb.Children.Add(shownWrap);
         _keysLook = keysCard;
         _lookTab.Children.Add(keysCard);
+
+        var (systemCard, syb) = Parts.Card("System");
+        syb.Children.Add(Parts.Text("The PC's load, as Task Manager shows it: each row has its numbers now and the last 60 seconds as a graph, load filled, memory as a line. The graphics cards' rows show each card's load (its busiest part) and its memory: the dedicated card's own, the integrated card's own and shared. It reads Windows' counters once a second on a thread of its own, only while this overlay is on, and never wakes a sleeping graphics card.", "Hint"));
+        syb.Children.Add(Parts.Text("Rows"));
+        var rowsWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+        foreach (var (id, name) in new[] { ("cpu", "CPU"), ("ram", "RAM"), ("igpu", "Integrated GPU"), ("dgpu", "Dedicated GPU") })
+        {
+            string rowId = id;
+            var chip = new RadioButton { Content = name, GroupName = "systemRow-" + rowId, Style = Parts.Style("Chip") };
+            chip.Click += (_, _) => Change(o =>
+            {
+                var l = new List<string>(o.SystemRows);
+                if (!l.Remove(rowId)) l.Add(rowId);
+                o.SystemRows = l;
+            });
+            chip.Click += (_, _) => Parts.SetChecked(chip, Picked is { } p && _app.OverlayOf(p)?.SystemRows.Contains(rowId) == true);
+            rowsWrap.Children.Add(chip);
+            _systemRows.Add((rowId, chip));
+        }
+        syb.Children.Add(rowsWrap);
+        _systemLook = systemCard;
+        _lookTab.Children.Add(systemCard);
 
         var (laser, lb) = Parts.Card("Pointer");
         lb.Children.Add(Parts.Text("A see-through sphere seen from above and to the side. The laser at its centre aims along the phone's roll axis (out of its top edge, into the screen at rest) onto the inside; the tick at the dot shows which way the phone's screen faces. The beam dims while a ratchet is held.", "Hint"));
@@ -1054,6 +1091,8 @@ internal sealed class OverlaysPage : Page
         _keysFade.Set(o.KeysFadeMs);
         _keysTransparent.IsChecked = o.KeysTransparent;
         foreach (var (id, chip) in _keysShown) Parts.SetChecked(chip, o.KeysShown.Contains(id));
+        Parts.Show(_systemLook, o.Kind == OverlayKind.System);
+        foreach (var (id, chip) in _systemRows) Parts.SetChecked(chip, o.SystemRows.Contains(id));
         _graphRange.Set(o.GraphRange);
         _graphSeconds.Set(o.GraphSeconds);
         bool laser = o.Kind == OverlayKind.Laser;
@@ -1191,6 +1230,9 @@ internal sealed class OverlaysPage : Page
         Parts.SetChecked(_trails, o.FingerTrails);
         _handles.Set(o.Handles);
         _handleSource.Set(o.HandleSource);
+        _handleModel.Set(o.HandleModel);
+        Parts.Show(_handleModelPanel, o.RealLook);
+        Parts.SetChecked(_realLook, o.RealLook);
         _shape.Set(o.Shape);
         Parts.Show(_subdivision.View, o.Shape == OverlayShape.Icosphere);
         _subdivision.Set(o.Subdivision);

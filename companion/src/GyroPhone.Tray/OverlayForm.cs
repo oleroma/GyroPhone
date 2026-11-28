@@ -22,6 +22,10 @@ internal sealed class OverlayForm : Form
     /// <summary>The game's frames for FPS overlays (set once by the tray app): the view, the game's name and the watcher's state.</summary>
     /// <summary>The link's last 60 seconds, for the FPS overlay while a test records.</summary>
     public static Func<IReadOnlyList<GyroPhone.Host.Perf.LinkSecond>>? FpsLinkSource;
+    /// <summary>The System overlay's numbers (the PC's last 60 seconds of load).</summary>
+    public static Func<GyroPhone.Host.Perf.SystemView>? SystemSource;
+    // The System overlay's second last drawn.
+    private int _drawnSystem = -1;
     public static Func<(GyroPhone.Host.Perf.FrameView, string?, GyroPhone.Host.Perf.FrameWatchState, GyroPhone.Host.Perf.RecordingView?)>? FpsSource;
 
     private readonly OverlayHost _engine;
@@ -72,6 +76,8 @@ internal sealed class OverlayForm : Form
     // This window's next try at a new graphics card surface, and whether its handle is being made
     // again for one (a swap-chain window).
     private long _gpuRetryAt;
+    // The card change (GpuDevice.Generation) this window last saw: a new one lets it try the card again at once.
+    private int _gpuGeneration = GpuDevice.Generation;
     private bool _recreating;
     // This window showed a swap chain before its surface failed: its next try makes its handle
     // again for a new swap chain, not a copied surface.
@@ -320,7 +326,7 @@ internal sealed class OverlayForm : Form
             _direct = false;
             _recreating = false;
             bool gpuOff = GpuOff;
-            bool tryDirect = !gpuOff && (_directTry || !DirectBroken);
+            bool tryDirect = !gpuOff && !GpuDevice.NoCard && (_directTry || !DirectBroken);
             _directTry = false;
             if (tryDirect)
             {
@@ -374,11 +380,11 @@ internal sealed class OverlayForm : Form
                     SetWindowLongPtr(Handle, GwlExStyle, new IntPtr(ex0));
                 }
             }
-            if (!_direct && !gpuOff)
+            if (!_direct && !gpuOff && !GpuDevice.NoCard)
             {
                 try
                 {
-                    _gpuSurface = new GpuSurface();
+                    _gpuSurface = new GpuSurface(window: _hwnd);
                 }
                 catch (Exception ex)
                 {
@@ -826,10 +832,19 @@ internal sealed class OverlayForm : Form
         if (fresh && !shows) _lastTime = _scene.Frame.PhoneTimeUs;
         bool changed = _dirty || shows || age >= 0 && _scene.Frame.LayoutVersion != _lastLayout ||
             !ReferenceEquals(layout, _scene.Layout) || !ReferenceEquals(marks, _scene.Marks) || _trails.Fading(now) || laserFading ||
-            _scene.Firing != _drawnFiring || LaserStamp() != _drawnLaser || GraphMoved() || _keysUndrawn || curveMoved;
+            _scene.Firing != _drawnFiring || LaserStamp() != _drawnLaser || GraphMoved() || _keysUndrawn || curveMoved ||
+            _scene.Animating;
         // The FPS overlay shows nothing of the phone: it draws only on a change of its own settings, and 4 times a second.
         bool isFps = Settings is { Kind: OverlayKind.Fps };
         if (isFps) changed = _dirty || now - _lastDrawTicks >= FpsDrawing.EveryMs;
+        // The System overlay draws when a new second comes, or its settings change.
+        if (Settings is { Kind: OverlayKind.System })
+        {
+            isFps = true;
+            changed = _dirty || (SystemSource?.Invoke().Version ?? -1) != _drawnSystem;
+            // Nothing else it shows changes: no status redraws.
+            if (!changed) return;
+        }
         // Busy keeps the pacer at the screen's rate; the FPS overlay's own 4 pictures a second don't.
         if (_dirty || fresh || changed && !isFps) Volatile.Write(ref _busyAt, now);
         if (!changed && now - _lastDrawTicks < 500) return;
@@ -930,7 +945,7 @@ internal sealed class OverlayForm : Form
     {
         var rf = _engine.Ui.OverlayRestFade;
         // The FPS and Keys overlays don't show the phone: they never fade with it.
-        bool resting = ClickThrough && Settings is not { Kind: OverlayKind.Fps or OverlayKind.Keys } && _engine.OverlayResting(_id);
+        bool resting = ClickThrough && Settings is not { Kind: OverlayKind.Fps or OverlayKind.Keys or OverlayKind.System } && _engine.OverlayResting(_id);
         float target = resting ? Math.Clamp(rf.FadeTo, 0.05f, 1f) : 1f;
         float was = _restFade;
         long dtMs = _restFadeAt == 0 ? 0 : Math.Clamp(now - _restFadeAt, 0, 100);
@@ -1020,7 +1035,20 @@ internal sealed class OverlayForm : Form
             (_scene.Fps, _scene.FpsGame, _scene.FpsState, _scene.FpsTest) = fps();
             _scene.FpsLink = _scene.FpsTest != null ? FpsLinkSource?.Invoke() : null;
         }
+        _scene.SystemLoad = Settings is { Kind: OverlayKind.System } ? SystemSource?.Invoke() : null;
+        _drawnSystem = _scene.SystemLoad?.Version ?? -1;
         double start = _clock.Elapsed.TotalMilliseconds;
+        // The overlays' card changed (Graphics card, Eco mode): every wait for a card starts over.
+        int generation = GpuDevice.Generation;
+        if (generation != _gpuGeneration)
+        {
+            _gpuGeneration = generation;
+            _gpuRetryAt = 0;
+            _gpuOffUntil = 0;
+            _gpuFailures.Clear();
+            Interlocked.Exchange(ref _directRetryAt, 0);
+            Volatile.Write(ref _directFailures, 0);
+        }
         // Another window found the shared device lost: move to the new one now (not a failure of this window's).
         if (_gpuSurface is { Lost: true })
         {
@@ -1035,7 +1063,7 @@ internal sealed class OverlayForm : Form
         // A window drawing with the CPU (its surface failed, or the graphics card was off) tries the
         // graphics card again now and then. A window that showed a swap chain makes its handle again
         // for a new one (OnHandleCreated); the others make a new copied surface here.
-        if (_gpuSurface == null && !_direct && !_recreating && _lastDrawTicks >= _gpuRetryAt && !GpuOff)
+        if (_gpuSurface == null && !_direct && !_recreating && _lastDrawTicks >= _gpuRetryAt && !GpuOff && !GpuDevice.NoCard)
         {
             if (_wasDirect && !DirectBroken)
             {
@@ -1046,7 +1074,7 @@ internal sealed class OverlayForm : Form
             {
                 try
                 {
-                    _gpuSurface = new GpuSurface();
+                    _gpuSurface = new GpuSurface(window: _hwnd);
                 }
                 catch (Exception e)
                 {
@@ -1086,6 +1114,15 @@ internal sealed class OverlayForm : Form
             _surface = new DibSurface(width, height);
         }
         var g = _surface.Graphics;
+        // No card the Graphics card choice allows (Dedicated only in Eco mode): nothing shows until one is back.
+        if (GpuDevice.NoCard)
+        {
+            g.Clear(Color.Transparent);
+            g.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);
+            Present(hwnd, _surface.Dc, width, height);
+            Count(start);
+            return;
+        }
         try
         {
             if (Settings is { } settings)
@@ -1180,6 +1217,14 @@ internal sealed class OverlayForm : Form
     private void GpuFailed(Exception e)
     {
         long now = Environment.TickCount64;
+        // No card the choice allows: wait for a card change (no retries, no CPU drawing).
+        if (e is GpuDevice.NoCardException)
+        {
+            _log($"overlay: {e.Message}, hidden until it is back");
+            _gpuRetryAt = long.MaxValue;
+            DropGpuSurface();
+            return;
+        }
         // Its device already found lost by another window: just move to the new one.
         if (_gpuSurface is { Lost: true })
         {

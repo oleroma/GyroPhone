@@ -46,6 +46,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     private readonly Pairing _pairing;
     /// <summary>The Performance page's frame watcher and test records (logs\perf).</summary>
     private readonly PerfMonitor _perf;
+    // The System overlay's numbers: read only while one is on.
+    private readonly SystemMonitor _system;
     private readonly NetArrivalWatch _net;
     private readonly AbTest _ab;
 
@@ -91,6 +93,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     public TrayApp(string inputArgs)
     {
         _log = new FileLog();
+        Gpu3D.Log = m => _log.Write(m);
+        GpuDevice.Log = m => _log.Write(m);
         _exePath = Environment.ProcessPath ?? Application.ExecutablePath;
         _startUs = _clock.NowUs;
         _ui = new Control();
@@ -135,6 +139,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         {
             if (_debug.Enabled) _debug.Add(DebugTrace.Kind.Note, line);
         };
+        _system = new SystemMonitor(_log.Write, GpuCards.Infos);
+        OverlayForm.SystemSource = () => _system.View;
         OverlayForm.FpsSource = () => (_perf.View(), _perf.GameName, _perf.State, _perf.Recording);
         OverlayForm.FpsLinkSource = () =>
         {
@@ -246,6 +252,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         GcWatch.NameCurrentThread("window thread");
         _pacer = new OverlayPacer(TickOverlays, OverlayWantHz, OverlayScreenHz, OverlaysBusy, _log.Write);
         _overlays.Published = _pacer.Wake;
+        GpuDevice.SetChoice(_overlays.Ui.OverlayGpu);
+        ApplyWindowRendering(_overlays.Ui.OverlayGpu);
         ApplyOverlays(); // shown last time: shown again
         try
         {
@@ -555,7 +563,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             !RustInput.InThisBuild ? RustInputState.NotInBuild : _overlays.Ui.RustInput ? RustInputState.On : RustInputState.Off,
             !_input.Attached || _input.Hello is not { } hello ? null : hello.Version.EndsWith(RustInput.VersionSuffix, StringComparison.Ordinal) ? "Rust" : "Original",
             _rustInputNote,
-            AbText());
+            AbText(),
+            _overlays.Ui.OverlayGpu,
+            GpuDevice.NoCard ? null : GpuDevice.InUse);
     }
 
     private string? AbText()
@@ -619,6 +629,28 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _log.Write($"input program: {(on ? "Rust" : "original")} chosen on the Performance page");
         _input.SetRust(on);
         Refresh();
+    }
+
+    public void SetOverlayGpu(OverlayGpu gpu)
+    {
+        if (_overlays.Ui.OverlayGpu == gpu) return;
+        _overlays.Change(s => s.OverlayGpu = gpu);
+        GpuDevice.SetChoice(gpu);
+        ApplyWindowRendering(gpu);
+        Refresh();
+    }
+
+    /// <summary>
+    /// The settings windows (WPF) draw through Direct3D 9, which loads every card's driver, the laptop's dedicated one too,
+    /// so that card lists the companion and can't sleep. With an integrated choice they draw on the CPU instead (a few
+    /// small redraws while a window is open; nothing while none is). A driver already loaded stays until the companion
+    /// restarts, so a change takes full effect then.
+    /// </summary>
+    private void ApplyWindowRendering(OverlayGpu gpu)
+    {
+        bool integrated = gpu is OverlayGpu.Integrated or OverlayGpu.IntegratedOnly or OverlayGpu.ScreensCard;
+        System.Windows.Media.RenderOptions.ProcessRenderMode = integrated
+            ? System.Windows.Interop.RenderMode.SoftwareOnly : System.Windows.Interop.RenderMode.Default;
     }
 
     public void ToggleUseInputDriver()
@@ -1310,13 +1342,13 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         var open = _overlayList;
         if (open.Length == 0) return "overlays: none open";
-        string paint = GpuPaint.Status, shapes = Gpu3D.Status;
+        string paint = GpuPaint.Status, shapes = Gpu3D.Status, lit = Gpu3D.LitStatus;
         return "overlays: " + string.Join(" · ", open.Select(f => f.Stats).Where(t => t.Length > 0)) + (paint.Length > 0 ? " · " + paint : "")
-            + (shapes.Length > 0 ? " · " + shapes : "");
+            + (shapes.Length > 0 ? " · " + shapes : "") + (lit.Length > 0 ? " · " + lit : "");
     }
 
     /// <summary>An overlay window that needs the phone's data is open (its pose, or the Keys overlay's keys; the FPS overlay needs nothing from the phone).</summary>
-    private bool PoseOverlaysOpen() => _overlayForms.Keys.Any(id => OverlayOf(id) is not { Kind: OverlayKind.Fps });
+    private bool PoseOverlaysOpen() => _overlayForms.Keys.Any(id => OverlayOf(id) is not { Kind: OverlayKind.Fps or OverlayKind.System });
 
     private void ApplyOverlays()
     {
@@ -1343,6 +1375,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         if (_shortcutsActive != _overlays.Ui.Overlays.Count > 0) ApplyShortcuts();
         // The game's frames are watched only while an FPS overlay is on.
         _perf.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.Fps && o.Shown));
+        // The PC's load is read only while a System overlay is on.
+        _system.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown));
         OverlaysChanged();
         foreach (var f in _overlayForms.Values)
         {
@@ -2010,6 +2044,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             _refreshSoon?.Stop();
             _updater.Dispose();
             _perf.Dispose();
+            _system.Dispose();
             _net.Dispose();
             if (_overlays.TakeDirty() is { } json) _uiStore.WriteAtomic(json);
             _debug.SetOn(false, "exit");

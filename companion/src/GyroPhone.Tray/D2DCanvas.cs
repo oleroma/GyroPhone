@@ -24,9 +24,13 @@ namespace GyroPhone.Tray;
 /// </summary>
 internal sealed class GpuDevice
 {
-    // Guards _current and every _refs. Never held while calling Enter.
+    // Guards Current and every _refs. Never held while calling Enter.
     private static readonly object Gate = new();
-    private static GpuDevice? _current;
+    // The devices in use, by card (0: the one Windows picks). One per card: windows on screens of different cards
+    // (Screen's card) each draw on their screen's card.
+    private static readonly Dictionary<long, GpuDevice> Current = [];
+    // This device's card as Windows listed it ("AMD Radeon 780M Graphics (integrated)").
+    private readonly string _name;
     private int _refs;
     public readonly ID3D11Device D3D;
     public readonly IDXGIDevice Dxgi;
@@ -38,12 +42,37 @@ internal sealed class GpuDevice
     private readonly IDXGIDevice1? _dxgi1;
     private int _swapChains;
 
-    private GpuDevice()
+    /// <summary>The card this device is on (its adapter's id), 0 when Windows picked it.</summary>
+    public readonly long Luid;
+
+    private GpuDevice(GpuCards.Card? card, GpuCards.PickResult pick)
     {
-        D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport,
-            [Vortice.Direct3D.FeatureLevel.Level_11_1, Vortice.Direct3D.FeatureLevel.Level_11_0, Vortice.Direct3D.FeatureLevel.Level_10_1, Vortice.Direct3D.FeatureLevel.Level_10_0],
-            out var d3d).CheckError();
-        D3D = d3d ?? throw new InvalidOperationException("no Direct3D device");
+        try
+        {
+            if (card is { } c)
+            {
+                // A card picked by its adapter: the driver type must be Unknown then.
+                D3D11.D3D11CreateDevice(c.Adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, Levels, out var d).CheckError();
+                D3D = d ?? throw new InvalidOperationException("no Direct3D device");
+                Luid = c.Luid;
+            }
+            else if (pick == GpuCards.PickResult.NoCard)
+            {
+                throw new NoCardException(Choice);
+            }
+            else
+            {
+                // The cards couldn't be listed (an old Windows): the one Windows picks, as before.
+                D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, Levels, out var d).CheckError();
+                D3D = d ?? throw new InvalidOperationException("no Direct3D device");
+            }
+        }
+        finally
+        {
+            card?.Adapter.Dispose();
+        }
+        _name = card is { } u ? $"{u.Name} ({(u.Integrated ? "integrated" : "dedicated")})" : "the card Windows picks";
+        Log?.Invoke($"overlay: drawing on {_name}, Graphics card {OverlayGpuPick.Name(Choice)}");
         try
         {
             Dxgi = D3D.QueryInterface<IDXGIDevice>();
@@ -61,6 +90,100 @@ internal sealed class GpuDevice
         }
     }
 
+    private static readonly Vortice.Direct3D.FeatureLevel[] Levels =
+        [Vortice.Direct3D.FeatureLevel.Level_11_1, Vortice.Direct3D.FeatureLevel.Level_11_0, Vortice.Direct3D.FeatureLevel.Level_10_1, Vortice.Direct3D.FeatureLevel.Level_10_0];
+
+    /// <summary>The companion's log (the card chosen, and changes of it).</summary>
+    public static Action<string>? Log;
+
+    /// <summary>"Graphics card" (Performance › Overlays): which card the overlays draw on.</summary>
+    public static OverlayGpu Choice { get; private set; } = OverlayGpu.Integrated;
+
+    /// <summary>The cards the overlays draw on now ("AMD Radeon(TM) Graphics (integrated)"), for the settings; empty before any.</summary>
+    public static string InUse { get; private set; } = "";
+
+    // Under Gate: InUse from the devices in use.
+    private static void NameInUse() => InUse = string.Join(" and ", Current.Values.Select(d => d._name).Distinct());
+
+    /// <summary>
+    /// The choice allows none of the cards there now (Dedicated only while a laptop's Eco mode has the dedicated card off):
+    /// the overlays draw nothing until a card change or another choice (<see cref="Generation"/>) brings one.
+    /// </summary>
+    public static volatile bool NoCard;
+
+    /// <summary>Counts the changes of card (a choice, a card turned on or off): windows waiting for a card try again on a new one.</summary>
+    public static int Generation => Volatile.Read(ref _generation);
+    private static int _generation;
+
+    /// <summary>No card the choice allows is there.</summary>
+    public sealed class NoCardException(OverlayGpu choice) : Exception($"no card for Graphics card {OverlayGpuPick.Name(choice)}");
+
+    /// <summary>
+    /// Sets the overlays' card (at start and from the setting): if it differs from the one in use, the device is retired and
+    /// every window moves to the new one. Starts watching for cards turned on and off (Eco mode).
+    /// </summary>
+    public static void SetChoice(OverlayGpu choice)
+    {
+        bool changed;
+        lock (Gate)
+        {
+            changed = Choice != choice;
+            Choice = choice;
+        }
+        GpuCards.Watch(CardsChanged);
+        if (Interlocked.Exchange(ref _screensWatched, 1) == 0)
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) =>
+            {
+                // Screens plugged, unplugged or rearranged: which card each is on is asked again, and windows move if needed.
+                GpuCards.ForgetScreens();
+                Interlocked.Increment(ref _generation);
+            };
+        if (changed) Log?.Invoke($"overlay: Graphics card set to {OverlayGpuPick.Name(choice)}");
+        Recheck(changed);
+    }
+
+    private static int _screensWatched;
+
+    // A card was turned on or off (Eco mode, a driver update): move if the choice now picks another one.
+    private static void CardsChanged()
+    {
+        Log?.Invoke("overlay: the graphics cards changed");
+        GpuCards.ForgetScreens();
+        Recheck(false);
+    }
+
+    /// <summary>Screen's card: whether a window showing on <paramref name="hwnd"/> should move off this device (its screen is on another card).</summary>
+    public bool WrongScreen(IntPtr hwnd)
+    {
+        if (Choice != OverlayGpu.ScreensCard || hwnd == IntPtr.Zero) return false;
+        long screen = GpuCards.ScreenOf(hwnd);
+        // A screen whose card isn't known (or isn't listed) keeps whatever card the window has.
+        return screen != 0 && screen != Luid && GpuCards.Listed(screen);
+    }
+
+    /// <summary>Which card the choice picks now; retires the device when that is not the one in use (or when <paramref name="force"/>).</summary>
+    private static void Recheck(bool force)
+    {
+        var (card, pick) = GpuCards.Pick(Choice);
+        long want = card?.Luid ?? 0;
+        card?.Adapter.Dispose();
+        // Screen's card always draws somewhere (on the screen's card, else as Integrated).
+        NoCard = pick == GpuCards.PickResult.NoCard && Choice != OverlayGpu.ScreensCard;
+        lock (Gate)
+        {
+            foreach (var (key, d) in Current.ToList())
+            {
+                bool retire = force || NoCard
+                    // Screen's card: a card no longer there (each window checks its own screen).
+                    || (Choice == OverlayGpu.ScreensCard ? key != 0 && !GpuCards.Listed(key) : pick == GpuCards.PickResult.Card && d.Luid != want);
+                if (retire) Current.Remove(key);
+            }
+            NameInUse();
+            if (NoCard) InUse = "";
+        }
+        Interlocked.Increment(ref _generation);
+    }
+
     /// <summary>The overlays' drawing on the graphics chip, against other programs' (-7 to 7, 0 normal).</summary>
     private const int GpuPriority = -4;
 
@@ -76,15 +199,41 @@ internal sealed class GpuDevice
         }
     }
 
-    /// <summary>The shared device (made if there is none), with one more reference: let go with <see cref="Release"/>.</summary>
-    public static GpuDevice Acquire()
+    /// <summary>
+    /// The device for a window on <paramref name="hwnd"/>'s screen (made if there is none), with one more reference: let go
+    /// with <see cref="Release"/>. The card is the choice's (Screen's card: the card that screen is wired to).
+    /// </summary>
+    public static GpuDevice Acquire(IntPtr hwnd = default)
     {
+        long screen = Choice == OverlayGpu.ScreensCard ? GpuCards.ScreenOf(hwnd) : 0;
+        var (card, pick) = GpuCards.Pick(Choice, screen);
+        long key = card?.Luid ?? 0;
         lock (Gate)
         {
-            _current ??= new GpuDevice();
-            _current._refs++;
-            return _current;
+            if (Current.TryGetValue(key, out var d))
+            {
+                card?.Adapter.Dispose();
+            }
+            else
+            {
+                // Made under the lock (as before): the device is made once however many windows ask together.
+                d = new GpuDevice(card, pick);
+                Current[key] = d;
+                NameInUse();
+            }
+            d._refs++;
+            return d;
         }
+    }
+
+    // Under Gate: whether this is still the device in use for its card.
+    private bool IsCurrent => Current.TryGetValue(Luid, out var d) && ReferenceEquals(d, this);
+
+    // Under Gate: no longer the device in use for its card.
+    private void Retire()
+    {
+        if (IsCurrent) Current.Remove(Luid);
+        NameInUse();
     }
 
     /// <summary>One reference less; the last one disposes it.</summary>
@@ -93,7 +242,7 @@ internal sealed class GpuDevice
         lock (Gate)
         {
             if (--_refs > 0) return;
-            if (ReferenceEquals(_current, this)) _current = null;
+            Retire();
         }
         // No references and no longer current: nobody else can reach it.
         DisposeAll();
@@ -104,7 +253,7 @@ internal sealed class GpuDevice
     {
         get
         {
-            lock (Gate) return !ReferenceEquals(_current, this);
+            lock (Gate) return !IsCurrent;
         }
     }
 
@@ -124,10 +273,7 @@ internal sealed class GpuDevice
             lost = true;
         }
         if (!lost) return;
-        lock (Gate)
-        {
-            if (ReferenceEquals(_current, this)) _current = null;
-        }
+        lock (Gate) Retire();
     }
 
     /// <summary>Takes Direct2D's lock for direct Direct3D/DXGI calls on the shared device (another thread may be drawing).</summary>
@@ -224,9 +370,11 @@ internal sealed class GpuSurface : IDisposable
     /// With <paramref name="hwnd"/>: presented by a swap chain to that window, a composition one when <paramref name="composed"/>
     /// (the window has no redirection surface); without: copied (see the class).
     /// </summary>
-    public GpuSurface(IntPtr hwnd = default, int width = 1, int height = 1, bool composed = false)
+    /// <param name="window">The window whose screen picks the card (Screen's card) when <paramref name="hwnd"/> isn't given.</param>
+    public GpuSurface(IntPtr hwnd = default, int width = 1, int height = 1, bool composed = false, IntPtr window = default)
     {
-        _shared = GpuDevice.Acquire();
+        _window = hwnd != IntPtr.Zero ? hwnd : window;
+        _shared = GpuDevice.Acquire(_window);
         try
         {
             _dc = _shared.Device.CreateDeviceContext(DeviceContextOptions.None);
@@ -322,7 +470,20 @@ internal sealed class GpuSurface : IDisposable
     public bool NeedsResize(int width, int height) => _swap != null && (Math.Max(1, width) != _width || Math.Max(1, height) != _height);
 
     /// <summary>Its device was found lost (by any window): make a new surface, which gets the new device.</summary>
-    public bool Lost => _shared.Lost;
+    public bool Lost => _shared.Lost || MovedScreen();
+
+    // The window this surface draws for (to find its screen), and when its screen was last checked.
+    private readonly IntPtr _window;
+    private long _screenCheckedAt;
+
+    /// <summary>Screen's card: the window went to a screen on another card (checked once a second): made again there.</summary>
+    private bool MovedScreen()
+    {
+        long now = Environment.TickCount64;
+        if (now - _screenCheckedAt < 1000) return false;
+        _screenCheckedAt = now;
+        return _shared.WrongScreen(_window);
+    }
 
     /// <summary>After a failure of this surface: retires the shared device if it was lost (<see cref="GpuDevice.CheckLost"/>).</summary>
     public void CheckLost(Exception e) => _shared.CheckLost(e);
@@ -529,11 +690,18 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
     /// <summary>What <see cref="Gpu3D"/> spent on this canvas, summed (ms): waiting for the shared lock, and its own drawing.</summary>
     internal double CardWaitMs, CardWorkMs;
 
+    /// <summary>The graphics card's own time for <see cref="Gpu3D"/>'s drawings on this canvas (timestamp queries): summed, the longest one, how many.</summary>
+    internal double CardGpuMs, CardGpuMaxMs;
+    internal int CardGpuCount;
+
     internal string TakeCardTimes(int frames)
     {
-        if (CardWaitMs == 0 && CardWorkMs == 0) return "";
+        if (CardWaitMs == 0 && CardWorkMs == 0 && CardGpuCount == 0) return "";
         var t = $"card wait {CardWaitMs / frames:0.00}, card {CardWorkMs / frames:0.00}";
-        CardWaitMs = CardWorkMs = 0;
+        // Per picture shown (a picture can hold several drawings, or none when nothing changed), and the longest drawing.
+        if (CardGpuCount > 0) t += $", card gpu {CardGpuMs / frames:0.00} ({CardGpuMaxMs:0.00} max, {CardGpuCount} drawings)";
+        CardWaitMs = CardWorkMs = CardGpuMs = CardGpuMaxMs = 0;
+        CardGpuCount = 0;
         return t;
     }
 
