@@ -4,10 +4,9 @@ namespace GyroPhone.Host.Perf;
 /// The one grid of whole seconds the 60 s graphs (FPS, Connection, System overlays; docs/spec/pc-overlays.md) are
 /// drawn on, on the engine's clock (<see cref="Abstractions.StopwatchClock"/>), so stacked one under another a
 /// second sits at the same place in each and they all step on at the same moment. The game's frames are counted in
-/// whole seconds and the PC's load is read just after each one, so those two line up exactly. The link's seconds roll
-/// with the input program's 1 Hz STATUS, a second after the last one, at their own phase: each goes in the whole
-/// second it overlaps most (<see cref="Nearest"/>), so it sits at most half a second off. The game's frames come in
-/// batches every 100 ms, so a second is shown once <see cref="SettleUs"/> have passed after it ended.
+/// whole seconds, the PC's load is read just after each one, and the input programs (C# and Rust) roll the link's
+/// seconds with their 1 Hz STATUS on each whole second of the same clock (within a watchdog tick, 50 ms). The game's
+/// frames come in batches every 100 ms, so a second is shown once <see cref="SettleUs"/> have passed after it ended.
 /// </summary>
 public static class SecondGrid
 {
@@ -21,9 +20,6 @@ public static class SecondGrid
 
     /// <summary>The second a reading made just after it ended (a link second rolled, a load read at <paramref name="atUs"/>) covers.</summary>
     public static long EndedBefore(long atUs) => atUs / 1_000_000 - 1;
-
-    /// <summary>The whole second a second ending at <paramref name="endUs"/> (at any phase, as the link's) overlaps most.</summary>
-    public static long Nearest(long endUs) => (endUs - 500_000) / 1_000_000;
 
     /// <summary>Where second <paramref name="second"/> goes on a graph ending at <paramref name="newest"/>: 0 oldest .. Span − 1 newest, −1 off it.</summary>
     public static int Slot(long second, long newest)

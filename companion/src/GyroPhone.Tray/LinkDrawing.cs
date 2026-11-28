@@ -51,7 +51,7 @@ internal static class LinkDrawing
         float w = r.Width / SecondGrid.Span;
         foreach (var sec in seconds)
         {
-            int slot = SecondGrid.Slot(SecondGrid.Nearest(sec.AtUs), scene.GridSecond);
+            int slot = SecondGrid.Slot(SecondGrid.EndedBefore(sec.AtUs), scene.GridSecond);
             if (slot < 0) continue;
             float x = r.X + slot * w;
             bool bad = sec.Lost > 0 || sec.Gaps > 0 || sec.Releases > 0;

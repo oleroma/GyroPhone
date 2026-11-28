@@ -577,7 +577,8 @@ struct Inner {
     link_test_until_us: i64,
     /// HOST_STATUSes still to carry a TEST_MODE of 0 after the last test ended.
     test_mode_off_repeats: i32,
-    last_status_us: i64,
+    /// The clock's whole second the last 1 Hz STATUS (and link second) went in.
+    status_second: i64,
     key_labels: Option<KeyLabels>,
     /// The rumble the phone was last sent (a new phone starts at 0).
     last_rumble: i32,
@@ -838,7 +839,7 @@ impl HostEngine {
             press: PressLatency::new(),
             link_test_until_us: i64::MIN,
             test_mode_off_repeats: 0,
-            last_status_us: 0,
+            status_second: i64::MIN,
             key_labels: None,
             last_rumble: 0,
             rumble_repeats: 0,
@@ -2980,7 +2981,12 @@ impl Inner {
                 }
             }
         }
-        if active && now_us.saturating_sub(self.last_status_us) >= STATUS_INTERVAL_US {
+        // On each whole second of the clock (not a second after the last STATUS): the link's seconds then fall on the
+        // grid the overlays' 60 s graphs share (SecondGrid), so a link second lines up with the game's frames and the
+        // PC's load of that second. A STATUS sent for a change in between doesn't move it. As HostEngine.
+        let status_second = now_us.div_euclid(STATUS_INTERVAL_US);
+        if active && status_second != self.status_second {
+            self.status_second = status_second;
             self.stats.roll();
             if self.rec_on() {
                 if let Some(r) = self.recorder.as_mut() {
@@ -3634,10 +3640,9 @@ impl Inner {
     }
 
     /// HOST_STATUS (with TEST_MODE before and KEY_LABELS after it) to the active session.
-    fn send_status(&mut self, now_us: i64) {
+    fn send_status(&mut self, _now_us: i64) {
         let Some(a) = self.sessions.active() else { return };
         let last_seq = a.highest_rx_seq();
-        self.last_status_us = now_us;
         let mut flags = 0u8;
         if self.pad_driver_ok() {
             flags |= host_status_flags::VIGEM_OK;

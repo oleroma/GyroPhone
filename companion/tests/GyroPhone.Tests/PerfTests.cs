@@ -85,9 +85,6 @@ public class PerfTests
         Assert.Equal(0, SecondGrid.Slot(4 - SecondGrid.Span + 1, 4));
         Assert.Equal(-1, SecondGrid.Slot(5, 4));
         Assert.Equal(-1, SecondGrid.Slot(4 - SecondGrid.Span, 4));
-        // A link second ending 0.3 s into second 5 is mostly second 4; one ending 0.7 s in, mostly second 5.
-        Assert.Equal(4, SecondGrid.Nearest(5_300_000));
-        Assert.Equal(5, SecondGrid.Nearest(5_700_000));
         // Shown 0.25 s after it ended.
         Assert.Equal(3, SecondGrid.Newest(5_200_000));
         Assert.Equal(4, SecondGrid.Newest(5_250_000));
