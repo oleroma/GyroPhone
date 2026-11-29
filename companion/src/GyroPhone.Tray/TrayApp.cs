@@ -1194,6 +1194,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         _overlays.UpdateOverlaySettings(id, change);
         if (_overlayForms.TryGetValue(id, out var f)) f.SettingsChanged();
+        // Top apps switched on or off in Look: the System monitor reads the programs only while one shows them.
+        ApplySystemWatch();
         RefreshPageNow();
     }
 
