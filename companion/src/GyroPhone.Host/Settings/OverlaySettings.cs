@@ -137,8 +137,13 @@ public sealed class OverlaySettings
     /// <summary>
     /// Kept behind every other window (outside Edit), so a game covers it: it's not seen while playing,
     /// but OBS Window Capture (the "Windows 10 (1903 and up)" method) still records it.
+    /// Null = follows "All behind" (<see cref="HostSettings.OverlaysBehind"/>); set = this overlay's own, until ↺.
+    /// In the copy an overlay window reads (OverlayHost.WindowSettings) it is always set: what it follows, filled in.
     /// </summary>
-    public bool BehindWindows { get; set; }
+    public bool? BehindWindows { get; set; }
+
+    /// <summary>Whether it is kept behind: its own setting, else "All behind" (<paramref name="allBehind"/>).</summary>
+    public bool BehindOf(bool allBehind) => BehindWindows ?? allBehind;
     /// <summary>Turns are shown this many times larger (0.5..3).</summary>
     public float MotionScale { get; set; } = 1f;
     /// <summary>Window place and size; X, Y = -1 until placed.</summary>

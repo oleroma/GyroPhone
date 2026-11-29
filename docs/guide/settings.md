@@ -353,13 +353,13 @@ The companion's main window has a sidebar of pages:
 
 1. **Edit**: drag and resize the overlay windows.
 2. **Hide all**.
-3. **All behind**: the game covers them, OBS still records them.
+3. **All behind**: the game covers every overlay that follows it, OBS still records them. Overlays with their own **Behind other windows** keep it; the **↺ N** button next to it (shown only then) makes all N follow again.
 4. **Level all**: the way you hold the phone now shows face-on.
 5. A window's **Show** box (the row itself picks it).
 6. **Add overlay**.
 7. **Shortcuts**: click a field and press the new keys; **✕** (or Delete in the field) removes it, Esc keeps the old one.
 8. The picked window's tabs.
-9. **Behind other windows**, for this window only.
+9. **Behind other windows**: faded while it follows **All behind**. Flip it to give this window its own setting; **↺ Follow All behind** undoes that.
 10. **Background**: Transparent, Green (for an OBS chroma key) or Dark.
 
 Windows that draw the phone's motion over your game or for OBS.

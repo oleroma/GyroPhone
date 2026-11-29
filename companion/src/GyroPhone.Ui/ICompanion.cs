@@ -196,10 +196,14 @@ public interface ICompanion
     bool OverlayEdit { get; }
     void SetOverlayEdit(bool on);
     void ChangeOverlay(string id, Action<OverlaySettings> change);
-    /// <summary>Every overlay is kept behind the other windows (and there is at least one).</summary>
+    /// <summary>"All behind" is on: the overlays that follow it are kept behind the other windows.</summary>
     bool AllBehind { get; }
-    /// <summary>"All behind": every overlay behind the other windows, or, when they all already are, none.</summary>
+    /// <summary>"All behind" on or off: the overlays that follow it move; those with their own setting stay.</summary>
     void SwitchAllBehind();
+    /// <summary>How many overlays have their own Behind other windows instead of following "All behind".</summary>
+    int OwnBehindCount { get; }
+    /// <summary>Every overlay's Behind other windows follows "All behind" again.</summary>
+    void FollowAllBehind();
     string AddOverlay(OverlayKind kind);
     void RemoveOverlay(string id);
     void LevelOverlay(string id);

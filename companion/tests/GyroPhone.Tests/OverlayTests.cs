@@ -950,6 +950,31 @@ public class OverlayTests
         Assert.True(h.Engine.Settings.OverlaysHidden);
     }
 
+    [Fact]
+    public void BehindFollowsAllBehindUntilOverlaysHaveTheirOwn()
+    {
+        // An older file: each overlay had only its own switch. Every one keeps what it had.
+        var allOn = new GyroPhone.Host.Settings.HostSettings { Version = 3 };
+        allOn.Overlays = [new() { BehindWindows = true }, new() { BehindWindows = true }];
+        allOn.Normalize();
+        Assert.True(allOn.OverlaysBehind);
+        Assert.All(allOn.Overlays, o => Assert.Null(o.BehindWindows));
+
+        var mixed = new GyroPhone.Host.Settings.HostSettings { Version = 3 };
+        mixed.Overlays = [new() { BehindWindows = true }, new() { BehindWindows = false }];
+        mixed.Normalize();
+        Assert.False(mixed.OverlaysBehind);
+        Assert.True(mixed.Overlays[0].BehindWindows);
+        Assert.Null(mixed.Overlays[1].BehindWindows);
+
+        // A new overlay follows; its own setting wins until it follows again.
+        var o = new GyroPhone.Host.Settings.OverlaySettings();
+        Assert.Null(o.BehindWindows);
+        Assert.True(o.BehindOf(true));
+        o.BehindWindows = false;
+        Assert.False(o.BehindOf(true));
+    }
+
     private static float Angle((float W, float X, float Y, float Z) q) =>
         2f * MathF.Acos(Math.Min(MathF.Abs(q.W), 1f)) * 180f / MathF.PI;
 }

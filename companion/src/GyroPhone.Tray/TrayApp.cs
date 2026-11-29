@@ -852,15 +852,26 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         return twins.Count > 1 ? $"{label} ({twins.IndexOf(o) + 1})" : label;
     }
 
-    /// <summary>Every overlay is kept behind the other windows (and there is at least one).</summary>
-    public bool AllBehind => _overlays.Ui.Overlays.Count > 0 && _overlays.Ui.Overlays.All(o => o.BehindWindows);
+    /// <summary>"All behind" is on: the overlays that follow it are kept behind the other windows.</summary>
+    public bool AllBehind => _overlays.Ui.OverlaysBehind;
 
-    /// <summary>"All behind": every overlay behind the other windows, or, when they all already are, none.</summary>
+    /// <summary>"All behind" on or off: the overlays that follow it move; those with their own setting stay.</summary>
     public void SwitchAllBehind()
     {
-        bool behind = !AllBehind;
-        foreach (var o in _overlays.Ui.Overlays.ToList())
-            if (o.BehindWindows != behind) ChangeOverlay(o.Id, x => x.BehindWindows = behind);
+        _overlays.SetOverlaysBehind(!AllBehind);
+        foreach (var f in _overlayForms.Values) f.SettingsChanged();
+        Refresh();
+    }
+
+    /// <summary>How many overlays have their own Behind other windows instead of following "All behind".</summary>
+    public int OwnBehindCount => _overlays.Ui.Overlays.Count(o => o.BehindWindows != null);
+
+    /// <summary>Every overlay follows "All behind" again.</summary>
+    public void FollowAllBehind()
+    {
+        _overlays.FollowAllBehind();
+        foreach (var f in _overlayForms.Values) f.SettingsChanged();
+        Refresh();
     }
 
     public void SetTrayClick(TrayClickAction action)
