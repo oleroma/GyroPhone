@@ -6,7 +6,7 @@ namespace GyroPhone.Host.Settings;
 /// <summary>Persisted host settings (%APPDATA%\GyroPhone\settings.json). byte[] fields serialize as base64.</summary>
 public sealed class HostSettings
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     public int Version { get; set; } = CurrentVersion;
     public byte[] HostId { get; set; } = [];
@@ -35,6 +35,11 @@ public sealed class HostSettings
     public bool OverlayEdit { get; set; }
     /// <summary>Every overlay window is hidden (shortcut or tray), each keeping its own Show for when this is off.</summary>
     public bool OverlaysHidden { get; set; }
+    /// <summary>
+    /// "All behind": every overlay that follows it (<see cref="OverlaySettings.BehindWindows"/> null) is kept behind the other
+    /// windows; an overlay with its own Behind other windows keeps that.
+    /// </summary>
+    public bool OverlaysBehind { get; set; }
 
     /// <summary>"Measure buttons" on Home's latency card: the phone sends PRESS_TIME.</summary>
     public bool MeasureButtons { get; set; }
@@ -96,6 +101,7 @@ public sealed class HostSettings
             migrated = true;
         }
         bool splitFps = Version < 3;
+        bool behindFollows = Version < 4;
         Version = CurrentVersion;
         PairedPhones ??= [];
         CatchUpMs = ClampCatchUpMs(CatchUpMs);
@@ -132,7 +138,24 @@ public sealed class HostSettings
             o.MigrateOld();
         }
         if (splitFps && AddConnectionOverlays()) migrated = true;
+        if (behindFollows)
+        {
+            FollowAllBehind();
+            migrated = true;
+        }
         return migrated;
+    }
+
+    /// <summary>
+    /// Earlier builds had no "All behind" setting, only each overlay's own switch (All behind flipped them all).
+    /// Every overlay stays as it was: All behind starts on when every overlay was behind, else off, and only the
+    /// overlays (and presets) that differ from it keep a setting of their own.
+    /// </summary>
+    private void FollowAllBehind()
+    {
+        OverlaysBehind = Overlays.Count > 0 && Overlays.All(o => o.BehindWindows == true);
+        foreach (var o in Overlays.Concat(OverlayPresets))
+            if (o.BehindOf(false) == OverlaysBehind) o.BehindWindows = null;
     }
 
     /// <summary>

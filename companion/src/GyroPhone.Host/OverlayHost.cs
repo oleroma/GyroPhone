@@ -229,6 +229,29 @@ public sealed class OverlayHost
         }
     }
 
+    /// <summary>"All behind": the overlays that follow it go behind the other windows (or come back up); those with their own setting keep it.</summary>
+    public void SetOverlaysBehind(bool behind)
+    {
+        lock (_gate)
+        {
+            if (_ui.OverlaysBehind == behind) return;
+            _ui.OverlaysBehind = behind;
+            Changed();
+        }
+    }
+
+    /// <summary>Every overlay's Behind other windows follows "All behind" again (their own settings dropped).</summary>
+    public void FollowAllBehind()
+    {
+        lock (_gate)
+        {
+            bool any = false;
+            foreach (var o in _ui.Overlays)
+                if (o.BehindWindows != null) { o.BehindWindows = null; any = true; }
+            if (any) Changed();
+        }
+    }
+
     /// <summary>
     /// Sets shortcut <paramref name="action"/> ("" = none). Another action that had the same keys
     /// loses them, so one press never does two things.
@@ -310,6 +333,7 @@ public sealed class OverlayHost
             copies.Add(c);
             var w = o.Copy();
             w.Id = o.Id;
+            w.BehindWindows = o.BehindOf(_ui.OverlaysBehind); // what it follows, filled in for the window
             shown[i] = w;
         }
         Volatile.Write(ref _windowSettings, shown);

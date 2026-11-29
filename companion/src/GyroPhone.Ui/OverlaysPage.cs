@@ -53,6 +53,8 @@ internal sealed class OverlaysPage : Page
     // Window
     private readonly CheckBox _shown;
     private readonly CheckBox _behind;
+    private readonly Button _behindFollow, _behindAllFollow;
+    private readonly TextBlock _behindFrom;
     private readonly Seg<OverlayBackground> _background;
     private readonly SliderRow _opacity, _panel;
     private readonly Seg<OverlayQuality> _quality;
@@ -175,13 +177,16 @@ internal sealed class OverlaysPage : Page
         _hideAll.ToolTip = "Closes every overlay window; each keeps its own Show for when this is off.";
         _hideAll.Margin = new Thickness(0, 0, 24, 0);
         _behindAll = Parts.Toggle("All behind", () => { if (!_refreshing) _app.SwitchAllBehind(); });
-        _behindAll.ToolTip = "Turns Behind other windows on for every overlay (off for all when every one has it): the game covers them, OBS Window Capture still records them.";
-        _behindAll.Margin = new Thickness(0, 0, 24, 0);
+        _behindAll.ToolTip = BehindAllTip;
+        _behindAll.Margin = new Thickness(0, 0, 8, 0);
+        _behindAllFollow = Parts.Button("↺", () => _app.FollowAllBehind(), "Quiet");
+        _behindAllFollow.Margin = new Thickness(0, 0, 24, 0);
         _levelAll = Parts.Button("Level all", app.LevelAll, glyph: "");
         _levelAll.ToolTip = "Held the way it is now, every overlay shows the phone face-on.";
         global.Children.Add(_edit);
         global.Children.Add(_hideAll);
         global.Children.Add(_behindAll);
+        global.Children.Add(_behindAllFollow);
         global.Children.Add(_levelAll);
         DockPanel.SetDock(global, Dock.Right);
         top.Children.Insert(0, global);
@@ -296,9 +301,19 @@ internal sealed class OverlaysPage : Page
         var (show, sb) = Parts.Card();
         _shown = Parts.Toggle("Show this overlay", () => { if (Picked is { } id) _app.SetOverlayShown(id, !(_app.OverlayOf(id)?.Shown ?? false)); });
         sb.Children.Add(_shown);
-        _behind = Parts.Toggle("Behind other windows", () => Change(o => o.BehindWindows = !o.BehindWindows),
+        // Follows "All behind" (faded) until flipped here; ↺ follows it again.
+        _behind = Parts.Toggle("Behind other windows", () => Change(o => o.BehindWindows = !o.BehindOf(_app.AllBehind)),
             "For recording: the game covers it, so you don't see it while playing, but OBS Window Capture still records it (capture method \"Windows 10 (1903 and up)\"). Edit brings it to the front to place it.");
         sb.Children.Add(_behind);
+        var behindFromRow = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
+        _behindFollow = Parts.Button("↺ Follow All behind", () => Change(o => o.BehindWindows = null), "Quiet");
+        _behindFollow.ToolTip = "Drops this overlay's own setting: it follows All behind (top right) again.";
+        DockPanel.SetDock(_behindFollow, Dock.Right);
+        behindFromRow.Children.Add(_behindFollow);
+        _behindFrom = Parts.Text("", "Hint");
+        _behindFrom.VerticalAlignment = VerticalAlignment.Center;
+        behindFromRow.Children.Add(_behindFrom);
+        sb.Children.Add(behindFromRow);
         _windowTab.Children.Add(show);
         var (bg, bb) = Parts.Card("Background");
         _background = new Seg<OverlayBackground>(b => Change(o => o.Background = b), false,
@@ -974,6 +989,8 @@ internal sealed class OverlaysPage : Page
         _app.RemoveOverlay(id);
     }
 
+    private const string BehindAllTip = "Behind other windows for every overlay that follows it (an overlay with its own setting keeps that): the game covers them, OBS Window Capture still records them.";
+
     private void Change(Action<OverlaySettings> change)
     {
         if (_refreshing || Picked is not { } id) return;
@@ -1016,7 +1033,11 @@ internal sealed class OverlaysPage : Page
                 : "Phone now: no data (show an overlay with the phone connected)";
             _edit.ToolTip = "Drag the overlay windows to move and resize them. Click where they overlap to pick the next one." + Keys(OverlayAction.Edit);
             _hideAll.ToolTip = "Closes every overlay window; each keeps its own Show for when this is off." + Keys(OverlayAction.HideAll);
-            _behindAll.ToolTip = "Turns Behind other windows on for every overlay (off for all when every one has it): the game covers them, OBS Window Capture still records them." + Keys(OverlayAction.BehindAll);
+            _behindAll.ToolTip = BehindAllTip + Keys(OverlayAction.BehindAll);
+            int own = _app.OwnBehindCount;
+            Parts.Show(_behindAllFollow, own > 0);
+            _behindAllFollow.Content = $"↺ {own}";
+            _behindAllFollow.ToolTip = (own == 1 ? "1 overlay has" : $"{own} overlays have") + " its own Behind other windows. Click: every overlay follows All behind again.";
             _levelAll.ToolTip = "Held the way it is now, every overlay shows the phone face-on." + Keys(OverlayAction.LevelAll);
             foreach (var s in _shortcuts) s.Refresh();
             var picked = Picked == null ? null : _app.OverlayOf(Picked);
@@ -1093,7 +1114,14 @@ internal sealed class OverlaysPage : Page
         _labelHint.Text = o.Label.Length == 0 ? _app.OverlayName(o) : "";
         Parts.Show(_labelHint, _label.Text.Length == 0);
         Parts.SetChecked(_shown, o.Shown);
-        Parts.SetChecked(_behind, o.BehindWindows);
+        bool allBehind = _app.AllBehind;
+        Parts.SetChecked(_behind, o.BehindOf(allBehind));
+        // Following All behind: faded, as the phone shows a setting it inherits.
+        _behind.Opacity = o.BehindWindows == null ? 0.55 : 1;
+        Parts.Show(_behindFollow, o.BehindWindows != null);
+        _behindFrom.Text = o.BehindWindows == null
+            ? $"Follows All behind ({(allBehind ? "on" : "off")}). Flip it to give this overlay its own."
+            : $"Its own setting; All behind is {(allBehind ? "on" : "off")}.";
         _background.Set(o.Background);
         _opacity.Set(MathF.Round(o.Opacity * 100f));
         Parts.Show(_panel.View, PanelKey(o) != null);
