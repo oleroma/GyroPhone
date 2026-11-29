@@ -57,6 +57,9 @@ internal static class SystemDrawing
     {
         /// <summary>Top apps: the hungriest programs on it, each a name and what it uses ("12%", "1.2 GB", "85% · 3.1 GB").</summary>
         public (string Name, string Use)[] Apps { get; init; } = [];
+
+        /// <summary>How many Top apps lines the row's lower half holds (0: Top apps off, the graph takes it all).</summary>
+        public int TopLines { get; init; }
     }
 
     private static List<Row> Rows(SystemSample[] samples, List<string> picked, long newest, int apps)
@@ -69,11 +72,11 @@ internal static class SystemDrawing
         var now = samples[^1];
         if (picked.Contains("cpu"))
             rows.Add(new("CPU", $"{now.CpuPct:0}%", "", History(samples, x => x.CpuPct), null, false)
-                { Apps = AppsOf(top?.Cpu, a => $"{a.Value:0}%") });
+                { TopLines = apps, Apps = AppsOf(top?.Cpu, a => $"{a.Value:0}%") });
         if (picked.Contains("ram"))
             rows.Add(new("RAM", now.RamTotal > 0 ? $"{100 * now.RamUsed / now.RamTotal:0}%" : "", SystemText.Memory(now.RamUsed, now.RamTotal),
                 null, History(samples, x => x.RamTotal > 0 ? 100 * x.RamUsed / x.RamTotal : double.NaN), false)
-                { Apps = AppsOf(top?.Ram, a => SystemText.Bytes(a.Value)) });
+                { TopLines = apps, Apps = AppsOf(top?.Ram, a => SystemText.Bytes(a.Value)) });
         foreach (bool integrated in (bool[])[true, false])
         {
             if (!picked.Contains(integrated ? "igpu" : "dgpu")) continue;
@@ -86,7 +89,7 @@ internal static class SystemDrawing
                 rows.Add(new(SystemText.ShortName(card.Name), $"{card.LoadPct:0}%", SystemText.Memory(card.MemUsed, card.MemTotal),
                     History(samples, x => Of(x, luid) is { } c ? c.LoadPct : double.NaN),
                     History(samples, x => Of(x, luid) is { MemTotal: > 0 } c ? 100 * c.MemUsed / c.MemTotal : double.NaN), false)
-                    { Apps = AppsOf(top?.Gpus.GetValueOrDefault(luid), a => a.Memory > 0 ? $"{a.Value:0}% · {SystemText.Bytes(a.Memory)}" : $"{a.Value:0}%") });
+                    { TopLines = apps, Apps = AppsOf(top?.Gpus.GetValueOrDefault(luid), a => a.Memory > 0 ? $"{a.Value:0}% · {SystemText.Bytes(a.Memory)}" : $"{a.Value:0}%") });
             }
             // A laptop's dedicated card in Eco mode isn't there at all: say so rather than leave the row out.
             if (!any) rows.Add(new(integrated ? "Integrated GPU" : "Dedicated GPU", "off", "", null, null, true));
@@ -125,13 +128,13 @@ internal static class SystemDrawing
         g.DrawText(left, px, true, row.Off ? dim : text, head, TextAlign.Near, TextAlign.Center);
         if (row.Right.Length > 0) g.DrawText(row.Right, px * 0.85f, false, memory, head, TextAlign.Far, TextAlign.Center);
         if (row.Off) return;
-        // Top apps under the graph, a line each.
-        float lineH = Math.Clamp(r.Height * 0.11f, 8f, 15f);
-        float appsH = row.Apps.Length > 0 ? Math.Min(row.Apps.Length * lineH, (r.Height - headH) * 0.55f) : 0f;
+        // Top apps on: the row's body is split in two, the graph on top and its hungriest programs below, a line each.
+        float body = r.Height - headH - 2;
+        float appsH = row.TopLines > 0 ? body / 2 : 0f;
         if (appsH > 0)
         {
-            int fit = Math.Max(1, (int)(appsH / lineH));
-            for (int i = 0; i < Math.Min(fit, row.Apps.Length); i++)
+            float lineH = Math.Min(Math.Clamp(r.Height * 0.11f, 8f, 15f), appsH / row.TopLines);
+            for (int i = 0; i < Math.Min(row.TopLines, row.Apps.Length); i++)
             {
                 var line = new RectangleF(r.X, r.Bottom - appsH + i * lineH, r.Width, lineH);
                 g.DrawText(row.Apps[i].Name, lineH * 0.78f, false, dim, line, TextAlign.Near, TextAlign.Center);
