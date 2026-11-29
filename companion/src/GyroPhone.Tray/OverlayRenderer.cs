@@ -58,8 +58,8 @@ internal sealed class OverlayScene
     public GyroPhone.Host.SpeedTrace? Speeds;
     public string? FpsGame;
     public GyroPhone.Host.Perf.FrameWatchState FpsState;
-    /// <summary>FPS and Connection overlays: Diagnostics' time while it is on ("● DIAG 4:12"), or null.</summary>
-    public GyroPhone.Host.Perf.RecordingView? FpsTest;
+    /// <summary>FPS, Connection and System overlays: while Diagnostics records what it shows, how long it has been on (its recording dot, "● 4:12"), else null.</summary>
+    public GyroPhone.Host.Perf.RecordingView? Recording;
     /// <summary>The Connection overlay: the link's last 60 seconds, oldest first.</summary>
     public IReadOnlyList<GyroPhone.Host.Perf.LinkSecond>? Link;
     /// <summary>The Connection and System overlays: the newest second their graphs show (<see cref="GyroPhone.Host.Perf.SecondGrid"/>).</summary>

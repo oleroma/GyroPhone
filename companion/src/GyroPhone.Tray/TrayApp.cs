@@ -139,7 +139,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         {
             if (_debug.Enabled) _debug.Add(DebugTrace.Kind.Note, line);
         };
-        _system = new SystemMonitor(_log.Write, GpuCards.Infos);
+        _system = new SystemMonitor(_log.Write, GpuCards.Infos) { Sampled = s => _perf.AddSystem(s) };
+        _perf.SetRecording(uiSettings.RecordLoad, uiSettings.RecordFrames);
+        OverlayForm.RecordingSource = kind => _perf.RecordingOf(kind);
         OverlayForm.SystemSource = () => _system.View;
         OverlayForm.FpsSource = () => (_perf.View(), _perf.GameName, _perf.State, _perf.Recording);
         OverlayForm.LinkSource = () =>
@@ -460,6 +462,32 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _perf.SetDiagnostics(on, Set.DiagnosticsMinutes);
         _net.SetOn(on, Set.DiagnosticsMinutes);
         OverlayTiming.On = on;
+        ApplySystemWatch();
+    }
+
+    /// <summary>The PC's memory and graphics cards are read only while a System overlay is on, or Diagnostics records the PC's load.</summary>
+    private void ApplySystemWatch()
+    {
+        // The hungriest programs are read only while a shown System overlay lists them.
+        _system.ShowTopApps = _overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown && o.SystemTopApps > 0);
+        _system.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown) || _perf.WantsSystem);
+    }
+
+    public void ToggleRecordLoad()
+    {
+        bool on = !_overlays.Ui.RecordLoad;
+        _overlays.Change(s => s.RecordLoad = on);
+        _perf.SetRecording(on, _overlays.Ui.RecordFrames);
+        ApplySystemWatch();
+        Refresh();
+    }
+
+    public void ToggleRecordFrames()
+    {
+        bool on = !_overlays.Ui.RecordFrames;
+        _overlays.Change(s => s.RecordFrames = on);
+        _perf.SetRecording(_overlays.Ui.RecordLoad, on);
+        Refresh();
     }
 
     /// <summary>companion.json, when the overlays or the tray click changed (UI thread, each refresh).</summary>
@@ -565,7 +593,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             _rustInputNote,
             AbText(),
             _overlays.Ui.OverlayGpu,
-            GpuDevice.NoCard ? null : GpuDevice.InUse);
+            GpuDevice.NoCard ? null : GpuDevice.InUse,
+            _overlays.Ui.RecordLoad,
+            _overlays.Ui.RecordFrames);
     }
 
     private string? AbText()
@@ -1164,6 +1194,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         _overlays.UpdateOverlaySettings(id, change);
         if (_overlayForms.TryGetValue(id, out var f)) f.SettingsChanged();
+        // Top apps switched on or off in Look: the System monitor reads the programs only while one shows them.
+        ApplySystemWatch();
         RefreshPageNow();
     }
 
@@ -1377,8 +1409,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _perf.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.Fps && o.Shown));
         // The link's seconds are counted for it only while a Connection overlay is on (or the Performance page shows).
         _perf.WatchLink(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.Link && o.Shown));
-        // The PC's load is read only while a System overlay is on.
-        _system.Watch(_overlays.Ui.Overlays.Any(o => o.Kind == OverlayKind.System && o.Shown));
+        ApplySystemWatch();
         OverlaysChanged();
         foreach (var f in _overlayForms.Values)
         {

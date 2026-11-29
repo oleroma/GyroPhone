@@ -57,6 +57,9 @@ public sealed class FrameStats
     private int _beforeCount, _beforeHead;
     private readonly Queue<Frame> _frames = new();
     private PerfRecording? _recording;
+    // Diagnostics' game frames (the focused game's, as a recording gets them), kept for KeepFramesUs; 0 = not kept.
+    private readonly Queue<Frame> _kept = new();
+    private long _keepUs;
 
     /// <param name="skip">Processes never taken for the game (the companion itself, the desktop compositor).</param>
     public FrameStats(Func<int, bool> skip) => _skip = skip;
@@ -88,7 +91,11 @@ public sealed class FrameStats
             var f = new Frame(atUs, (float)ms, IsJump(ms));
             Remember((float)ms);
             _frames.Enqueue(f);
-            if (_focused && atUs >= _focusedSinceUs + SettleUs) _recording?.Add(f);
+            if (_focused && atUs >= _focusedSinceUs + SettleUs)
+            {
+                _recording?.Add(f);
+                if (_keepUs > 0) _kept.Enqueue(f);
+            }
         }
     }
 
@@ -138,8 +145,28 @@ public sealed class FrameStats
             if (focused && !_focused) _focusedSinceUs = nowUs;
             _focused = focused;
             while (_frames.Count > 0 && _frames.Peek().AtUs < nowUs - KeepUs) _frames.Dequeue();
+            while (_kept.Count > 0 && _kept.Peek().AtUs < nowUs - _keepUs) _kept.Dequeue();
             return _game;
         }
+    }
+
+    /// <summary>
+    /// Diagnostics: keeps the focused game's frames (those a recording would get) for the last <paramref name="keepUs"/>,
+    /// for a Save (<see cref="Kept"/>); 0 stops and forgets them.
+    /// </summary>
+    public void Keep(long keepUs)
+    {
+        lock (_lock)
+        {
+            _keepUs = Math.Max(0, keepUs);
+            if (_keepUs == 0) _kept.Clear();
+        }
+    }
+
+    /// <summary>The kept frames after <paramref name="fromUs"/> up to <paramref name="toUs"/>, oldest first.</summary>
+    public List<Frame> Kept(long fromUs, long toUs)
+    {
+        lock (_lock) return [.. _kept.Where(f => f.AtUs > fromUs && f.AtUs <= toUs)];
     }
 
     public FrameView View(long nowUs)

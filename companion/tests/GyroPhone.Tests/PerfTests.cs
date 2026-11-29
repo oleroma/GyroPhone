@@ -2,6 +2,7 @@ using GyroPhone.Protocol;
 using GyroPhone.Host;
 using GyroPhone.Host.Abstractions;
 using GyroPhone.Host.Perf;
+using GyroPhone.Host.Settings;
 
 namespace GyroPhone.Tests;
 
@@ -85,9 +86,6 @@ public class PerfTests
         Assert.Equal(0, SecondGrid.Slot(4 - SecondGrid.Span + 1, 4));
         Assert.Equal(-1, SecondGrid.Slot(5, 4));
         Assert.Equal(-1, SecondGrid.Slot(4 - SecondGrid.Span, 4));
-        // A link second ending 0.3 s into second 5 is mostly second 4; one ending 0.7 s in, mostly second 5.
-        Assert.Equal(4, SecondGrid.Nearest(5_300_000));
-        Assert.Equal(5, SecondGrid.Nearest(5_700_000));
         // Shown 0.25 s after it ended.
         Assert.Equal(3, SecondGrid.Newest(5_200_000));
         Assert.Equal(4, SecondGrid.Newest(5_250_000));
@@ -263,8 +261,9 @@ public class PerfTests
         var m = new PerfMonitor(src, null, new FakeForeground(), clock, dir, _ => { });
         string path = "Router Wi-Fi 5 GHz";
         m.PathNow = () => path;
+        m.SetRecording(load: true, frames: false);
         m.SetDiagnostics(true, 3);
-        Assert.Equal(FrameWatchState.Off, m.State); // no FPS overlay: nothing watches the game
+        Assert.Equal(FrameWatchState.Off, m.State); // no FPS overlay and Game frames off: nothing watches the game
         Assert.Null(src.Present);
         clock.NowUs = 1_000_000;
         m.Tick();
@@ -274,6 +273,33 @@ public class PerfTests
         var run = m.Save(3, "x");
         Assert.False(run!.Frames);
         Assert.Equal("Router Wi-Fi 5 GHz → Phone hotspot", run.Path);
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public void DiagnosticsWithGameFramesWatchThemAndRecordOnTheSharedSeconds()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gp-perf-" + Guid.NewGuid().ToString("N"));
+        var clock = new FakeClock { NowUs = 10_400_000 };
+        var src = new FakeSource { Answer = FrameWatchState.On };
+        var m = new PerfMonitor(src, null, new FakeForeground(), clock, dir, _ => { });
+        m.SetDiagnostics(true, 3);
+        Assert.Equal(FrameWatchState.On, m.State); // Game frames is on by default
+        Assert.NotNull(m.RecordingOf(OverlayKind.Fps));
+        Assert.NotNull(m.RecordingOf(OverlayKind.Link));
+        Assert.Null(m.RecordingOf(OverlayKind.Phone));
+        m.AddSystem(new SystemSample(10, 4, 16, [new GpuStat(7, "NVIDIA GeForce RTX 4070", false, 55, 2, 8)]) { AtUs = 12_010_000 });
+        clock.NowUs = 13_500_000;
+        var run = m.Save(3, "x");
+        Assert.NotNull(run);
+        // The System reading taken just after second 11 ended is that second's, written with the record's other seconds.
+        Assert.Contains("ram", run!.Text);
+        Assert.Contains("55/25", run.Text);
+        m.SetRecording(load: false, frames: false);
+        Assert.Equal(FrameWatchState.Off, m.State);
+        Assert.Null(m.RecordingOf(OverlayKind.Fps));
+        Assert.Null(m.RecordingOf(OverlayKind.System));
+        m.Dispose();
         Directory.Delete(dir, true);
     }
 

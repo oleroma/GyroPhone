@@ -23,6 +23,8 @@ internal sealed class OverlayForm : Form
     public static Func<(IReadOnlyList<GyroPhone.Host.Perf.LinkSecond>, GyroPhone.Host.Perf.RecordingView?)>? LinkSource;
     /// <summary>The System overlay's numbers (the PC's last 60 seconds of load).</summary>
     public static Func<GyroPhone.Host.Perf.SystemView>? SystemSource;
+    /// <summary>While Diagnostics records what an overlay of this kind shows: how long it has been on (its recording dot); else null.</summary>
+    public static Func<OverlayKind, GyroPhone.Host.Perf.RecordingView?>? RecordingSource;
     // The System overlay's second last drawn.
     private int _drawnSystem = -1;
     // The 60 s graphs' newest second last drawn (SecondGrid).
@@ -1042,10 +1044,11 @@ internal sealed class OverlayForm : Form
         _scene.Title = _title;
         if (Settings is { Kind: OverlayKind.Fps } && FpsSource is { } fps)
         {
-            (_scene.Fps, _scene.FpsGame, _scene.FpsState, _scene.FpsTest) = fps();
+            (_scene.Fps, _scene.FpsGame, _scene.FpsState, _) = fps();
         }
         if (Settings is { Kind: OverlayKind.Link } && LinkSource is { } link)
-            (_scene.Link, _scene.FpsTest) = link();
+            (_scene.Link, _) = link();
+        _scene.Recording = Settings is { PoseFree: true, Kind: var k } ? RecordingSource?.Invoke(k) : null;
         _scene.SystemLoad = Settings is { Kind: OverlayKind.System } ? SystemSource?.Invoke() : null;
         _scene.GridSecond = _drawnGridSecond = GyroPhone.Host.Perf.SecondGrid.Newest(GyroPhone.Host.Abstractions.StopwatchClock.Instance.NowUs);
         _drawnSystem = _scene.SystemLoad?.Version ?? -1;

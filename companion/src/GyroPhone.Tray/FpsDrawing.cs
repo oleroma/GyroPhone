@@ -8,7 +8,7 @@ namespace GyroPhone.Tray;
 /// The FPS overlay (docs/spec/pc-overlays.md): the game's frames per second big, then 1% low, jumps and the
 /// worst frame of the last minute, the last 60 seconds of fps as a graph (each second's slowest frame a fainter
 /// line), and the last 10 seconds of frame times as a strip with jumps as dots. Its edge lights in the jump colour
-/// for a second after a jump. While Diagnostics is on, "● DIAG" and how long show top left ("● DIAG 4:12").
+/// for a second after a jump. While Diagnostics records the game's frames, the recording dot and how long show top left ("● 4:12").
 /// The link's graph is the Connection overlay's (<see cref="LinkDrawing"/>).
 /// </summary>
 internal static class FpsDrawing
@@ -51,7 +51,7 @@ internal static class FpsDrawing
         }
 
         bool strip = inner.Height >= 70;
-        var test = scene.FpsTest;
+        var test = scene.Recording;
         string title = scene.FpsGame is { Length: > 0 } game && watching && f is { Pid: > 0 } ? game : "";
         // A row of its own on top for the DIAG time and the game's name, so they never run into the number.
         float headPx = Math.Clamp(inner.Height * 0.08f, 8f, 18f);
@@ -83,11 +83,11 @@ internal static class FpsDrawing
             g.DrawRectangle(jump, Math.Max(2f, pad / 2), RectangleF.Inflate(area, -pad / 4, -pad / 4));
     }
 
-    /// <summary>"● DIAG 1:12": Diagnostics is on, for how long.</summary>
+    /// <summary>"● 1:12": the recording dot, Diagnostics records what the overlay shows, for how long.</summary>
     internal static string TestText(RecordingView r)
     {
         double elapsed = Math.Max(0, r.Elapsed);
-        return $"● DIAG {(int)elapsed / 60}:{(int)elapsed % 60:00}";
+        return $"● {(int)elapsed / 60}:{(int)elapsed % 60:00}";
     }
 
     private static bool JumpedLately(Frame[] frames)

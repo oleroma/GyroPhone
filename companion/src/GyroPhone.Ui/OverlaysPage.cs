@@ -54,7 +54,7 @@ internal sealed class OverlaysPage : Page
     private readonly CheckBox _shown;
     private readonly CheckBox _behind;
     private readonly Seg<OverlayBackground> _background;
-    private readonly SliderRow _opacity;
+    private readonly SliderRow _opacity, _panel;
     private readonly Seg<OverlayQuality> _quality;
     private readonly Seg<int> _fps;
 
@@ -65,7 +65,7 @@ internal sealed class OverlaysPage : Page
     private readonly List<(string Id, RadioButton Chip)> _keysShown = [];
     private readonly List<(string Id, RadioButton Chip)> _systemRows = [];
     private readonly Border _systemLook;
-    private readonly Seg<int> _graphRange, _graphSeconds;
+    private readonly Seg<int> _graphRange, _graphSeconds, _systemTop;
     private readonly CheckBox _laserAxon, _laserSphereTurns, _laserGrid, _laserAxes, _laserGimbal, _laserDraw, _laserClearOnRatchet, _laserSnakeClearOnRatchet;
     private readonly CheckBox _laserPerspective, _laserSnake, _laserOutline;
     private readonly StackPanel _laserSnakeOptions;
@@ -307,6 +307,14 @@ internal sealed class OverlaysPage : Page
         bb.Children.Add(Parts.Text("Green is for an OBS chroma key.", "Hint"));
         _opacity = new SliderRow("Opacity", 10, 100, 5, v => $"{v:0}%", v => Change(o => o.Opacity = (float)v / 100f));
         bb.Children.Add(_opacity.View);
+        // The panel behind a stat overlay's numbers: its colour's alpha, up to fully solid.
+        _panel = new SliderRow("Panel", 0, 100, 5, v => $"{v:0}%", v => Change(o =>
+        {
+            if (PanelKey(o) is not { } k) return;
+            int argb = o.Color(k);
+            o.Colors[k] = (int)Math.Round(v * 2.55) << 24 | argb & 0xFFFFFF;
+        }));
+        bb.Children.Add(_panel.View);
         _windowTab.Children.Add(bg);
         var (draw, db) = Parts.Card("Drawing");
         db.Children.Add(Parts.Text("Quality"));
@@ -443,6 +451,15 @@ internal sealed class OverlaysPage : Page
             _systemRows.Add((rowId, chip));
         }
         syb.Children.Add(rowsWrap);
+        var topTitle = Parts.Text("Top apps");
+        topTitle.Margin = new Thickness(0, 10, 0, 0);
+        syb.Children.Add(topTitle);
+        _systemTop = new Seg<int>(v => Change(o => o.SystemTopApps = v), true, ("Off", 0), ("3", 3), ("5", 5));
+        _systemTop.View.Margin = new Thickness(0, 4, 0, 2);
+        syb.Children.Add(_systemTop.View);
+        syb.Children.Add(Parts.Text("The programs using each row most, under its graph: processor share, own memory, and each graphics card's load and memory, " +
+            "an app's processes together, as Task Manager groups them. Off reads nothing per program. On, one list of every process a second " +
+            "(no program is opened) and the graphics cards' per-program counters, about a millisecond on the overlay's own low-priority thread; nothing on the input path.", "Hint"));
         _systemLook = systemCard;
         _lookTab.Children.Add(systemCard);
 
@@ -1079,6 +1096,8 @@ internal sealed class OverlaysPage : Page
         Parts.SetChecked(_behind, o.BehindWindows);
         _background.Set(o.Background);
         _opacity.Set(MathF.Round(o.Opacity * 100f));
+        Parts.Show(_panel.View, PanelKey(o) != null);
+        if (PanelKey(o) is { } panelKey) _panel.Set(Math.Round(((uint)o.Color(panelKey) >> 24) / 2.55));
         _quality.Set(o.Quality);
         _fps.Set(o.MaxFps is 60 or 30 ? o.MaxFps : 0);
 
@@ -1093,6 +1112,7 @@ internal sealed class OverlaysPage : Page
         foreach (var (id, chip) in _keysShown) Parts.SetChecked(chip, o.KeysShown.Contains(id));
         Parts.Show(_systemLook, o.Kind == OverlayKind.System);
         foreach (var (id, chip) in _systemRows) Parts.SetChecked(chip, o.SystemRows.Contains(id));
+        _systemTop.Set(o.SystemTopApps >= 5 ? 5 : o.SystemTopApps >= 3 ? 3 : 0);
         _graphRange.Set(o.GraphRange);
         _graphSeconds.Set(o.GraphSeconds);
         bool laser = o.Kind == OverlayKind.Laser;
@@ -1356,6 +1376,10 @@ internal sealed class OverlaysPage : Page
             else swatch.Background = new SolidColorBrush(c);
         }
     }
+
+    /// <summary>The colour an overlay fills behind its content (stat overlays' "panel", the graph's "back"), or null.</summary>
+    private static string? PanelKey(OverlaySettings o) =>
+        OverlaySettings.ColorsOf(o.Kind).FirstOrDefault(c => c.Key is "panel" or "back")?.Key;
 
     private void PickColor(string key)
     {

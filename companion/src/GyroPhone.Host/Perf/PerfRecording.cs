@@ -207,7 +207,12 @@ public sealed class PerfRecording
         public string? Busy, BusyTop;
         /// <summary>The program in front (the game when the FPS overlay knows it), or null.</summary>
         public string? Front;
+        /// <summary>Memory and the graphics cards that second (the System overlay's numbers), or null.</summary>
+        public SystemSample? System;
     }
+
+    // The graphics cards seen in the record's System seconds, in the order first seen: their columns.
+    private readonly List<(long Luid, string Name)> _cards = [];
 
     public PerfRecording(string name, string link, long startUs, DateTime start, int seconds)
     {
@@ -288,6 +293,20 @@ public sealed class PerfRecording
         }
     }
 
+    /// <summary>
+    /// Notes the memory and graphics cards' load of the second starting at <paramref name="secondUs"/> (the System
+    /// overlay's reading taken just after it, <see cref="SecondGrid.EndedBefore"/>).
+    /// </summary>
+    public void AddSystem(SystemSample sample, long secondUs)
+    {
+        lock (_lock)
+        {
+            SecondAt(secondUs).System = sample;
+            foreach (var g in sample.Gpus)
+                if (!_cards.Exists(c => c.Luid == g.Luid)) _cards.Add((g.Luid, SystemText.ShortName(g.Name)));
+        }
+    }
+
     private Second SecondAt(long atUs)
     {
         long k = Math.Max(0, (atUs - StartUs) / 1_000_000);
@@ -326,6 +345,9 @@ public sealed class PerfRecording
         }
         return list;
     }
+
+    /// <summary>A graphics card's column head: its short name without spaces, at least 7 wide.</summary>
+    private static string Head(string name) => name.Replace(' ', '_').PadLeft(7);
 
     private static string Col(float v, string format, int width) => (v < 0 ? "-" : v.ToString(format, CultureInfo.InvariantCulture)).PadLeft(width);
 
@@ -528,6 +550,18 @@ public sealed class PerfRecording
                     $"send thread woke up to {run.PhoneWakeLateMs:0.0} ms late, longest gap between its STATEs {run.PhoneGapMaxMs:0} ms");
             else sb.AppendLine("phone: no numbers (a phone app without PHONE_STATS, or no session)");
             sb.AppendLine(c, $"PC: CPU {run.CpuPct:0}%, driver time {run.DriverPct:0.0}%, busiest core driver time {run.BusiestCoreDriverPct:0.0}%");
+            var systems = _seconds.Values.Where(x => x.System != null).Select(x => x.System!).ToList();
+            if (systems.Count > 0)
+            {
+                sb.Append(c, $"PC memory: {systems.Where(x => x.RamTotal > 0).Select(x => 100 * x.RamUsed / x.RamTotal).DefaultIfEmpty(0).Average():0}% on average");
+                foreach (var (luid, name) in _cards)
+                {
+                    var g = systems.SelectMany(x => x.Gpus).Where(x => x.Luid == luid).ToList();
+                    sb.Append(c, $"; {name}: load {g.Average(x => x.LoadPct):0}% (most {g.Max(x => x.LoadPct):0}%), memory {SystemText.Memory(g.Max(x => x.MemUsed), g[0].MemTotal)} at most");
+                }
+                sb.AppendLine();
+            }
+            else sb.AppendLine("PC memory and graphics cards: not recorded (Diagnostics' PC load was off)");
             if (busySeconds.Count > 0)
                 sb.AppendLine(c, $"WARNING: the PC was busy with other programs (together {PcBusy.Pct:0}% of the PC or more) for {busySeconds.Count} s, mostly {busyTop}. A build, scan or update can cause hitches: see the busy column.");
             sb.AppendLine();
@@ -546,8 +580,18 @@ public sealed class PerfRecording
                 sb.AppendLine("phone: STATEs and packets it sent, failed and slow (2 ms+) sends, longest send, how late its send thread woke, longest gap between STATEs, packets the whole phone sent.");
             sb.AppendLine("tag: play = the game in front and the input moving, game = in front and still, move = moving with another program in front.");
             sb.AppendLine("over: over the floor, middle / slowest 1%, ms. l3: packets 3-15 ms over. hand: slowest hand-off, ms; slow: over 2 ms. stall: the PC stall watch's latest wake, ms.");
+            bool hasSystem = systems.Count > 0;
+            if (hasSystem)
+                sb.AppendLine("ram: memory in use, %. Then each graphics card: load % / memory in use, % of its own.");
+            sb.AppendLine("Every column of a row is the same whole second of the PC's clock (the overlays' 60 s graphs show the same seconds).");
+            var cardHead = new StringBuilder();
+            if (hasSystem)
+            {
+                cardHead.Append(" | ram");
+                foreach (var (_, name) in _cards) cardHead.Append(' ').Append(Head(name));
+            }
             sb.AppendLine("  s  :ss  tag |   rx lost late maxlate_ms gaps rel  lat_ms p99_ms jitter  floor over50 over99  l3  hand slow stall |" +
-                (hasPhone ? " states  pkts fail slow send_ms wake_ms gap_ms  ph_tx |" : "") + "  frames   fps  worst_ms jumps |  cpu  dpc  int core_drv | busy");
+                (hasPhone ? " states  pkts fail slow send_ms wake_ms gap_ms  ph_tx |" : "") + "  frames   fps  worst_ms jumps |  cpu  dpc  int core_drv" + cardHead + " | busy");
             long last = Math.Max(_seconds.Count > 0 ? _seconds.Keys.Max() : 0, linkBySecond.Count > 0 ? linkBySecond.Keys.Max() : 0);
             for (long k = 0; k <= last; k++)
             {
@@ -578,6 +622,21 @@ public sealed class PerfRecording
                 else sb.Append("      -     -         -     -");
                 sb.Append(" | ");
                 if (s?.Load is { } ld) sb.Append(c, $"{ld.CpuPct,4:0} {ld.DpcPct,4:0.0} {ld.InterruptPct,4:0.0} {ld.BusiestCoreDriverPct,8:0.0}");
+                else sb.Append("   -    -    -        -");
+                if (hasSystem)
+                {
+                    sb.Append(" | ");
+                    var sys = s?.System;
+                    sb.Append(sys is { RamTotal: > 0 } ? (100 * sys.RamUsed / sys.RamTotal).ToString("0", c).PadLeft(3) : "  -");
+                    foreach (var (luid, name) in _cards)
+                    {
+                        var g = sys?.Gpus.FirstOrDefault(x => x.Luid == luid);
+                        string cell = g is { } gs && sys!.Gpus.Any(x => x.Luid == luid)
+                            ? $"{gs.LoadPct:0}/{(gs.MemTotal > 0 ? (100 * gs.MemUsed / gs.MemTotal).ToString("0", c) : "-")}"
+                            : "-";
+                        sb.Append(' ').Append(cell.PadLeft(Head(name).Length));
+                    }
+                }
                 if (s?.Busy != null) sb.Append(" | ").Append(s.Busy);
                 sb.AppendLine();
             }

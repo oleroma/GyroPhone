@@ -66,4 +66,30 @@ public class SystemStatsTests
         Assert.False(o.Turns);
         Assert.Equal("System", OverlaySettings.KindName(OverlayKind.System));
     }
+
+    [Fact]
+    public void TopAppsOnACardAreEachProgramsBusiestEngineSummedByName()
+    {
+        Assert.Equal(1234, SystemText.PidOf("pid_1234_luid_0x00000000_0x0000D1A3_phys_0_eng_0_engtype_3D"));
+        Assert.Equal(0, SystemText.PidOf("luid_0x00000000_0x0000D1A3_phys_0"));
+        const string Card = "luid_0x00000000_0x0000D1A3_phys_0";
+        var engines = new Dictionary<string, double>
+        {
+            [$"pid_10_{Card}_eng_0_engtype_3D"] = 60,
+            [$"pid_10_{Card}_eng_1_engtype_Copy"] = 5,
+            [$"pid_11_{Card}_eng_0_engtype_3D"] = 10, // the game's second process
+            [$"pid_20_{Card}_eng_0_engtype_3D"] = 3,
+            [$"pid_30_{Card}_eng_0_engtype_3D"] = 0, // idle: left out
+        };
+        var memory = new Dictionary<string, double> { [$"pid_10_{Card}"] = 2e9, [$"pid_20_{Card}"] = 1e8 };
+        var names = new Dictionary<int, string> { [10] = "game", [11] = "game", [20] = "obs64", [30] = "explorer" };
+        var cards = TopApps.OnCards(engines, memory, pid => names.GetValueOrDefault(pid));
+        var list = cards[0xD1A3];
+        Assert.Equal(["game", "obs64"], list.Select(a => a.Name).ToArray());
+        Assert.Equal(70, list[0].Value);
+        Assert.Equal(2e9, list[0].Memory);
+        Assert.Equal("1.9 GB", SystemText.Bytes(2e9));
+        Assert.Equal("95 MB", SystemText.Bytes(1e8));
+        Assert.Equal(0, new OverlaySettings { Kind = OverlayKind.System }.SystemTopApps); // off unless picked
+    }
 }

@@ -60,6 +60,10 @@ public sealed class HostSettings
     /// before Rust was the default keeps the choice written in it.
     /// </summary>
     public bool RustInput { get; set; } = true;
+    /// <summary>Diagnostics records the PC's load each second with the graphics cards and memory (the System overlay's numbers); companion side.</summary>
+    public bool RecordLoad { get; set; } = true;
+    /// <summary>Diagnostics records the game's frames each second (watching them even without an FPS overlay); companion side.</summary>
+    public bool RecordFrames { get; set; } = true;
     /// <summary>"Graphics card" on Performance › Overlays: which card draws the overlays (<see cref="Settings.OverlayGpu"/>).</summary>
     public OverlayGpu OverlayGpu { get; set; } = OverlayGpu.ScreensCard;
     /// <summary>"Use this PC's keys for Press a key" on the App page: off, the PC's keyboard, mouse and controller are never read for it.</summary>
