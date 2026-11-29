@@ -350,6 +350,7 @@ internal sealed class OverlayForm : Form
                         if (hr < 0) throw new Win32Exception(hr);
                     }
                     _gpuSurface = new GpuSurface(Handle, Width, Height, composed);
+                    GpuDrivers.After(composed ? "an overlay's composition swap chain" : "an overlay's swap chain");
                     _direct = true;
                     if (composed && Interlocked.Exchange(ref _composedRetryAt, 0) != 0)
                         _log("overlay: the composition swap chain works again");
@@ -389,6 +390,7 @@ internal sealed class OverlayForm : Form
                 try
                 {
                     _gpuSurface = new GpuSurface(window: _hwnd);
+                    GpuDrivers.After("an overlay's copied surface");
                 }
                 catch (Exception ex)
                 {
@@ -1090,6 +1092,7 @@ internal sealed class OverlayForm : Form
                 try
                 {
                     _gpuSurface = new GpuSurface(window: _hwnd);
+                    GpuDrivers.After("an overlay's copied surface");
                 }
                 catch (Exception e)
                 {

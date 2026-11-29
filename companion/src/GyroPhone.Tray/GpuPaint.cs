@@ -339,6 +339,7 @@ internal static class GpuPaint
     private static byte[] CompileShader(string entry, string profile)
     {
         var result = Compiler.Compile(Shaders, entry, "GpuPaint", profile, out Blob blob, out Blob error);
+        GpuDrivers.After("compiling a Paint shader");
         if (result.Failure || blob == null)
         {
             string msg = error?.AsString() ?? result.ToString();
