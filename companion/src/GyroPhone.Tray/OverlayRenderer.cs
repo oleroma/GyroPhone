@@ -214,22 +214,30 @@ internal static class OverlayRenderer
             case OverlayBackground.Dark: g.Clear(Color.FromArgb(0x18, 0x1A, 0x1E)); break;
             default: g.Clear(Color.Transparent); break;
         }
-        if (scene.Arranging)
-        {
-            g.FillRectangle(Color.FromArgb(70, 20, 22, 26), new RectangleF(0, 0, size.Width, size.Height));
-            // Picked: solid amber (as the phone's edit selection); the others dashed blue.
-            var edge = scene.Selected ? Color.FromArgb(240, 255, 183, 77) : Color.FromArgb(200, 124, 196, 255);
-            g.DrawRectangle(edge, scene.Selected ? 3 : 2, new RectangleF(1.5f, 1.5f, size.Width - 3, size.Height - 3), dashed: !scene.Selected);
-            var corner = DrawBuffers.Sized(ref scene.Buffers.Corner, 3);
-            corner[0] = new(size.Width - 2, size.Height - 18);
-            corner[1] = new(size.Width - 2, size.Height - 2);
-            corner[2] = new(size.Width - 18, size.Height - 2);
-            g.FillPolygon(edge, corner);
-            var name = scene.Title.Length > 0 ? scene.Title + " · " : "";
-            g.DrawText(scene.Selected ? $"{name}drag to move · click to pick the one under it" : $"{name}click to pick · drag to move",
-                11f, false, Color.FromArgb(230, 255, 255, 255), new RectangleF(0, size.Height - 17, size.Width, 16), TextAlign.Center, TextAlign.Near);
-        }
+        // Edit: a dim wash under the picture, and the frame and caption over it (a stat overlay's panel never hides them).
+        if (scene.Arranging) g.FillRectangle(Color.FromArgb(70, 20, 22, 26), new RectangleF(0, 0, size.Width, size.Height));
+        DrawContent(g, size, scene, settings);
+        if (scene.Arranging) DrawEditFrame(g, size, scene);
+    }
 
+    /// <summary>Edit's frame round the window (solid amber when picked) and its caption, drawn over everything the overlay shows.</summary>
+    private static void DrawEditFrame(ICanvas g, Size size, OverlayScene scene)
+    {
+        // Picked: solid amber (as the phone's edit selection); the others dashed blue.
+        var edge = scene.Selected ? Color.FromArgb(240, 255, 183, 77) : Color.FromArgb(200, 124, 196, 255);
+        g.DrawRectangle(edge, scene.Selected ? 3 : 2, new RectangleF(1.5f, 1.5f, size.Width - 3, size.Height - 3), dashed: !scene.Selected);
+        var corner = DrawBuffers.Sized(ref scene.Buffers.Corner, 3);
+        corner[0] = new(size.Width - 2, size.Height - 18);
+        corner[1] = new(size.Width - 2, size.Height - 2);
+        corner[2] = new(size.Width - 18, size.Height - 2);
+        g.FillPolygon(edge, corner);
+        var name = scene.Title.Length > 0 ? scene.Title + " · " : "";
+        g.DrawText(scene.Selected ? $"{name}drag to move · click to pick the one under it" : $"{name}click to pick · drag to move",
+            11f, false, Color.FromArgb(230, 255, 255, 255), new RectangleF(0, size.Height - 17, size.Width, 16), TextAlign.Center, TextAlign.Near);
+    }
+
+    private static void DrawContent(ICanvas g, Size size, OverlayScene scene, OverlaySettings settings)
+    {
         if (settings.Kind == OverlayKind.Fps)
         {
             FpsDrawing.Draw(g, new RectangleF(0, 0, size.Width, size.Height), scene, settings);
