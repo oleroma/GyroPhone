@@ -246,19 +246,6 @@ mark_checked() {
   gh api -X POST "repos/$SLUG/statuses/$1" -f state=success -f context=full-check -f description="$2" >/dev/null
 }
 
-# away_builds: where builds and full checks run while the PC is off: "cloud" (this cloud session,
-# agent-build cloud) when main's .agents/away-builds says cloud and the repo has a cloud-setup
-# hook, else "ci". Read from main, so a switch applies to open branches at once.
-away_builds() {
-  git -C "$WORKTREE" fetch -q origin main || true
-  if [ "$(git -C "$WORKTREE" show origin/main:.agents/away-builds 2>/dev/null | tr -dc a-z)" = cloud ] &&
-    [ -f "$WORKTREE/.agents/hooks/cloud-setup" ]; then
-    echo cloud
-  else
-    echo ci
-  fi
-}
-
 # cloud_publish <id> <kind> [file...]: hands a cloud session's build (kind build, with its files)
 # or passed full checks (kind check) to cloud-publish.yml, which does the GitHub writes a cloud
 # session can't: the build/<n> tag, the pre-release, the commit statuses. Pushes a commit on top
@@ -402,6 +389,33 @@ checkout_branch() {
   git -C "$MAIN_REPO" worktree prune
   git -C "$MAIN_REPO" checkout --detach "origin/$1" || die "Couldn't check out $1 in $MAIN_REPO."
   git -C "$MAIN_REPO" fetch -q origin main:main 2>/dev/null || true
+}
+
+# show_branch <sha>: checks out, in the repo, the open feature branch whose build is commit <sha>,
+# as a PC build does, so the PC has the feature being tested. Skipped, with a note in NOTES, while a
+# PC build or check has the lock or tracked files have changes.
+show_branch() {
+  local branch dirty
+  branch="$(gh api "repos/$SLUG/commits/$1/pulls" \
+    --jq '[.[] | select(.state == "open" and .base.ref == "main")][0].head.ref // empty')" || return 0
+  [ -n "$branch" ] || return 0
+  if ! (set -C; echo "$$ ${MAIN_REPO##*/} $branch" >"$LOCK") 2>/dev/null; then
+    NOTES+=("$branch not checked out: a PC build or check is running.")
+    return 0
+  fi
+  dirty="$(git -C "$MAIN_REPO" status --porcelain --untracked-files=no)"
+  if [ -n "$dirty" ]; then
+    release_lock
+    NOTES+=("$branch not checked out: $MAIN_REPO has changes.")
+    return 0
+  fi
+  if git -C "$MAIN_REPO" fetch origin "$branch" && git -C "$MAIN_REPO" checkout --detach "origin/$branch"; then
+    git -C "$MAIN_REPO" fetch -q origin main:main 2>/dev/null || true
+    status "🖥️ $branch checked out on the PC."
+  else
+    NOTES+=("Couldn't check out $branch.")
+  fi
+  release_lock
 }
 
 # Olex tests changes to the pipeline himself (AGENTS.md, "Scripts and hooks"), so a branch that
