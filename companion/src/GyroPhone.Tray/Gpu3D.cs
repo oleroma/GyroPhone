@@ -1134,6 +1134,7 @@ internal static class Gpu3D
     private static byte[] CompileShader(string entry, string profile, string source = Shaders)
     {
         var result = Compiler.Compile(source, entry, "Gpu3D", profile, out Blob blob, out Blob error);
+        GpuDrivers.After("compiling a 3D overlay shader");
         if (result.Failure || blob == null)
         {
             string msg = error?.AsString() ?? result.ToString();

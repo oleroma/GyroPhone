@@ -95,6 +95,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _log = new FileLog();
         Gpu3D.Log = m => _log.Write(m);
         GpuDevice.Log = m => _log.Write(m);
+        GpuDrivers.Log = m => _log.Write(m);
         _exePath = Environment.ProcessPath ?? Application.ExecutablePath;
         _startUs = _clock.NowUs;
         _ui = new Control();
@@ -254,9 +255,14 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         GcWatch.NameCurrentThread("window thread");
         _pacer = new OverlayPacer(TickOverlays, OverlayWantHz, OverlayScreenHz, OverlaysBusy, _log.Write);
         _overlays.Published = _pacer.Wake;
+        GpuDrivers.After("the companion's start");
         GpuDevice.SetChoice(_overlays.Ui.OverlayGpu);
-        ApplyWindowRendering(_overlays.Ui.OverlayGpu);
+        GpuDrivers.After("choosing the overlays' card");
+        ApplyWindowRendering();
+        GpuDrivers.After("setting up the settings windows' drawing");
         ApplyOverlays(); // shown last time: shown again
+        GpuDrivers.After("showing the overlays");
+        GpuDrivers.Watch();
         try
         {
             _hotkeys = new Hotkeys(OnShortcut);
@@ -666,21 +672,25 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         if (_overlays.Ui.OverlayGpu == gpu) return;
         _overlays.Change(s => s.OverlayGpu = gpu);
         GpuDevice.SetChoice(gpu);
-        ApplyWindowRendering(gpu);
+        GpuDrivers.After($"choosing Graphics card {OverlayGpuPick.Name(gpu)}");
         Refresh();
     }
 
+    private bool _windowRendering;
+
     /// <summary>
-    /// The settings windows (WPF) draw through Direct3D 9, which loads every card's driver, the laptop's dedicated one too,
-    /// so that card lists the companion and can't sleep. With an integrated choice they draw on the CPU instead (a few
-    /// small redraws while a window is open; nothing while none is). A driver already loaded stays until the companion
-    /// restarts, so a change takes full effect then.
+    /// The settings windows (WPF) draw on the CPU (a few small redraws while a window is open; nothing while none is), and
+    /// WPF is kept from loading Direct3D 9 (<see cref="WpfNoD3D9"/>), which would load every card's driver, a laptop's
+    /// dedicated one too, so that card would list the companion and couldn't sleep. Once, before the first window.
     /// </summary>
-    private void ApplyWindowRendering(OverlayGpu gpu)
+    private void ApplyWindowRendering()
     {
-        bool integrated = gpu is OverlayGpu.Integrated or OverlayGpu.IntegratedOnly or OverlayGpu.ScreensCard;
-        System.Windows.Media.RenderOptions.ProcessRenderMode = integrated
-            ? System.Windows.Interop.RenderMode.SoftwareOnly : System.Windows.Interop.RenderMode.Default;
+        if (_windowRendering) return;
+        _windowRendering = true;
+        // Loads WPF's renderer, which WpfNoD3D9 then sets up.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        string done = WpfNoD3D9.Apply();
+        if (done.Length > 0) _log.Write("windows: " + done);
     }
 
     public void ToggleUseInputDriver()
@@ -918,6 +928,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         }
         _pairWindow.Show();
         _pairWindow.Activate();
+        GpuDrivers.After("opening the pair window");
     }
 
     private void ShowMainWindow(MainPage? page = null)
@@ -987,6 +998,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         }
         if (page is { } p) _mainWindow.Go(p);
         _mainWindow.Show();
+        GpuDrivers.After($"opening the main window (Direct3D 9 refused {WpfNoD3D9.Refused}x)");
         if (_mainWindow.WindowState == System.Windows.WindowState.Minimized) _mainWindow.WindowState = System.Windows.WindowState.Normal;
         _mainWindow.Activate();
         Refresh();
@@ -1003,6 +1015,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         if (_wpfStarted) return true;
         try
         {
+            ApplyWindowRendering();
             Theme.Start();
             System.Windows.Application.Current.DispatcherUnhandledException += (_, e) =>
             {

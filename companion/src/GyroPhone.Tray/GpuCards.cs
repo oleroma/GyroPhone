@@ -55,6 +55,8 @@ internal static class GpuCards
     /// <summary>The card <paramref name="choice"/> picks now, for a window on a screen wired to card <paramref name="screen"/> (0 = not known).</summary>
     public static (Card? Card, PickResult Result) Pick(OverlayGpu choice, long screen = 0)
     {
+        // Windows' choice: nothing listed, nothing asked; the device is made on the card Windows gives the companion.
+        if (choice == OverlayGpu.Windows) return (null, PickResult.Unknown);
         List<Card> cards;
         try
         {
@@ -129,13 +131,33 @@ internal static class GpuCards
     // NVIDIA makes no integrated cards for Windows PCs.
     private const uint NvidiaVendor = 0x10DE;
 
-    private static long LuidOf(AdapterDescription1 d) => ((long)d.Luid.HighPart << 32) | d.Luid.LowPart;
+    /// <summary>
+    /// The card Windows gives the companion now (the first it lists, which follows the per-app graphics setting), by id;
+    /// 0 when not known. Lists the cards without opening any.
+    /// </summary>
+    public static long WindowsCard()
+    {
+        try
+        {
+            using var factory = DXGI.CreateDXGIFactory1<IDXGIFactory1>();
+            if (factory.EnumAdapters1(0, out IDXGIAdapter1? a).Failure || a == null) return 0;
+            using (a) return LuidOf(a.Description1);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    internal static long LuidOf(AdapterDescription1 d) => ((long)d.Luid.HighPart << 32) | d.Luid.LowPart;
 
     /// <summary>A card (never NVIDIA's): whether it shares the PC's memory (Direct3D's unified memory flag), asked once.</summary>
     private static bool AskIntegrated(IDXGIAdapter1 adapter, long luid, AdapterDescription1 d)
     {
         lock (Kinds)
             if (Kinds.TryGetValue(luid, out bool known)) return known;
+        // Windows' choice opens no card but the one Windows gives (not even to ask): told by its own memory instead.
+        if (GpuDevice.Choice == OverlayGpu.Windows) return (long)d.DedicatedVideoMemory <= 512L * 1024 * 1024;
         bool integrated;
         try
         {

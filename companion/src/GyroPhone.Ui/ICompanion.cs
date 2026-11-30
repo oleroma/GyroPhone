@@ -56,7 +56,7 @@ public sealed record CompanionView(
     // Diagnostics' A/B test now ("Phase 3, B: input program C#, 1:20 left"), or null when none runs.
     string? AbTest = null,
     // "Graphics card" on Performance › Overlays, and the card the overlays draw on now (null: none the choice allows).
-    OverlayGpu OverlayGpu = OverlayGpu.ScreensCard,
+    OverlayGpu OverlayGpu = OverlayGpu.Windows,
     string? OverlayGpuInUse = "",
     // What Diagnostics records besides the link: the PC's load with memory and graphics cards, the game's frames.
     bool RecordLoad = true,

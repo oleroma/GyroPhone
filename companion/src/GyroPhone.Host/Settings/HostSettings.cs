@@ -6,7 +6,7 @@ namespace GyroPhone.Host.Settings;
 /// <summary>Persisted host settings (%APPDATA%\GyroPhone\settings.json). byte[] fields serialize as base64.</summary>
 public sealed class HostSettings
 {
-    public const int CurrentVersion = 4;
+    public const int CurrentVersion = 5;
 
     public int Version { get; set; } = CurrentVersion;
     public byte[] HostId { get; set; } = [];
@@ -70,7 +70,7 @@ public sealed class HostSettings
     /// <summary>Diagnostics records the game's frames each second (watching them even without an FPS overlay); companion side.</summary>
     public bool RecordFrames { get; set; } = true;
     /// <summary>"Graphics card" on Performance › Overlays: which card draws the overlays (<see cref="Settings.OverlayGpu"/>).</summary>
-    public OverlayGpu OverlayGpu { get; set; } = OverlayGpu.ScreensCard;
+    public OverlayGpu OverlayGpu { get; set; } = OverlayGpu.Windows;
     /// <summary>"Use this PC's keys for Press a key" on the App page: off, the PC's keyboard, mouse and controller are never read for it.</summary>
     public bool PressKeyListen { get; set; } = true;
     /// <summary>"Notify when the phone listens for a key" on the App page: a tray notification each time the phone's "Press a key" opens.</summary>
@@ -102,6 +102,12 @@ public sealed class HostSettings
         }
         bool splitFps = Version < 3;
         bool behindFollows = Version < 4;
+        if (Version < 5)
+        {
+            // The overlays follow Windows' graphics settings (Olex, 2026-11-29): the card picked there, and no other.
+            OverlayGpu = OverlayGpu.Windows;
+            migrated = true;
+        }
         Version = CurrentVersion;
         PairedPhones ??= [];
         CatchUpMs = ClampCatchUpMs(CatchUpMs);
@@ -331,9 +337,14 @@ public enum OverlayGpu
     /// <summary>
     /// Each overlay on the card its screen is wired to, so Windows never copies its pictures from one card to the other;
     /// a dedicated card is used only while an overlay is on a screen it drives (it is on for that screen anyway).
-    /// Where the screen's card isn't known, as Integrated. The default.
+    /// Where the screen's card isn't known, as Integrated.
     /// </summary>
     ScreensCard,
+    /// <summary>
+    /// The card Windows gives the companion (Settings › System › Display › Graphics, per app), the way any program that
+    /// doesn't choose gets it. No card is listed or opened to choose, so no other card's driver loads. The default.
+    /// </summary>
+    Windows,
 }
 
 /// <summary>Picks the card for <see cref="OverlayGpu"/>.</summary>
@@ -369,6 +380,7 @@ public static class OverlayGpuPick
         OverlayGpu.DedicatedElseIntegrated => "Dedicated, else integrated",
         OverlayGpu.DedicatedOnly => "Dedicated only",
         OverlayGpu.ScreensCard => "Screen's card",
+        OverlayGpu.Windows => "Windows' choice",
         _ => "Integrated",
     };
 }

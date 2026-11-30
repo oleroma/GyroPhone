@@ -33,5 +33,19 @@ public class OverlayGpuPickTests
     }
 
     [Fact]
-    public void TheDefaultIsScreensCard() => Assert.Equal(OverlayGpu.ScreensCard, new HostSettings().OverlayGpu);
+    public void TheDefaultIsWindowsChoice() => Assert.Equal(OverlayGpu.Windows, new HostSettings().OverlayGpu);
+
+    [Fact]
+    public void AnOlderFileMovesToWindowsChoice()
+    {
+        var s = new HostSettings { Version = 4, OverlayGpu = OverlayGpu.IntegratedOnly };
+        Assert.True(s.Normalize());
+        Assert.Equal(OverlayGpu.Windows, s.OverlayGpu);
+        s.OverlayGpu = OverlayGpu.ScreensCard;
+        s.Normalize();
+        Assert.Equal(OverlayGpu.ScreensCard, s.OverlayGpu); // chosen after: kept
+    }
+
+    [Fact]
+    public void WindowsChoiceIsNamed() => Assert.Equal("Windows' choice", OverlayGpuPick.Name(OverlayGpu.Windows));
 }

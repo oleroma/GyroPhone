@@ -223,6 +223,7 @@ internal sealed class PerformancePage : Page
         var (ovl, ob) = Parts.Card("Overlays");
         ob.Children.Add(Parts.Text("Graphics card"));
         _overlayGpu = new Seg<OverlayGpu>(app.SetOverlayGpu, true,
+            (OverlayGpuPick.Name(OverlayGpu.Windows), OverlayGpu.Windows),
             (OverlayGpuPick.Name(OverlayGpu.ScreensCard), OverlayGpu.ScreensCard),
             (OverlayGpuPick.Name(OverlayGpu.Integrated), OverlayGpu.Integrated),
             (OverlayGpuPick.Name(OverlayGpu.IntegratedOnly), OverlayGpu.IntegratedOnly),
@@ -233,7 +234,10 @@ internal sealed class PerformancePage : Page
         _overlayGpuSub = Parts.Text("", "Sub");
         ob.Children.Add(_overlayGpuSub);
         ob.Children.Add(Parts.Text("Which graphics card draws the overlays on a PC with two, such as a laptop with switchable graphics. " +
-            "Screen's card (the default) draws each overlay on the card its screen is wired to, so Windows never copies its pictures " +
+            "Windows' choice (the default) uses the card Windows gives GP in its own graphics settings (Settings › System › Display › " +
+            "Graphics, GyroPhoneCompanion.exe), and GP loads no other card's driver, so a dedicated card left out doesn't count GP as " +
+            "running on it. Changing it there takes effect when GP starts again. " +
+            "Screen's card draws each overlay on the card its screen is wired to, so Windows never copies its pictures " +
             "from one card to the other: on a laptop, overlays on its own screen use the integrated card, and the dedicated card " +
             "only draws overlays on a monitor plugged into it (it is on for that monitor anyway). " +
             "Integrated leaves the dedicated card to the game, wherever the overlays are; a PC without an integrated one uses its dedicated card. " +

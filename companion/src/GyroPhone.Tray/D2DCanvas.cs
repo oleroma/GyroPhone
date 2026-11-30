@@ -45,6 +45,12 @@ internal sealed class GpuDevice
     /// <summary>The card this device is on (its adapter's id), 0 when Windows picked it.</summary>
     public readonly long Luid;
 
+    /// <summary>When Windows picked the card: the card it is (its adapter's id), 0 when not known.</summary>
+    private readonly long _windowsLuid;
+
+    // When Windows picked the card: its name.
+    private readonly string? _windowsCard;
+
     private GpuDevice(GpuCards.Card? card, GpuCards.PickResult pick)
     {
         try
@@ -62,17 +68,31 @@ internal sealed class GpuDevice
             }
             else
             {
-                // The cards couldn't be listed (an old Windows): the one Windows picks, as before.
+                // Windows' choice, or the cards couldn't be listed (an old Windows): the card Windows gives the companion.
                 D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, Levels, out var d).CheckError();
                 D3D = d ?? throw new InvalidOperationException("no Direct3D device");
+                try
+                {
+                    using var dx = D3D.QueryInterface<IDXGIDevice>();
+                    using var adapter = dx.GetAdapter();
+                    var desc = adapter.Description;
+                    _windowsCard = desc.Description.Trim();
+                    _windowsLuid = ((long)desc.Luid.HighPart << 32) | desc.Luid.LowPart;
+                }
+                catch (Exception)
+                {
+                    // Its name stays unknown.
+                }
             }
         }
         finally
         {
             card?.Adapter.Dispose();
         }
-        _name = card is { } u ? $"{u.Name} ({(u.Integrated ? "integrated" : "dedicated")})" : "the card Windows picks";
+        _name = card is { } u ? $"{u.Name} ({(u.Integrated ? "integrated" : "dedicated")})"
+            : _windowsCard != null ? $"{_windowsCard} (Windows' choice)" : "the card Windows picks";
         Log?.Invoke($"overlay: drawing on {_name}, Graphics card {OverlayGpuPick.Name(Choice)}");
+        GpuDrivers.After("making the overlays' Direct3D 11 device");
         try
         {
             Dxgi = D3D.QueryInterface<IDXGIDevice>();
@@ -167,6 +187,8 @@ internal sealed class GpuDevice
         var (card, pick) = GpuCards.Pick(Choice);
         long want = card?.Luid ?? 0;
         card?.Adapter.Dispose();
+        // Windows' choice: after a change of cards (Eco mode), move only when Windows now gives another card.
+        long windows = Choice == OverlayGpu.Windows && !force ? GpuCards.WindowsCard() : 0;
         // Screen's card always draws somewhere (on the screen's card, else as Integrated).
         NoCard = pick == GpuCards.PickResult.NoCard && Choice != OverlayGpu.ScreensCard;
         lock (Gate)
@@ -174,8 +196,10 @@ internal sealed class GpuDevice
             foreach (var (key, d) in Current.ToList())
             {
                 bool retire = force || NoCard
+                    // Windows' choice: Windows gives another card now (one made before on a picked card always goes).
+                    || (Choice == OverlayGpu.Windows ? key != 0 || (windows != 0 && d._windowsLuid != 0 && d._windowsLuid != windows)
                     // Screen's card: a card no longer there (each window checks its own screen).
-                    || (Choice == OverlayGpu.ScreensCard ? key != 0 && !GpuCards.Listed(key) : pick == GpuCards.PickResult.Card && d.Luid != want);
+                    : Choice == OverlayGpu.ScreensCard ? key != 0 && !GpuCards.Listed(key) : pick == GpuCards.PickResult.Card && d.Luid != want);
                 if (retire) Current.Remove(key);
             }
             NameInUse();
