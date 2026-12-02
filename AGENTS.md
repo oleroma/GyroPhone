@@ -91,3 +91,4 @@ GP (GyroPhone) turns an Android phone (reference: Olex's OnePlus 15, no root) in
 | `.claude/skills/design-preview/` | For icon, mockup or other look-and-feel iterations |
 | `docs/guide/` | User guides; `docs/guide/mockups/` redraws their pictures |
 | `tools/latency-test/README.md` | The video latency test |
+| `inspiration.md` | Every outside product named in GP's code, docs or history; add to it when code or docs name a new one |
