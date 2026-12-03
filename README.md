@@ -39,7 +39,7 @@ The guide's pictures are drawn from the app's own layout by `docs/guide/mockups/
 
 ## Building
 
-Builds run through the scripts in `.agents/` (see `AGENTS.md` and [Build and release](docs/spec/build-release.md)). On the PC, `agent-build pc` runs the quick tests, builds only the parts that changed (`gyrophone-0.1.<n>.apk` and/or `GyroPhoneCompanion.exe`), installs the APK over adb and installs the companion. You need JDK 17, the Android SDK (API 36) and the .NET 10 SDK on the `PATH` / `JAVA_HOME` / `ANDROID_HOME`. When the PC is offline, the `fallback.yml` workflow does the same on GitHub.
+Builds run on the Windows PC in Git Bash, with `bash .agents/agent-build pc <branch>` from `D:\dev\GyroPhone`; [How builds run on Windows](.agents/docs/building.md) explains the steps every repo shares, and [Build and release](docs/spec/build-release.md) GP's own. `agent-build pc` runs the quick tests, builds only the parts that changed (`gyrophone-0.1.<n>.apk` and/or `GyroPhoneCompanion.exe`), installs the APK over adb and installs the companion. You need JDK 17, the Android SDK (API 36) and the .NET 10 SDK on the `PATH` / `JAVA_HOME` / `ANDROID_HOME`. When the PC is offline, the `fallback.yml` workflow does the same on GitHub.
 
 Tests:
 
