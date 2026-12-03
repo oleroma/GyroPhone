@@ -24,7 +24,6 @@ public sealed record CompanionView(
     string StatusLine,
     string? UpdatePending,
     bool AutoStart,
-    bool Watcher,
     TrayClickAction TrayClick,
     bool UsbDirect,
     string UsbDirectText,
@@ -119,7 +118,6 @@ public interface ICompanion
 
     // App
     void ToggleAutoStart();
-    void ToggleWatcher();
     void SetTrayClick(TrayClickAction action);
     void OpenLogFolder();
     /// <summary>"Diagnostics" (Performance): everything logs into a ring of the last Keep minutes, here and on the phone.</summary>

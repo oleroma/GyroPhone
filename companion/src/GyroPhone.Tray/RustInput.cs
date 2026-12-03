@@ -57,7 +57,7 @@ internal static class RustInput
             return CantStart;
         }
         string version = VersionOf(rust: true);
-        bool longWait = args.Contains(Program.WokenArg) || args.Contains(Program.UpdatedArg);
+        bool longWait = args.Contains(Program.UpdatedArg);
         IntPtr v = Marshal.StringToHGlobalUni(version);
         try
         {

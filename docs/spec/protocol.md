@@ -76,7 +76,7 @@ STATE's mouse and wheel values are **cumulative wrapping totals**, so a lost pac
 
 ## Discovery
 
-The phone broadcasts DISCOVER (255.255.255.255 and the subnet broadcast) once a second while looking, carrying its phone id and, for key pairing, its key id and the key id of the PC it is looking for. Each companion answers with ANNOUNCE (name, flags). A found PC is dropped 3 s after its last answer. With a known PC the phone sends HELLO to its last address first and falls back to DISCOVER after 500 ms. The watcher also listens for DISCOVER ([Companion](pc-companion.md#watcher)).
+The phone broadcasts DISCOVER (255.255.255.255 and the subnet broadcast) once a second while looking, carrying its phone id and, for key pairing, its key id and the key id of the PC it is looking for. Each companion answers with ANNOUNCE (name, flags). A found PC is dropped 3 s after its last answer. With a known PC the phone sends HELLO to its last address first and falls back to DISCOVER after 500 ms.
 
 ## Code pairing
 

@@ -19,7 +19,7 @@ use crate::win::drivers::{self, GyroPhoneInputDriver};
 use crate::win::pc_pad::XInputPcPad;
 use crate::win::process::{
     NamedAppendLock, NamedEvent, NamedPipeListener, RegionOpenError, local_clock, local_folder, local_stamp, machine_name, mutex_exists,
-    open_region, roaming_folder, session_id, set_named_event, take_instance_lock, user_name, wait_for_exit, watch_folder,
+    open_region, roaming_folder, session_id, take_instance_lock, user_name, wait_for_exit, watch_folder,
 };
 use crate::win::raw_input::{RawDeliveryProbe, RawInputListener};
 use crate::win::usb::WindowsUsb;
@@ -27,12 +27,11 @@ use crate::win::{probes, wide};
 use crate::{host, wire};
 
 const COMPANION_MUTEX: &str = r"Local\GyroPhoneCompanion";
-const WATCHER_YIELD: &str = r"Local\GyroPhoneWatcherYield";
 /// The companion's "start without showing the window, the input process is already running".
 const REATTACH_ARG: &str = "--reattach";
 
 /// `version` is the build this is part of, as the companion checks it against its own ("0.1.<build>-<commit>");
-/// `long_wait`: started by the watcher or after an update, when settings.json may stay locked for longer.
+/// `long_wait`: started after an update, when settings.json may stay locked for longer.
 ///
 /// Exit codes: 0 done (or another input process already runs), 1 settings.json stayed locked (the companion
 /// says so), 2 start-up failed (the log says why).
@@ -154,7 +153,6 @@ fn serve(version: &str, log: &Log, input_log: Log, file: &Arc<FileLog>, long_wai
         tick_sleep: Some(Arc::new(|| -> Box<dyn TickSleep> { Box::new(HighResolutionSleep::new()) })),
         probes: probes::probes(),
         usb: Arc::new(AoaUsbLink::new(Arc::new(WindowsUsb { log: log.clone() }), wire::PORT, log.clone())),
-        yield_port: Arc::new(|| set_named_event(WATCHER_YIELD)),
         pipes: Arc::new(pipes),
         relaunch_companion: {
             let log = log.clone();

@@ -87,21 +87,19 @@ internal sealed class CompanionUpdater : IDisposable
         if (pending == null || _restarting || _disposed) return;
         _restarting = true;
         _timer.Stop();
-        bool watcher = Watcher.IsRunning();
-        _log($"new build {pending} at {_newPath}, restarting{(watcher ? " with the watcher" : "")}");
+        _log($"new build {pending} at {_newPath}, restarting");
         // Starting the 190 MB .new file waits for the antivirus to check it (about 4 s). That happens on the
         // thread pool, so this build keeps serving the phone and drawing overlays meanwhile; it exits only
         // once the finisher runs, and the finisher's move keeps the checked file, so the gap is short.
         var ui = _ui ?? SynchronizationContext.Current;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        Task.Run(() => UpdateFinisher.Launch(_newPath, tray: true, watch: watcher, _log)).ContinueWith(t =>
+        Task.Run(() => UpdateFinisher.Launch(_newPath, tray: true, _log)).ContinueWith(t =>
         {
             void Done(object? _)
             {
                 if (_disposed) return;
                 if (t.IsCompletedSuccessfully && t.Result)
                 {
-                    if (watcher) Watcher.SignalStop(); // the finisher waits for it to exit
                     _log($"update: finisher started in {clock.ElapsedMilliseconds} ms, exiting");
                     _exitForUpdate();
                     return;

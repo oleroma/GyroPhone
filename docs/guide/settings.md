@@ -561,11 +561,11 @@ Measured only while this page is open or Diagnostics is on.
 
 ![The App page on the PC](images/pc-app.png)
 
-1. **Start when my phone appears**.
+1. **Start with Windows**.
 2. What a left click on the tray icon does.
 3. **Use this PC's keys for Press a key**.
 
-- **Startup**: **Start with Windows** (off) and **Start when my phone appears** (a tiny watcher starts GP when your phone looks for this PC).
+- **Startup**: **Start with Windows** (off): the companion starts when you sign in and waits in the tray. Otherwise start it yourself before playing.
 - **Tray icon**: what a left click does: **Opens this window** or **Pairs a new phone**.
 - **Press a key**: **Use this PC's keys for Press a key** (on: the phone's ⌨ Press a key also hears this PC's keyboard, mouse and controller; it only listens, the key still does what it does in the game) and **Notify when the phone listens for a key** (on; only while the first switch is on).
 - **About**: the version.

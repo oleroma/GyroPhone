@@ -237,7 +237,6 @@ struct Rig {
     logs: Lines,
     log_error: Arc<Mutex<Option<String>>>,
     relaunches: Arc<Mutex<Vec<(i32, u64, Box<dyn Fn() -> bool + Send>)>>>,
-    yields: Arc<AtomicI64>,
     wakes: Arc<AtomicI64>,
     folder_changed: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     region: SharedRegion,
@@ -261,7 +260,6 @@ impl Rig {
             logs: Arc::default(),
             log_error: Arc::default(),
             relaunches: Arc::default(),
-            yields: Arc::default(),
             wakes: Arc::default(),
             folder_changed: Arc::default(),
             region: SharedRegion::in_process(),
@@ -298,7 +296,6 @@ impl Rig {
         let wakes = self.wakes.clone();
         let (probe, probes_made) = (self.probe.clone(), self.probes_made.clone());
         let folder_changed = self.folder_changed.clone();
-        let yields = self.yields.clone();
         let relaunches = self.relaunches.clone();
         Platform {
             version: "0.1.900-test".to_string(),
@@ -344,10 +341,6 @@ impl Rig {
             tick_sleep: None,
             probes: Probes::default(),
             usb: self.usb.clone(),
-            yield_port: Arc::new(move || {
-                yields.fetch_add(1, Ordering::SeqCst);
-                false
-            }),
             pipes: self.pipes.clone(),
             relaunch_companion: Arc::new(move |pid, delay, still| relaunches.lock().unwrap().push((pid, delay, still))),
             bind: Some(self.bind),
@@ -518,7 +511,6 @@ fn it_starts_and_tells_an_attaching_companion_what_it_is() {
     assert_eq!(1, rig.logged(&format!("listening on UDP {} as 'TEST-PC'", r.host.udp_port())));
     assert_eq!(1, rig.logged("input: companion attached (pid 1111)"));
     assert!(rig.usb.started.load(Ordering::SeqCst));
-    assert_eq!(1, rig.yields.load(Ordering::SeqCst), "a running watcher is asked for the port once");
     // New settings and the PC's key were written.
     assert!(rig.settings_path().exists());
     assert!(rig.keys_dir().join("host.key").exists() && rig.keys_dir().join("host.pub").exists());
@@ -699,7 +691,6 @@ fn a_port_in_use_is_waited_for_and_nothing_starts_before_it_is_ours() {
     assert_eq!(0, rig.send_input.0.calls());
     assert!(rig.held_path().exists());
     assert!(!rig.usb.started.load(Ordering::SeqCst));
-    assert!(rig.yields.load(Ordering::SeqCst) > 2, "the watcher is asked again while waiting");
 
     drop(holder);
     let s = r.status(&c, |s| s["server"] == json!("Running"));

@@ -13,7 +13,7 @@ public sealed class SettingsStore
 {
     /// <summary>How long a locked file is waited for by default (a start by hand: the user can try again).</summary>
     public const int DefaultLockedWaitMs = 3000;
-    /// <summary>The wait for a start by the watcher or an update, right after login or a copy.</summary>
+    /// <summary>The wait for a start by an update, right after a copy.</summary>
     public const int LongLockedWaitMs = 15_000;
 
     private readonly object _writeLock = new();
