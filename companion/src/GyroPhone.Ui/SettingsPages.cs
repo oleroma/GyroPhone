@@ -258,7 +258,7 @@ internal sealed class ConnectionPage : Page
 internal sealed class AppPage : Page
 {
     private readonly StackPanel _root = new();
-    private readonly CheckBox _autoStart, _watcher, _pressListen, _pressNotice;
+    private readonly CheckBox _autoStart, _pressListen, _pressNotice;
     private readonly Seg<TrayClickAction> _trayClick;
     private readonly TextBlock _version;
 
@@ -271,10 +271,6 @@ internal sealed class AppPage : Page
         var (startup, sb) = Parts.Card("Startup");
         _autoStart = Parts.Toggle("Start with Windows", app.ToggleAutoStart, "The companion starts when you sign in and waits in the tray.");
         sb.Children.Add(_autoStart);
-        sb.Children.Add(Parts.Divider());
-        _watcher = Parts.Toggle("Start when my phone appears", app.ToggleWatcher,
-            "A tiny watcher starts the companion when GyroPhone on your phone looks for this PC.");
-        sb.Children.Add(_watcher);
         _root.Children.Add(startup);
 
         var (tray, tb) = Parts.Card("Tray icon");
@@ -307,7 +303,6 @@ internal sealed class AppPage : Page
     public override void Refresh(CompanionView v)
     {
         Parts.SetChecked(_autoStart, v.AutoStart);
-        Parts.SetChecked(_watcher, v.Watcher);
         Parts.SetChecked(_pressListen, v.PressKeyListen);
         Parts.SetChecked(_pressNotice, v.PressKeyNotice);
         _pressNotice.IsEnabled = v.PressKeyListen;

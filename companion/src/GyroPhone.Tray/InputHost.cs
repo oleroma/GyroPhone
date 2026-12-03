@@ -104,7 +104,7 @@ internal sealed class InputHost : IHostEvents, IPairPrompt, IInputControl, IDisp
         InputHost host;
         try
         {
-            host = new InputHost(args.Contains(Program.WokenArg) || args.Contains(Program.UpdatedArg));
+            host = new InputHost(args.Contains(Program.UpdatedArg));
         }
         catch (IOException)
         {
@@ -385,7 +385,6 @@ internal sealed class InputHost : IHostEvents, IPairPrompt, IInputControl, IDisp
 
     private void StartServer()
     {
-        if (Watcher.IsRunning() && Watcher.AskToYieldPort()) _log.Write($"watcher running: asked it to let go of port {Wire.Port}");
         if (_server.Start())
         {
             ServerStarted();
@@ -409,7 +408,6 @@ internal sealed class InputHost : IHostEvents, IPairPrompt, IInputControl, IDisp
             bool fast = clock.ElapsedMilliseconds < FastBindMs;
             Thread.Sleep(fast ? 25 : 1000);
             if (Volatile.Read(ref _exited) != 0) return;
-            Watcher.AskToYieldPort();
             if (_server.Start(logFailure: false))
             {
                 _log.Write($"port {Wire.Port} free after {clock.ElapsedMilliseconds} ms");

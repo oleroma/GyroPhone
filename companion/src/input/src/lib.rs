@@ -52,8 +52,8 @@ pub mod wire;
 
 /// What the companion's exe calls to be the input process (GyroPhoneCompanion.exe --input --rust): runs until
 /// the companion says Exit and returns the process's exit code. `version` is `version_len` UTF-16 units, the
-/// companion's own version, which it checks an input process's against; `long_wait` is not 0 when the
-/// watcher or an update started it.
+/// companion's own version, which it checks an input process's against; `long_wait` is not 0 when an
+/// update started it.
 ///
 /// # Safety
 /// `version` must point at `version_len` readable UTF-16 units (or be null with a length of 0).
