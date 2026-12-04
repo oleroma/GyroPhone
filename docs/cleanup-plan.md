@@ -40,7 +40,7 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
      cleanup: it waits for Olex.
    - Rust clippy: 0 errors, 72 warnings on Windows (22 unit value passed, 16 very complex type,
      10 manual is_multiple_of, 5 manual RangeInclusive::contains, a few one-offs).
-3. **Checks in full-check** (a hook change: Olex tests it himself):
+3. ✅ **Checks in full-check** (a hook change: Olex tests it himself):
    - Rust: `cargo clippy --all-targets -- -D warnings` for `companion/src/input`, with
      `cognitive_complexity` and `too_many_lines` on in Cargo.toml `[lints.clippy]` and limits in
      `clippy.toml`. Fix today's 105 warnings first, or allow the listed ones by name.
@@ -48,6 +48,11 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
      enough that today's code passes, with each existing offender listed in a suppression file.
    - Kotlin: none for now (detekt would be a new tool; ask Olex first).
    The limits stop new code getting worse; each later step lowers them.
+   Done: the Rust warnings are fixed (`needless_range_loop` allowed crate-wide for parallel-array
+   loops, `unit_arg` on `control::dispatch`); `too_many_lines` 100 and `cognitive_complexity` 25 with
+   10 offenders marked `#[allow(..)] // split in the code cleanup`. C#: CA1502 25 and CA1505 10 run in
+   every build (warnings are errors), with 36 offenders marked `[SuppressMessage(..)]`. Remove a
+   marker when its function is split.
 4. **Split the worst functions,** one area per branch, worst first: the overlay drawing
    (`LaserDrawing`, `OverlayRenderer`, `OverlayForm`), then `PerfRecording`, `HostEngine`, then
    the Kotlin UI (`PadScreen`, `ControlMappingScreen`, `GyroVisuals`, `ValueBars`), then

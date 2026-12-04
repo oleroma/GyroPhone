@@ -267,6 +267,7 @@ internal sealed class PerformancePage : Page
         _app.Log($"performance page: FPS helper set up {(done ? "done" : "not done")}");
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public override void Refresh(CompanionView v)
     {
         Parts.SetChecked(_diag, v.Diagnostics);
@@ -419,6 +420,7 @@ internal sealed class PerformancePage : Page
         return s.Connected ? "Connected" : "No phone";
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void BuildResults(IReadOnlyList<PerfRun> runs)
     {
         _results.Children.Clear();

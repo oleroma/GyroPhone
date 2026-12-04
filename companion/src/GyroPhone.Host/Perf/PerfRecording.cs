@@ -440,6 +440,7 @@ public sealed class PerfRecording
     }
 
     /// <summary>The record's row and its per-second text (the file the Results table links to).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public (PerfRun Run, string Text) Finish(long endUs, IReadOnlyList<LinkSecond> link, IReadOnlyList<PhoneSecond>? phone = null)
     {
         phone ??= [];

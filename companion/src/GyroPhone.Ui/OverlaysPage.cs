@@ -154,6 +154,8 @@ internal sealed class OverlaysPage : Page
 
     private string? Picked => _app.SelectedOverlay;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public OverlaysPage(ICompanion app, MainWindow window)
     {
         _app = app;
@@ -1107,6 +1109,7 @@ internal sealed class OverlaysPage : Page
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void ShowSettings(OverlaySettings o)
     {
         // Not while typing in it: the caret would jump.

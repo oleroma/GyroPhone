@@ -51,6 +51,8 @@ internal static class LaserDrawing
     /// before that, which a trackball's sphere turns by in Fixed pointer mode, so Pointer faces moves only the pointer.
     /// <paramref name="buf"/> (the window's) keeps the grid between pictures.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public static void Draw(ICanvas g, RectangleF area, OverlaySettings s, float[] m, LaserTrace? trace, long nowMs, bool held, int active = 0, bool firing = false, float[]? raw = null, float aim = 0f,
         DrawBuffers? buf = null, float kick = 0f, long shotAt = -1, float lower = 0f, float hip = 0f)
     {

@@ -485,6 +485,7 @@ public class ReplayCompareTests
             _connected = false; // maybe not timed out yet: the HELLO that follows starts over either way
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
         public string Run(int steps)
         {
             _clock.NowUs = _t;

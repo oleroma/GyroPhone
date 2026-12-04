@@ -9,4 +9,8 @@
     <Company>GyroPhone</Company>
     <Product>GyroPhone Companion</Product>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Limits for the code-metrics rules CA1502 and CA1505 (switched on in .editorconfig). -->
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)CodeMetricsConfig.txt" Link="CodeMetricsConfig.txt" />
+  </ItemGroup>
 </Project>

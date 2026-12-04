@@ -265,6 +265,7 @@ internal static class ShapeDrawing
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private static void DrawLocked(ICanvas g, RectangleF area, OverlaySettings s, float[] m, int liveAxes)
     {
         float r = Math.Min(area.Width, area.Height) / 2f * 0.95f;

@@ -176,6 +176,7 @@ internal static class PaintRenderer
     /// picture's pixels (<paramref name="size"/> across, <paramref name="e"/> from the middle to an edge); false when
     /// none shows on this half.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private static bool BuildPieces(State st, int size, float e, LaserTrace trace, OverlaySettings s, bool front, float r, float[]? turned, uint[] moves)
     {
         var strokes = trace.Strokes;

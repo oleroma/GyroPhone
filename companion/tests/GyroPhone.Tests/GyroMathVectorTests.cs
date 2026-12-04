@@ -116,6 +116,7 @@ public class GyroMathVectorTests
     }
 
     [Fact]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public void TailVectorDecodesAndEncodesTheSame()
     {
         var root = Root();

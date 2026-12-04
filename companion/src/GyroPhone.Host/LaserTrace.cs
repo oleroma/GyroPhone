@@ -246,6 +246,7 @@ public sealed class LaserTrace
     /// beam, evened out over <see cref="SmoothMs"/> with <paramref name="smooth"/>. With <paramref name="lineSmoothing"/>
     /// (0 off .. 1 strong) the paint follows a steadied beam (<see cref="SteadyToward"/>).
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public void Add(float x, float y, float z, long nowMs, bool draw, bool held, bool clearOnPress = false, bool fire = false, bool fireOnly = false,
         bool smooth = true, float lineSmoothing = 0f, float brushDeg = 0f, float snakeDeg = 0f, uint[]? wayColors = null,
         int mapWidth = LaserPaint.DefaultWidth, float soft = 0.5f, bool aim = false, float? fireBrushDeg = null, float? aimBrushDeg = null,
@@ -856,6 +857,7 @@ public sealed class LaserTrace
     /// different solids that overlap in the picture are compared where they overlap, and the faces drawn in that order
     /// (the farther middle first where nothing decides it, or where faces cut through each other). As the phone's.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public static List<Face> DrawOrder(List<Face> faces, bool persp)
     {
         int n = faces.Count;

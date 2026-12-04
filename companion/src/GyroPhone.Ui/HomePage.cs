@@ -117,6 +117,7 @@ internal sealed class HomePage : Page
         g.Children.Add(e);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public override void Refresh(CompanionView v)
     {
         var s = v.Status;

@@ -106,6 +106,7 @@ public sealed class OverlayPose
     }
 
     /// <summary>One OVERLAY: turns the pose by its motion with settings <paramref name="s"/>.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public void Feed(OverlayFrame f, OverlaySettings s)
     {
         bool camera = s.FollowsCamera;
@@ -214,6 +215,7 @@ public sealed class OverlayPose
     /// Following the camera: the live gyro axes and every other mouse move turn it as the camera turns
     /// (Camera), or about its fixed axes as its axis mapping says (Trackball).
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void CameraTurn(OverlayFrame f, OverlaySettings s)
     {
         // The live gyro's turn adds here, unless the phone already put it (in its gyro space) in the camera degrees.
