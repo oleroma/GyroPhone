@@ -67,6 +67,10 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
    Diagnostics record done: `PerfGoldenTests` finishes three fixed records and compares their text
    and results page with `tests/GyroPhone.Tests/golden/`; `PerfRecording.Finish` and `PerfReport.Html`
    are split, their markers removed.
+   Input engine done: the replay files (`companion/tests/replay/v1`, `ReplayCompareTests`) already
+   cover `HostEngine.Handle`, `FlushLocked` and `OnTick` line by line; small tests add the few cases
+   they missed (bad handshakes, an unknown log switch, which overlay data the gyro gate sees). All three
+   are split into named steps, their markers removed.
 5. **Split the huge files** by responsibility while doing step 4 (no file over ~1,500 lines).
 6. **Style pass** per area, alongside step 4: named constants for bare numbers, `when`/`match` for
    nested ifs, early returns, `isEmpty()`. Don't churn code you aren't otherwise touching.

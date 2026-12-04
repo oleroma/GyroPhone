@@ -66,4 +66,14 @@ public class LogCtlTests
         h.Engine.OnDatagram(Ctl(Wire.LogCtlDiagnostics, 1), Lan, h.Clock.NowUs);
         Assert.False(h.Engine.Settings.Diagnostics);
     }
+
+    [Fact]
+    public void AnUnknownSwitchIsDroppedAndChangesNothing()
+    {
+        using var h = new Harness();
+        h.Engine.OnDatagram(Ctl(0x7F, 1), Loopback, h.Clock.NowUs);
+        Assert.Equal(1, h.Engine.Snapshot().Counters.Dropped);
+        Assert.False(h.Engine.Settings.Diagnostics);
+        Assert.Empty(h.Sender.Sent);
+    }
 }

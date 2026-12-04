@@ -709,101 +709,25 @@ public sealed class HostEngine
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
+    /// <summary>One datagram: the frame checked, then an unsealed request answered, or a sealed packet opened and handled.</summary>
     private void Handle(ReadOnlySpan<byte> d, SocketAddress from, long nowUs)
     {
-        if (d.Length < Wire.Header || d[0] != Wire.Magic0 || d[1] != Wire.Magic1)
-        {
-            _dropped++;
-            return;
-        }
-        if (d[2] != Wire.Version)
-        {
-            _dropped++;
-            SendError(ErrorCode.Version, d.Length, from, nowUs);
-            return;
-        }
+        if (!FrameFits(d, from, nowUs)) return;
         byte type = d[3];
-        if (PacketType.Size(type) != d.Length)
-        {
-            _dropped++;
-            return;
-        }
-
-        switch (type)
-        {
-            case PacketType.Discover:
-                if (WireCodec.TryDecodeDiscover(d, out var disc)) Reply(Announce(disc, nowUs), from);
-                return;
-            case PacketType.PairStart:
-                if (WireCodec.TryDecodePairStart(d, out var ps)) ReplyPairing(_pairing.OnStart(ps, nowUs, _reply, RateLimiter.Ipv4Key(from)), from);
-                else _dropped++;
-                return;
-            case PacketType.PairReveal:
-                if (WireCodec.TryDecodePairReveal(d, out var pr)) ReplyPairing(_pairing.OnReveal(pr, nowUs, _reply), from);
-                return;
-            case PacketType.PairConfirm:
-                if (WireCodec.TryDecodePairConfirm(d, out var pc)) ReplyPairing(_pairing.OnConfirm(pc, nowUs, _reply), from);
-                return;
-            case PacketType.Hello:
-                OnHello(d, from, nowUs);
-                return;
-            case PacketType.LinkTestCtl:
-                // Only a program on this PC may start one (tools/link-test.sh); anything else is dropped.
-                if (from.Family == AddressFamily.InterNetwork && from[4] == 127) SetLinkTest(Le.U16(d, Wire.Header), "asked on this PC");
-                else _dropped++;
-                return;
-            case PacketType.LogCtl:
-                // Performance › Debug's log switches, for an agent on this PC (tools/gp-log.sh); loopback only.
-                if (from.Family != AddressFamily.InterNetwork || from[4] != 127) { _dropped++; return; }
-                switch (d[12])
-                {
-                    case Wire.LogCtlDiagnostics: SetDiagnostics(d[13] != 0, "tools/gp-log.sh on this PC"); break;
-                    case Wire.LogCtlSave: SaveDiagnostics(); break;
-                    case Wire.LogCtlKeep: SetDiagnosticsMinutes(d[13]); break;
-                    default: _dropped++; break;
-                }
-                return;
-            case PacketType.KeyEnroll:
-                if (WireCodec.TryDecodeKeyEnroll(d, out var ke)) OnKeyEnroll(d, ke, from, nowUs);
-                else _dropped++;
-                return;
-        }
-
+        if (HandleUnsealed(type, d, from, nowUs)) return;
         if (!PacketType.IsPhoneToHostSealed(type))
         {
             _dropped++; // host-to-phone types are never accepted here
             return;
         }
-
-        uint sid = Le.U32(d, 4);
-        var s = _sessions.Find(sid);
-        if (s == null)
-        {
-            _dropped++;
-            // A BYE needs no answer, and the trailing copies of a just-ended session are expected.
-            if (type == PacketType.Bye || RecentlyEnded(sid, nowUs)) return;
-            SendError(ErrorCode.SessionUnknown, d.Length, from, nowUs);
-            return;
-        }
-        if (!s.IsEndpoint(from) && !_foreignOpenLimiter.TryAcquire(from, nowUs))
-        {
-            _badAuth++; // over the limit for packets from elsewhere: dropped before the decrypt
-            return;
-        }
-        if (!s.TryOpen(d, _plain))
-        {
-            _badAuth++; // stale seq or failed tag: silence
-            return;
-        }
-        s.UpdateEndpoint(from);
-        s.LastRxUs = nowUs;
+        var s = OpenSealed(type, d, from, nowUs);
+        if (s == null) return;
         uint seq = Le.U32(d, 8);
         var plain = _plain.AsSpan(0, PacketType.PlainSize(type));
 
         if (!s.Promoted)
         {
-            if (type != PacketType.State && type != PacketType.StateHires && type != PacketType.StateGyro)
+            if (!IsState(type))
             {
                 HandlePendingControl(s, type, plain, nowUs);
                 return;
@@ -814,6 +738,121 @@ public sealed class HostEngine
         long lostBefore = _stats.TotalLost;
         _stats.OnSealed(seq);
         if (_stats.TotalLost != lostBefore) Rec?.Lost(_stats.TotalLost - lostBefore, seq, nowUs);
+        HandleSealed(s, type, plain, seq, nowUs);
+    }
+
+    private static bool IsState(byte type) => type is PacketType.State or PacketType.StateHires or PacketType.StateGyro;
+
+    /// <summary>GP's magic, this version, and the size its type has; another version is told so.</summary>
+    private bool FrameFits(ReadOnlySpan<byte> d, SocketAddress from, long nowUs)
+    {
+        if (d.Length < Wire.Header || d[0] != Wire.Magic0 || d[1] != Wire.Magic1)
+        {
+            _dropped++;
+            return false;
+        }
+        if (d[2] != Wire.Version)
+        {
+            _dropped++;
+            SendError(ErrorCode.Version, d.Length, from, nowUs);
+            return false;
+        }
+        if (PacketType.Size(d[3]) == d.Length) return true;
+        _dropped++;
+        return false;
+    }
+
+    /// <summary>The unsealed requests (discovery, pairing, HELLO, this PC's own tools); false for any other type.</summary>
+    private bool HandleUnsealed(byte type, ReadOnlySpan<byte> d, SocketAddress from, long nowUs)
+    {
+        switch (type)
+        {
+            case PacketType.Discover:
+                if (WireCodec.TryDecodeDiscover(d, out var disc)) Reply(Announce(disc, nowUs), from);
+                return true;
+            case PacketType.PairStart:
+                if (WireCodec.TryDecodePairStart(d, out var ps)) ReplyPairing(_pairing.OnStart(ps, nowUs, _reply, RateLimiter.Ipv4Key(from)), from);
+                else _dropped++;
+                return true;
+            case PacketType.PairReveal:
+                if (WireCodec.TryDecodePairReveal(d, out var pr)) ReplyPairing(_pairing.OnReveal(pr, nowUs, _reply), from);
+                return true;
+            case PacketType.PairConfirm:
+                if (WireCodec.TryDecodePairConfirm(d, out var pc)) ReplyPairing(_pairing.OnConfirm(pc, nowUs, _reply), from);
+                return true;
+            case PacketType.Hello:
+                OnHello(d, from, nowUs);
+                return true;
+            case PacketType.LinkTestCtl:
+                // Only a program on this PC may start one (tools/link-test.sh); anything else is dropped.
+                if (IsIpv4Loopback(from)) SetLinkTest(Le.U16(d, Wire.Header), "asked on this PC");
+                else _dropped++;
+                return true;
+            case PacketType.LogCtl:
+                OnLogCtl(d, from);
+                return true;
+            case PacketType.KeyEnroll:
+                if (WireCodec.TryDecodeKeyEnroll(d, out var ke)) OnKeyEnroll(d, ke, from, nowUs);
+                else _dropped++;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>A tool on this PC, as the IPv4 rx socket sees it (127.x.x.x).</summary>
+    private static bool IsIpv4Loopback(SocketAddress from) => from.Family == AddressFamily.InterNetwork && from[4] == 127;
+
+    /// <summary>Performance › Debug's log switches, for an agent on this PC (tools/gp-log.sh); loopback only.</summary>
+    private void OnLogCtl(ReadOnlySpan<byte> d, SocketAddress from)
+    {
+        if (!IsIpv4Loopback(from))
+        {
+            _dropped++;
+            return;
+        }
+        switch (d[12])
+        {
+            case Wire.LogCtlDiagnostics: SetDiagnostics(d[13] != 0, "tools/gp-log.sh on this PC"); break;
+            case Wire.LogCtlSave: SaveDiagnostics(); break;
+            case Wire.LogCtlKeep: SetDiagnosticsMinutes(d[13]); break;
+            default: _dropped++; break;
+        }
+    }
+
+    /// <summary>
+    /// The session a sealed packet belongs to, once it opened into <see cref="_plain"/>; null when it was dropped:
+    /// no such session (answered unless it just ended), too many from a stranger, or a stale seq or bad tag.
+    /// </summary>
+    private HostSession? OpenSealed(byte type, ReadOnlySpan<byte> d, SocketAddress from, long nowUs)
+    {
+        uint sid = Le.U32(d, 4);
+        var s = _sessions.Find(sid);
+        if (s == null)
+        {
+            _dropped++;
+            // A BYE needs no answer, and the trailing copies of a just-ended session are expected.
+            if (type != PacketType.Bye && !RecentlyEnded(sid, nowUs)) SendError(ErrorCode.SessionUnknown, d.Length, from, nowUs);
+            return null;
+        }
+        if (!s.IsEndpoint(from) && !_foreignOpenLimiter.TryAcquire(from, nowUs))
+        {
+            _badAuth++; // over the limit for packets from elsewhere: dropped before the decrypt
+            return null;
+        }
+        if (!s.TryOpen(d, _plain))
+        {
+            _badAuth++; // stale seq or failed tag: silence
+            return null;
+        }
+        s.UpdateEndpoint(from);
+        s.LastRxUs = nowUs;
+        return s;
+    }
+
+    /// <summary>An opened packet of a live session, by its type.</summary>
+    private void HandleSealed(HostSession s, byte type, ReadOnlySpan<byte> plain, uint seq, long nowUs)
+    {
         switch (type)
         {
             case PacketType.State:
@@ -831,53 +870,77 @@ public sealed class HostEngine
                 SendPong(s, plain, nowUs);
                 break;
             case PacketType.LinkInfo:
-                var info = WireCodec.DecodeLinkInfo(plain);
-                _stats.OnLinkInfo(info);
-                _keepAwakeWake.Set(); // the path may have changed between Wi-Fi and a wire
-                OnDebugFlags(info.Flags, nowUs);
+                OnLinkInfo(plain, nowUs);
                 break;
             // Overlay data: copied as it came for gp-overlay (OverlayWorker), which does the rest.
             case PacketType.Overlay:
-                if (!_overlayOn) break;
-                if (_padGyro.Enabled) GateOverlay(plain, nowUs);
-                else _overlayInbox.Put(OverlayInbox.Kind.Overlay, plain, nowUs, Environment.TickCount64);
-                _overlayQueued = true;
+                OnOverlayData(OverlayInbox.Kind.Overlay, plain, nowUs);
                 break;
             case PacketType.OverlaySamples:
-                if (!_overlayOn) break;
-                _overlayInbox.Put(OverlayInbox.Kind.Samples, plain, nowUs, Environment.TickCount64);
-                _overlayQueued = true;
+                OnOverlayData(OverlayInbox.Kind.Samples, plain, nowUs);
                 break;
             case PacketType.OverlayLayout:
-                if (!_overlayOn) break;
-                _overlayInbox.Put(OverlayInbox.Kind.Layout, plain, nowUs, Environment.TickCount64);
-                _overlayQueued = true;
+                OnOverlayData(OverlayInbox.Kind.Layout, plain, nowUs);
                 break;
             case PacketType.OverlayFrames:
-                if (!_overlayOn) break;
-                _overlayInbox.Put(OverlayInbox.Kind.Frames, plain, nowUs, Environment.TickCount64);
-                _overlayQueued = true;
+                OnOverlayData(OverlayInbox.Kind.Frames, plain, nowUs);
                 break;
             case PacketType.Motion:
                 OnMotion(plain, nowUs);
                 break;
             case PacketType.Capture:
-                // "Read this PC's keys for Press a key" off: the PC is never read, and the phone hears nothing back.
-                if (_settings.PressKeyListen && _capture.OnCapture(WireCodec.DecodeCapture(plain), nowUs)) CaptureChanged();
+                OnCapture(plain, nowUs);
                 break;
             case PacketType.PressTime:
-                if (MeasuringButtons)
-                    _press.OnPressTime(WireCodec.DecodePressTime(plain), nowUs, ClockOffsetUs, _stats.LastLinkInfo != null);
+                OnPressTime(plain, nowUs);
                 break;
             case PacketType.PhoneStats:
-                if (_settings.Diagnostics && PhoneTimeline is { } pt) pt.Add(ToPhoneSecond(WireCodec.DecodePhoneStats(plain), nowUs));
+                OnPhoneStats(plain, nowUs);
                 break;
             case PacketType.Bye:
-                _events.Log($"phone said bye (reason {plain[0]})");
-                RememberEnded(s.SessionId);
-                EndActive(hostByeReason: null, why: $"phone said bye ({plain[0]})");
+                OnBye(s, plain);
                 break;
         }
+    }
+
+    private void OnLinkInfo(ReadOnlySpan<byte> plain, long nowUs)
+    {
+        var info = WireCodec.DecodeLinkInfo(plain);
+        _stats.OnLinkInfo(info);
+        _keepAwakeWake.Set(); // the path may have changed between Wi-Fi and a wire
+        OnDebugFlags(info.Flags, nowUs);
+    }
+
+    /// <summary>Overlay data into gp-overlay's inbox while overlays are on; the overlay packet through the gyro gate while the controller drives it.</summary>
+    private void OnOverlayData(OverlayInbox.Kind kind, ReadOnlySpan<byte> plain, long nowUs)
+    {
+        if (!_overlayOn) return;
+        if (kind == OverlayInbox.Kind.Overlay && _padGyro.Enabled) GateOverlay(plain, nowUs);
+        else _overlayInbox.Put(kind, plain, nowUs, Environment.TickCount64);
+        _overlayQueued = true;
+    }
+
+    /// <summary>"Read this PC's keys for Press a key" off: the PC is never read, and the phone hears nothing back.</summary>
+    private void OnCapture(ReadOnlySpan<byte> plain, long nowUs)
+    {
+        if (_settings.PressKeyListen && _capture.OnCapture(WireCodec.DecodeCapture(plain), nowUs)) CaptureChanged();
+    }
+
+    private void OnPressTime(ReadOnlySpan<byte> plain, long nowUs)
+    {
+        if (MeasuringButtons) _press.OnPressTime(WireCodec.DecodePressTime(plain), nowUs, ClockOffsetUs, _stats.LastLinkInfo != null);
+    }
+
+    private void OnPhoneStats(ReadOnlySpan<byte> plain, long nowUs)
+    {
+        if (_settings.Diagnostics && PhoneTimeline is { } pt) pt.Add(ToPhoneSecond(WireCodec.DecodePhoneStats(plain), nowUs));
+    }
+
+    private void OnBye(HostSession s, ReadOnlySpan<byte> plain)
+    {
+        _events.Log($"phone said bye (reason {plain[0]})");
+        RememberEnded(s.SessionId);
+        EndActive(hostByeReason: null, why: $"phone said bye ({plain[0]})");
     }
 
     /// <summary>PAD_GYRO: which controller buttons ratchet or toggle the gyro; reads the PC controller while the phone's switch is on.</summary>
@@ -1216,7 +1279,10 @@ public sealed class HostEngine
         }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
+    /// <summary>
+    /// The pending STATE (if any) and the catch-up's share of mouse movement go out: the pad first, then the key and
+    /// mouse events, then the timings that wait for the hand-off.
+    /// </summary>
     private void FlushLocked(long nowUs, bool edge)
     {
         SendPendingRumble(nowUs);
@@ -1224,21 +1290,13 @@ public sealed class HostEngine
         bool frame = _hasPending;
         if (!frame && !_catchUp.CatchingUp) return;
         _hasPending = false;
-        _catchUp.Take(nowUs, out int dx, out int dy);
-        if (_catchUp.BacklogTaken) Rec?.CatchUp(_catchUp.BacklogSpanUs, _catchUp.BacklogPx, _catchUp.BacklogCatchUpUs, nowUs);
-        int dw = _accWheel, dh = _accHWheel;
-        _accWheel = _accHWheel = 0;
-        if ((_pending.Flags & StateFlags.LinkTest) != 0)
-        {
-            // Link test input is counted (input log, catch-up), never moved.
-            dx = dy = dw = dh = 0;
-        }
+        var move = TakeMovement(nowUs);
         if (_paused || _locked)
         {
             _catchUp.Clear();
             return; // baseline already updated, nothing injected
         }
-        if (!frame && dx == 0 && dy == 0) return;
+        if (!frame && move.Dx == 0 && move.Dy == 0) return;
 
         if (frame)
         {
@@ -1246,18 +1304,39 @@ public sealed class HostEngine
             NotePadPresses(nowUs);
             if (edge) HoldPadEdge(nowUs);
         }
+        InjectKeysAndMouse(move, frame, nowUs);
+        if (frame) AfterFrameHandedOff();
+    }
 
+    /// <summary>Mouse and wheel movement for one injection.</summary>
+    private readonly record struct Movement(int Dx, int Dy, int Wheel, int HWheel);
+
+    /// <summary>The catch-up's mouse movement and the wheels gathered since the last flush; none for link test input.</summary>
+    private Movement TakeMovement(long nowUs)
+    {
+        _catchUp.Take(nowUs, out int dx, out int dy);
+        if (_catchUp.BacklogTaken) Rec?.CatchUp(_catchUp.BacklogSpanUs, _catchUp.BacklogPx, _catchUp.BacklogCatchUpUs, nowUs);
+        int dw = _accWheel, dh = _accHWheel;
+        _accWheel = _accHWheel = 0;
+        // Link test input is counted (input log, catch-up), never moved.
+        if ((_pending.Flags & StateFlags.LinkTest) != 0) return default;
+        return new Movement(dx, dy, dw, dh);
+    }
+
+    /// <summary>The key, mouse button and movement changes against what was injected last, handed to Windows in one call.</summary>
+    private void InjectKeysAndMouse(Movement move, bool frame, long nowUs)
+    {
         bool blocked = _elevatedForeground;
         Span<byte> before = stackalloc byte[StateFrame.KeyBitmapSize];
         byte beforeMouse = _injectedMouse;
         _injectedKeys.CopyTo(before);
         int unknown = 0;
-        int mdx = Math.Clamp(dx, -Wire.MaxMouseDelta, Wire.MaxMouseDelta), mdy = Math.Clamp(dy, -Wire.MaxMouseDelta, Wire.MaxMouseDelta);
+        int mdx = Math.Clamp(move.Dx, -Wire.MaxMouseDelta, Wire.MaxMouseDelta), mdy = Math.Clamp(move.Dy, -Wire.MaxMouseDelta, Wire.MaxMouseDelta);
         int n = InputDiff.Diff(_injectedKeys, _pending.Keys, ref _injectedMouse, _pending.MouseButtons,
             mdx,
             mdy,
-            Math.Clamp(dw, -Wire.MaxWheelDeltaHires, Wire.MaxWheelDeltaHires),
-            Math.Clamp(dh, -Wire.MaxWheelDeltaHires, Wire.MaxWheelDeltaHires),
+            Math.Clamp(move.Wheel, -Wire.MaxWheelDeltaHires, Wire.MaxWheelDeltaHires),
+            Math.Clamp(move.HWheel, -Wire.MaxWheelDeltaHires, Wire.MaxWheelDeltaHires),
             _inject, ref unknown);
         _unknownUsages += unknown;
         if (blocked) NoteBlockedUps(before, beforeMouse);
@@ -1275,33 +1354,46 @@ public sealed class HostEngine
                 if (!blocked) NoteBlockedUps(before, beforeMouse);
                 InjectFailed();
             }
-            if (Rec is { } rec)
-            {
-                if (frame) _handOff.GcPauseUs = (GC.GetTotalPauseDuration().Ticks - _handOffGcPause) / TimeSpan.TicksPerMicrosecond;
-                rec.Inject(dx, dy, frame ? _pendingRecvUs : -1, _clock.NowUs, !took, _handOff);
-            }
-            _injections++;
-            if (Debug.Enabled) Debug.OnInject(_inject.AsSpan(0, n), nowUs);
-            for (int i = 0; i < n; i++)
-            {
-                if (_inject[i].Kind == InjectKind.Key || (_inject[i].Flags & ~(InjectEvent.MouseMove | InjectEvent.MouseWheel | InjectEvent.MouseHWheel)) != 0)
-                {
-                    _heldVersion++;
-                    break;
-                }
-            }
+            AfterInject(n, move, frame, took, nowUs);
         }
         else if (frame && Rec is { } padRec)
         {
             // Only the virtual controller changed: time this hand-off too (controller-only play has slow ones as well).
             padRec.PadHandOff(_pendingRecvUs, _clock.NowUs, _handOff);
         }
-        if (frame && MeasuringButtons) _press.OnInjected(_pending.PhoneTimeUs, _clock.NowUs, ClockOffsetUs, _stats.LastLinkInfo != null);
-        if (frame && _hasPendingSample)
+    }
+
+    /// <summary>The counts and logs of <paramref name="n"/> events just handed to Windows; a key or button among them moves the held set's version.</summary>
+    private void AfterInject(int n, Movement move, bool frame, bool took, long nowUs)
+    {
+        if (Rec is { } rec)
         {
-            _hasPendingSample = false;
-            LatencySampleHook?.Invoke(_pendingSample with { InjectUs = _clock.NowUs });
+            if (frame) _handOff.GcPauseUs = (GC.GetTotalPauseDuration().Ticks - _handOffGcPause) / TimeSpan.TicksPerMicrosecond;
+            rec.Inject(move.Dx, move.Dy, frame ? _pendingRecvUs : -1, _clock.NowUs, !took, _handOff);
         }
+        _injections++;
+        if (Debug.Enabled) Debug.OnInject(_inject.AsSpan(0, n), nowUs);
+        for (int i = 0; i < n; i++)
+        {
+            if (ChangesHeld(_inject[i]))
+            {
+                _heldVersion++;
+                break;
+            }
+        }
+    }
+
+    /// <summary>A key, or a mouse event other than a move or a wheel turn: what is held may have changed.</summary>
+    private static bool ChangesHeld(in InjectEvent e) =>
+        e.Kind == InjectKind.Key || (e.Flags & ~(InjectEvent.MouseMove | InjectEvent.MouseWheel | InjectEvent.MouseHWheel)) != 0;
+
+    /// <summary>The button press timing and the latency sample, both waiting for a STATE's hand-off.</summary>
+    private void AfterFrameHandedOff()
+    {
+        if (MeasuringButtons) _press.OnInjected(_pending.PhoneTimeUs, _clock.NowUs, ClockOffsetUs, _stats.LastLinkInfo != null);
+        if (!_hasPendingSample) return;
+        _hasPendingSample = false;
+        LatencySampleHook?.Invoke(_pendingSample with { InjectUs = _clock.NowUs });
     }
 
     /// <summary>Discrete input differs: what one injection per burst could lose (a press and its release).</summary>
@@ -1482,89 +1574,111 @@ public sealed class HostEngine
     // =====================================================================================
 
     /// <summary>Watchdog tick (every WATCHDOG_TICK_MS): silence release, session drop, pending expiry, pairing timers, 1 Hz HOST_STATUS.</summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public void OnTick(long nowUs)
     {
         using (Lock(ByWatchdog))
         {
             if (_linkTestUntilUs != long.MinValue && nowUs >= _linkTestUntilUs) SetLinkTest(0, "time is up");
-            var a = _sessions.Active;
-            if (a != null)
-            {
-                long silent = nowUs - a.LastRxUs;
-                if (silent >= SessionTimeoutUs)
-                {
-                    _events.Log($"session with '{a.PhoneName}' timed out");
-                    EndActive(hostByeReason: null, why: "timed out");
-                }
-                else if (silent >= ReleaseTimeoutUs && !_releasedForSilence)
-                {
-                    _releasedForSilence = true;
-                    _hasPending = false;
-                    Rec?.ReleasedForSilence(HeldCount(), nowUs);
-                    ReleaseAllLocked();
-                    _events.StateChanged();
-                }
-            }
-            // Ups Windows dropped are sent again as soon as it takes input.
-            if (_injectFailed && !Blocked) ResyncAfterBlock();
-            // Held volume keys repeat, as a keyboard's do.
-            if (!_paused && !Blocked)
-            {
-                int r = _keyRepeat.Due(_injectedKeys, nowUs, _inject);
-                if (r > 0 && !_keyMouse.Inject(_inject.AsSpan(0, r))) InjectFailed();
-            }
-            // A lost stop (or the phone gone quiet): the pad's gyro comes to rest.
-            if (PadTakesMotion && _ds4Motion.IsStale(nowUs)) SubmitMotion(_ds4Motion.Rest(_motionOut, nowUs));
-            // A pad button held from a burst is let go even when no STATE follows.
-            if (_padHeld && nowUs >= _padHoldUntilUs && !_hasPending && !_paused && !_locked) SubmitPad(_pending, nowUs);
+            if (_sessions.Active is { } active) CheckSilence(active, nowUs);
+            StepHeldInput(nowUs);
             _sessions.ExpirePending(nowUs);
             if (_pairing.Tick(nowUs)) _events.StateChanged();
-            // A pad lost underneath is plugged again on the pad thread: at once, then after 1, 2, 4, 8 and every 10 s while that fails.
-            if (_padLost && !_padBusy)
-            {
-                if (_padWant == OutputMode.None || _pad.Plugged == _padWant) _padLost = false;
-                else if (nowUs >= _padReplugAtUs)
-                {
-                    if (_padReplugAtUs == long.MinValue) _events.Log($"{_padWant} pad was lost; plugging it again");
-                    _padReplugAtUs = nowUs + _padReplugGapUs;
-                    _padReplugGapUs = Math.Min(_padReplugGapUs * 2, PadReplugMaxUs);
-                    RequestPad(_padWant);
-                }
-            }
-            // No session for a long while: the pad is unplugged until the next one.
-            if (_sessions.Active == null && _padWant != OutputMode.None && nowUs - _padIdleFromUs >= PadIdleUnplugUs)
-            {
-                _events.Log("no session for 5 minutes: pad unplugged");
-                RequestPad(OutputMode.None);
-            }
-
+            StepPadPlug(nowUs);
             SendPendingRumble(nowUs, repeat: true);
-            a = _sessions.Active;
-            if (_capture.On)
-            {
-                if (a == null || _capture.Expired(nowUs)) StopCapture();
-                else
-                {
-                    int n = _capture.Tick(_keyListener, _pcPad, nowUs, _capturedPlain);
-                    if (n > 0) a.SendSealed(PacketType.Captured, _capturedPlain.AsSpan(0, n), _sender);
-                }
-            }
-            // On each whole second of the clock (not a second after the last STATUS): the link's seconds then fall on the
-            // grid the overlays' 60 s graphs share (SecondGrid), so a link second lines up with the game's frames and the
-            // PC's load of that second. A STATUS sent for a change in between doesn't move it.
-            long statusSecond = nowUs / StatusIntervalUs;
-            if (a != null && statusSecond != _statusSecond)
-            {
-                _statusSecond = statusSecond;
-                _stats.Roll();
-                Rec?.Second(_stats, nowUs);
-                SendStatus(a, nowUs);
-                if (Debug.Enabled) Debug.SecondTick(DebugLinkLine(), nowUs);
-            }
+            var a = _sessions.Active;
+            StepCapture(a, nowUs);
+            StepStatusSecond(a, nowUs);
             _watchdogIdle = a == null && _sessions.Pending.Count == 0 && !_pairing.Busy(nowUs) && _qr == null &&
                 _linkTestUntilUs == long.MinValue && !_capture.On && !_injectFailed && !_padHeld && !_padBusy && HeldCount() == 0;
         }
+    }
+
+    /// <summary>A quiet phone: everything held is let go after <see cref="ReleaseTimeoutUs"/>, the session ends after <see cref="SessionTimeoutUs"/>.</summary>
+    private void CheckSilence(HostSession a, long nowUs)
+    {
+        long silent = nowUs - a.LastRxUs;
+        if (silent >= SessionTimeoutUs)
+        {
+            _events.Log($"session with '{a.PhoneName}' timed out");
+            EndActive(hostByeReason: null, why: "timed out");
+            return;
+        }
+        if (silent < ReleaseTimeoutUs || _releasedForSilence) return;
+        _releasedForSilence = true;
+        _hasPending = false;
+        Rec?.ReleasedForSilence(HeldCount(), nowUs);
+        ReleaseAllLocked();
+        _events.StateChanged();
+    }
+
+    /// <summary>What held keys and buttons need between STATEs: dropped ups again, key repeat, the pad's gyro at rest, a burst's held pad button let go.</summary>
+    private void StepHeldInput(long nowUs)
+    {
+        // Ups Windows dropped are sent again as soon as it takes input.
+        if (_injectFailed && !Blocked) ResyncAfterBlock();
+        // Held volume keys repeat, as a keyboard's do.
+        if (!_paused && !Blocked)
+        {
+            int r = _keyRepeat.Due(_injectedKeys, nowUs, _inject);
+            if (r > 0 && !_keyMouse.Inject(_inject.AsSpan(0, r))) InjectFailed();
+        }
+        // A lost stop (or the phone gone quiet): the pad's gyro comes to rest.
+        if (PadTakesMotion && _ds4Motion.IsStale(nowUs)) SubmitMotion(_ds4Motion.Rest(_motionOut, nowUs));
+        // A pad button held from a burst is let go even when no STATE follows.
+        if (_padHeld && nowUs >= _padHoldUntilUs && !_hasPending && !_paused && !_locked) SubmitPad(_pending, nowUs);
+    }
+
+    /// <summary>
+    /// A pad lost underneath is plugged again on the pad thread: at once, then after 1, 2, 4, 8 and every 10 s while
+    /// that fails. No session for a long while: the pad is unplugged until the next one.
+    /// </summary>
+    private void StepPadPlug(long nowUs)
+    {
+        if (_padLost && !_padBusy)
+        {
+            if (_padWant == OutputMode.None || _pad.Plugged == _padWant) _padLost = false;
+            else if (nowUs >= _padReplugAtUs)
+            {
+                if (_padReplugAtUs == long.MinValue) _events.Log($"{_padWant} pad was lost; plugging it again");
+                _padReplugAtUs = nowUs + _padReplugGapUs;
+                _padReplugGapUs = Math.Min(_padReplugGapUs * 2, PadReplugMaxUs);
+                RequestPad(_padWant);
+            }
+        }
+        if (_sessions.Active == null && _padWant != OutputMode.None && nowUs - _padIdleFromUs >= PadIdleUnplugUs)
+        {
+            _events.Log("no session for 5 minutes: pad unplugged");
+            RequestPad(OutputMode.None);
+        }
+    }
+
+    /// <summary>"Press a key": what this PC's keys and controller did goes to the phone; it stops without a session or when it runs out.</summary>
+    private void StepCapture(HostSession? a, long nowUs)
+    {
+        if (!_capture.On) return;
+        if (a == null || _capture.Expired(nowUs))
+        {
+            StopCapture();
+            return;
+        }
+        int n = _capture.Tick(_keyListener, _pcPad, nowUs, _capturedPlain);
+        if (n > 0) a.SendSealed(PacketType.Captured, _capturedPlain.AsSpan(0, n), _sender);
+    }
+
+    /// <summary>
+    /// On each whole second of the clock (not a second after the last STATUS): the link's seconds then fall on the
+    /// grid the overlays' 60 s graphs share (SecondGrid), so a link second lines up with the game's frames and the
+    /// PC's load of that second. A STATUS sent for a change in between doesn't move it.
+    /// </summary>
+    private void StepStatusSecond(HostSession? a, long nowUs)
+    {
+        long statusSecond = nowUs / StatusIntervalUs;
+        if (a == null || statusSecond == _statusSecond) return;
+        _statusSecond = statusSecond;
+        _stats.Roll();
+        Rec?.Second(_stats, nowUs);
+        SendStatus(a, nowUs);
+        if (Debug.Enabled) Debug.SecondTick(DebugLinkLine(), nowUs);
     }
 
     /// <summary>The PC keyboard layout's key labels from the watchdog's probe; sent with every HOST_STATUS, at once when they change.</summary>
