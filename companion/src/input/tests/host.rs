@@ -24,6 +24,7 @@ use gp_input::mapping::InjectEvent;
 use gp_input::ports::{KeyMouseSink, MonotonicClock, PadSink};
 use gp_input::settings::{HostSettings, SettingsStore};
 use gp_input::shared::SharedRegion;
+use gp_input::udp::Log;
 use gp_input::state_frame::KEY_BITMAP_SIZE;
 use gp_input::watchdog::Probes;
 use gp_input::wire::{pair_ack, pair_done, packet};
@@ -44,6 +45,10 @@ fn wait_for(ms: u64, cond: impl Fn() -> bool) -> bool {
 }
 
 /// A folder of its own under the system's temp folder, removed at the end.
+/// A relaunch the host asked for: pid, delay in ms, and whether it is still wanted.
+type Relaunch = (i32, u64, Box<dyn Fn() -> bool + Send>);
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -171,7 +176,7 @@ struct ProbeState {
     starts: u32,
     stops: u32,
     sent: Vec<(i64, i32, i32)>,
-    slow: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    slow: Option<Log>,
     test: Option<bool>,
     second: Option<String>,
 }
@@ -236,9 +241,9 @@ struct Rig {
     pipes: Arc<LoopbackPipes>,
     logs: Lines,
     log_error: Arc<Mutex<Option<String>>>,
-    relaunches: Arc<Mutex<Vec<(i32, u64, Box<dyn Fn() -> bool + Send>)>>>,
+    relaunches: Arc<Mutex<Vec<Relaunch>>>,
     wakes: Arc<AtomicI64>,
-    folder_changed: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    folder_changed: Arc<Mutex<Option<Wake>>>,
     region: SharedRegion,
     bind: SocketAddr,
     retry_ms: u64,

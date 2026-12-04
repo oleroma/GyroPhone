@@ -447,7 +447,7 @@ pub fn base64_encode(data: &[u8], url: bool) -> String {
 /// Standard base64 with its padding (as .NET's Convert.FromBase64String takes it); None for anything else.
 pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
     let t = text.as_bytes();
-    if t.len() % 4 != 0 {
+    if !t.len().is_multiple_of(4) {
         return None;
     }
     let mut o = Vec::with_capacity(t.len() / 4 * 3);

@@ -695,6 +695,7 @@ impl Drop for Guard<'_> {
 // =====================================================================================================================
 
 impl HostEngine {
+    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
     pub fn new(
         mut settings: HostSettings,
         pad: Arc<dyn PadSink>,
@@ -2016,6 +2017,7 @@ impl Inner {
 
     // ---- rx path ---------------------------------------------------------------------------------------------
 
+    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
     fn handle(&mut self, d: &[u8], from: SocketAddr, now_us: i64) {
         if d.len() < wire::HEADER || d[0] != wire::MAGIC0 || d[1] != wire::MAGIC1 {
             self.dropped += 1;
@@ -2589,6 +2591,7 @@ impl Inner {
     }
 
     /// `edge`: a newer STATE with other keys or buttons replaces this one in the same burst.
+    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
     fn flush_locked(&mut self, now_us: i64, edge: bool) {
         self.send_pending_rumble(now_us, false);
         // Without a new STATE, only a running catch-up has something to move.
@@ -3217,7 +3220,7 @@ impl Inner {
         if !open {
             self.dropped += 1;
             // Without a host key no token was ever issued, so no NO_KEY either.
-            let issued = self.issued_token_ids.iter().any(|t| *t == Some(e.token_id));
+            let issued = self.issued_token_ids.contains(&Some(e.token_id));
             if !issued || !self.error_limiter.try_acquire_from(from, now_us) {
                 return;
             }

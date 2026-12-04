@@ -42,6 +42,7 @@ pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 /// Makes gp-rx's catch-up wait, on gp-rx (Windows: an exact 1 ms wake whose handles belong to that thread).
 pub type CatchUpWaitFactory = Arc<dyn Fn() -> Box<dyn CatchUpWait> + Send + Sync>;
 
+#[derive(Default)]
 pub struct UdpServerOptions {
     /// Where to bind; None: every address, port 47800.
     pub bind: Option<SocketAddr>,
@@ -51,11 +52,6 @@ pub struct UdpServerOptions {
     pub catch_up_wait: Option<CatchUpWaitFactory>,
 }
 
-impl Default for UdpServerOptions {
-    fn default() -> Self {
-        UdpServerOptions { bind: None, on_rx_thread_start: None, log: None, catch_up_wait: None }
-    }
-}
 
 const CATCH_UP_WAKE_US: u32 = 1000;
 const OVERSIZED_LOG_EVERY: Duration = Duration::from_secs(60);
@@ -276,7 +272,7 @@ impl RxLoop {
                             // One bad receive never ends the loop; a socket that keeps failing is not spun on.
                             self.errors.fetch_add(1, Ordering::SeqCst);
                             failing = failing.saturating_add(1);
-                            if failing <= 5 || failing % 1000 == 0 {
+                            if failing <= 5 || failing.is_multiple_of(1000) {
                                 (self.log)(&format!("rx error: {:?}", e.kind()));
                             }
                             if failing > 5 {

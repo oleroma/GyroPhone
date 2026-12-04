@@ -423,6 +423,7 @@ impl Pad {
 }
 
 #[test]
+#[allow(clippy::cognitive_complexity)] // split in the code cleanup (docs/cleanup-plan.md)
 fn sizes_and_round_trip() {
     assert_eq!(334, wire::PC_GYRO_TAIL_SIZE);
     assert_eq!(404, wire::STATE_GYRO_PLAIN);

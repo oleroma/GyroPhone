@@ -2,11 +2,16 @@
 # Full checks, run once per feature before the merge by agent-check (on the PC, or the fallback
 # with checks), not by builds. The quick tests already ran in the builds, so they aren't repeated here.
 # Usage: full-check [apk|companion]; no argument: the parts this branch changed (see parts).
-# Only the app has full checks (Android lint).
+# The app: Android lint. The companion: clippy on the Rust input program (warnings fail, with the
+# complexity limits in companion/src/input/clippy.toml) and the C# code-metrics rules in the build.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if [ $# -gt 0 ]; then parts="$*"; else parts="$(bash .agents/hooks/parts)"; fi
 
 if grep -qw apk <<<"$parts"; then
   ./gradlew :app:lintRelease
+fi
+
+if grep -qw companion <<<"$parts"; then
+  cargo clippy --all-targets --manifest-path companion/src/input/Cargo.toml -- -D warnings
 fi

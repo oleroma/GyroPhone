@@ -256,7 +256,7 @@ fn a_live_session_survives_damaged_copies_of_its_own_packets() {
                 }
             }
         }
-        let from = if next() % 2 == 0 { phone.addr } else { "10.9.9.9:999".parse().unwrap() };
+        let from = if next().is_multiple_of(2) { phone.addr } else { "10.9.9.9:999".parse().unwrap() };
         h.engine.on_datagram(&bad, from, h.now());
         h.engine.flush(h.now());
         if i % 64 == 0 {
@@ -292,11 +292,11 @@ fn authentic_packets_with_random_bodies_never_panic_and_bye_releases() {
             let Some(size) = packet::size(t) else { continue };
             let plain = random_bytes(&mut next, size - wire::HEADER - wire::GCM_TAG);
             let d = phone.sealed(t, &plain);
-            if next() % 3 == 0 {
+            if next().is_multiple_of(3) {
                 phone.seq = phone.seq.wrapping_add((next() % 40) as u32); // lost packets
             }
             h.engine.on_datagram(&d, phone.addr, h.now());
-            if next() % 4 != 0 {
+            if !next().is_multiple_of(4) {
                 h.engine.flush(h.now());
             }
             if i % 37 == 0 {

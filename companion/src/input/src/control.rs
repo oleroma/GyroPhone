@@ -265,6 +265,8 @@ fn bytes_value(b: Option<Vec<u8>>) -> Value {
 
 /// Answers the companion's call `method` by calling `c`: the result as JSON (null for a call that returns
 /// nothing), or why it failed.
+// `void(c.call(..))` answers null for a call that returns nothing, one arm per line.
+#[allow(clippy::unit_arg)]
 pub fn dispatch(c: &dyn InputControl, method: &str, args: &[Value]) -> Result<Value, String> {
     match method {
         "Attach" => Ok(hello_json(&c.attach(arg_i32(args, 0)?))),

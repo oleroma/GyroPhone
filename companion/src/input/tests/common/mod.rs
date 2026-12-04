@@ -10,7 +10,7 @@ pub fn vectors(name: &str) -> Value {
 }
 
 pub fn unhex(s: &str) -> Vec<u8> {
-    assert!(s.len() % 2 == 0, "odd hex");
+    assert!(s.len().is_multiple_of(2), "odd hex");
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex")).collect()
 }
 
@@ -850,6 +850,9 @@ pub mod harness {
     }
 
     /// What a harness is made with; `Default` is the C# Harness's defaults.
+    /// Changes the settings before the engine starts.
+    pub type SettingsEdit = Box<dyn FnOnce(&mut HostSettings)>;
+
     pub struct Setup {
         pub pair_default: bool,
         pub mode: u8,
@@ -858,7 +861,7 @@ pub mod harness {
         pub pairing_random: Option<RandomFn>,
         pub new_pair_key: Option<KeyFn>,
         pub inline_workers: bool,
-        pub settings: Option<Box<dyn FnOnce(&mut HostSettings)>>,
+        pub settings: Option<SettingsEdit>,
         pub shared: Option<SharedRegion>,
     }
 

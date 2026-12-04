@@ -74,7 +74,7 @@ fn registry_property(set: &DevInfo, d: &di::SP_DEVINFO_DATA, property: u32) -> V
     unsafe {
         di::SetupDiGetDeviceRegistryPropertyW(set.0, d, property, std::ptr::null_mut(), std::ptr::null_mut(), 0, &mut size);
     }
-    if size < 2 || size > 1 << 20 {
+    if !(2..=1 << 20).contains(&size) {
         return Vec::new();
     }
     let mut buf = vec![0u8; size as usize];
@@ -99,7 +99,7 @@ fn registry_strings(key: HKEY, name: &str) -> Vec<String> {
     let name = wide(name);
     let (mut kind, mut size) = (0u32, 0u32);
     // SAFETY: a live key, a NUL-ended name; a null buffer asks for the size.
-    if unsafe { RegQueryValueExW(key, name.as_ptr(), std::ptr::null(), &mut kind, std::ptr::null_mut(), &mut size) } != 0 || size < 2 || size > 1 << 16 {
+    if unsafe { RegQueryValueExW(key, name.as_ptr(), std::ptr::null(), &mut kind, std::ptr::null_mut(), &mut size) } != 0 || !(2..=1 << 16).contains(&size) {
         return Vec::new();
     }
     if kind != REG_SZ && kind != REG_MULTI_SZ {
@@ -187,7 +187,7 @@ fn interface_path(node: &UsbNode) -> Option<String> {
             unsafe {
                 di::SetupDiGetDeviceInterfaceDetailW(set.0, &ifd, std::ptr::null_mut(), 0, &mut size, &mut dev);
             }
-            if size < 8 || size > 1 << 16 {
+            if !(8..=1 << 16).contains(&size) {
                 continue;
             }
             // SP_DEVICE_INTERFACE_DETAIL_DATA_W: DWORD cbSize, then the path. Kept in u32s for its alignment.

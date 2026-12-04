@@ -1,6 +1,6 @@
 //! The log file: lines in order with their time, rotation, and a disk that can't be written.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ fn dir() -> PathBuf {
     d
 }
 
-fn log_in(d: &PathBuf, max: u64) -> FileLog {
+fn log_in(d: &Path, max: u64) -> FileLog {
     FileLog::new(d, "companion.log", max, Box::new(|| "2026-11-19 21:00:00.123".to_string()), Box::new(NoAppendLock))
 }
 
@@ -52,7 +52,7 @@ fn a_long_file_is_moved_aside_and_a_new_one_started() {
     assert!(old.exists());
     assert!(std::fs::metadata(log.path()).map(|m| m.len()).unwrap_or(0) <= 400);
     let all = lines(&old).len() + if log.path().exists() { lines(log.path()).len() } else { 0 };
-    assert!(all >= 4 && all <= 10, "{all} lines kept");
+    assert!((4..=10).contains(&all), "{all} lines kept");
     // A file already too long at the start is moved aside first.
     let d2 = dir();
     std::fs::create_dir_all(&d2).unwrap();

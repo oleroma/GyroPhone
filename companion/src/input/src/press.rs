@@ -160,7 +160,7 @@ impl PressLatency {
         let total = latency_us(p.event_time_us, inject_us, clock_offset_us);
         let phone = p.state_time_us.wrapping_sub(p.event_time_us) as i32 as i64;
         // A clock step or a stale input time: not a press anyone made.
-        if total < 0 || total > Self::MATCH_US || phone < 0 || phone > total + 2_000 {
+        if !(0..=Self::MATCH_US).contains(&total) || phone < 0 || phone > total + 2_000 {
             return;
         }
         self.total[self.next] = total;

@@ -82,6 +82,7 @@ fn frame_from_fields(f: &Value) -> StateFrame {
 }
 
 #[test]
+#[allow(clippy::cognitive_complexity)] // split in the code cleanup (docs/cleanup-plan.md)
 fn every_packet_encodes_and_decodes() {
     let root = wire_vectors();
     let s = &root["session"];
