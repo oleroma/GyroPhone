@@ -30,6 +30,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,13 +156,43 @@ fun rememberValueBars(engine: MappingEngine, marks: List<ValueMark>, active: () 
     val density = LocalDensity.current
     val isActive by rememberUpdatedState(active)
     LaunchedEffect(vb) {
-        val readChips = ArrayList<Mapping>()
-        val readValues = FloatArray(vb.values.size)
-        val readOver = BooleanArray(vb.overridden.size)
-        val lines = ArrayList<LinePart>()
-        val pad = with(density) { FRAME_PAD_DP.dp.toPx() }
-        val inset = with(density) { FRAME_DP.dp.toPx() }
-        // Inside or outside, once: from every line the button could show, not the ones it shows now.
+        val reader = ValueBarsReader(vb, engine, text)
+        reader.placeLabels(pad = with(density) { FRAME_PAD_DP.dp.toPx() }, inset = with(density) { FRAME_DP.dp.toPx() })
+        var first = true
+        while (true) {
+            // The first read is at once: a new overlay shows the values from its first frame.
+            if (first) first = false else if (isActive()) withFrameMillis { } else delay(IDLE_MS)
+            reader.pass(SystemClock.uptimeMillis())
+        }
+    }
+    return vb
+}
+
+/** Reads [engine] into [vb] a pass at a time: the chips' values, the frames' lines, and their labels laid out by [text]. */
+private class ValueBarsReader(private val vb: ValueBars, private val engine: MappingEngine, private val text: TextMeasurer) {
+    private val readChips = ArrayList<Mapping>()
+    private val readValues = FloatArray(vb.values.size)
+    private val readOver = BooleanArray(vb.overridden.size)
+    private val lines = ArrayList<LinePart>()
+
+    // The mappings that get lines, of the set in use; those active now and the Toggles' states.
+    private var inUseSeen: List<Mapping>? = null
+    private var shownMs: List<Mapping> = emptyList()
+    private val toggles = HashMap<Mapping, Boolean>()
+    private val live = ArrayList<String>()
+    private val lastLive = arrayOfNulls<List<String>>(vb.marks.size)
+    private val liveUntil = LongArray(vb.marks.size)
+
+    // What the labels were last built from: a pass where none of it changed (a finger resting, no
+    // lingering line running out) builds nothing.
+    private var builtShown: List<Mapping>? = null
+    private var builtActive: Set<Mapping>? = null
+    private val builtToggles = HashMap<Mapping, Boolean>()
+    private var builtCounts = Float.NaN
+    private var lingerEnds = Long.MAX_VALUE
+
+    /** Inside or outside, once: from every line the button could show, not the ones it shows now. [pad], [inset] in px. */
+    fun placeLabels(pad: Float, inset: Float) {
         for ((k, mk) in vb.marks.withIndex()) {
             if (!mk.framed || mk.possible.isEmpty()) continue
             // In the button's middle when it fits there (a round one: in the square inside its circle).
@@ -174,116 +205,117 @@ fun rememberValueBars(engine: MappingEngine, marks: List<ValueMark>, active: () 
                 mk.possible.size > 1 && fits(mk.possible.joinToString(ROW)) -> { vb.inside[k] = true; vb.row[k] = true }
             }
         }
-        // The mappings that get lines, of the set in use; those active now and the Toggles' states.
-        var inUseSeen: List<Mapping>? = null
-        var shownMs: List<Mapping> = emptyList()
-        val toggles = HashMap<Mapping, Boolean>()
-        val live = ArrayList<String>()
-        val lastLive = arrayOfNulls<List<String>>(vb.marks.size)
-        val liveUntil = LongArray(vb.marks.size)
-        // What the labels were last built from: a pass where none of it changed (a finger resting, no
-        // lingering line running out) builds nothing.
-        var builtShown: List<Mapping>? = null
-        var builtActive: Set<Mapping>? = null
-        val builtToggles = HashMap<Mapping, Boolean>()
-        var builtCounts = Float.NaN
-        var lingerEnds = Long.MAX_VALUE
-        var first = true
-        while (true) {
-            // The first read is at once: a new overlay shows the values from its first frame.
-            if (first) first = false else if (isActive()) withFrameMillis { } else delay(IDLE_MS)
-            val now = SystemClock.uptimeMillis()
-            var changed = false
-            if (vb.bars) {
-                val n = engine.valuesShown(readChips, readValues)
-                changed = n != vb.chips.size || readChips != vb.chips
-                if (!changed) for (i in 0 until 2 * n) if (readValues[i].toBits() != vb.values[i].toBits()) {
-                    changed = true; break
-                }
-                for (i in 0 until n) {
-                    readOver[i] = engine.valueOverridden(readChips[i])
-                    if (!changed && readOver[i] != vb.overridden[i]) changed = true
-                }
-                if (changed) {
-                    vb.chips.clear(); vb.chips.addAll(readChips)
-                    readValues.copyInto(vb.values)
-                    readOver.copyInto(vb.overridden)
-                }
-            }
-            var active: Set<Mapping> = emptySet()
-            if (vb.frames) {
-                val inUse = engine.touchMappingsInUse
-                if (inUse !== inUseSeen) {
-                    inUseSeen = inUse
-                    shownMs = inUse.filter { frameId(it) != null && !valueLine(it) && framesMapping(it) }
-                }
-                active = engine.activeMappings(shownMs).toHashSet()
-                engine.togglesOn(shownMs, toggles)
-            }
-            val counts = engine.workspace.gyro.gameCountsPer360
-            if (!changed && now < lingerEnds && shownMs === builtShown && active == builtActive &&
-                toggles == builtToggles && counts.toBits() == builtCounts.toBits()
-            ) continue
-            builtShown = shownMs
-            builtActive = active
-            builtToggles.clear(); builtToggles.putAll(toggles)
-            builtCounts = counts
-            var centered: MutableSet<String>? = null
-            for ((k, mk) in vb.marks.withIndex()) {
-                val plainLines = ArrayList<OverlayLine>()
-                val label = buildAnnotatedString {
-                    var any = false
-                    fun line(s: String, c: Color?) {
-                        if (any) append(if (vb.row[k]) ROW else "\n")
-                        any = true
-                        if (c == null) append(s) else withStyle(SpanStyle(color = c)) { append(s) }
-                        plainLines.add(OverlayLine(s, if (c == TOGGLE_ON) OverlayLine.ON else if (c == TOGGLE_OFF) OverlayLine.OFF else OverlayLine.PLAIN))
-                    }
-                    if (vb.frames) {
-                        live.clear()
-                        for (m in shownMs) {
-                            if (frameId(m) != mk.id) continue
-                            val on = toggles[m]
-                            val name = Describe.shortTarget(m.target)
-                            if (on != null) line(name + if (on) ON else OFF, if (on) TOGGLE_ON else TOGGLE_OFF)
-                            else if (m in active && name !in live) live.add(name)
-                        }
-                        // A tap's or long press's mapping fires for a moment: it stays a while longer.
-                        if (live.isNotEmpty()) {
-                            lastLive[k] = ArrayList(live); liveUntil[k] = now + LIVE_LINGER_MS
-                        }
-                        val shown = if (live.isNotEmpty()) live else if (now < liveUntil[k]) lastLive[k].orEmpty() else emptyList()
-                        for (s in shown) line(s, null)
-                    }
-                    if (vb.bars) {
-                        lines.clear()
-                        for (j in vb.chips.indices) {
-                            val m = vb.chips[j]
-                            if ((MappingProfiles.touchId(m.source) ?: "") != mk.id) continue
-                            // Chips at the same place sending the same share one line: "40 · Yaw Pitch 4.50 RWS".
-                            val p = linePart(m, vb.values[2 * j + 1], counts).also { it.over = vb.overridden[j] }
-                            val same = lines.firstOrNull { it.pct == p.pct && it.kind == p.kind && it.value == p.value && it.over == p.over }
-                            if (same == null) lines.add(p) else if (p.names[0] !in same.names) same.names.add(p.names[0])
-                        }
-                        for (p in lines) line(p.text(), if (p.over) OVERRIDDEN else null)
-                    }
-                }.takeIf { it.isNotEmpty() }
-                if (label != vb.labels[k]) {
-                    vb.labels[k] = label
-                    vb.plain[k] = plainLines.takeIf { it.isNotEmpty() }
-                    vb.laid[k] = label?.let { text.measure(it, VALUE_STYLE) }
-                    changed = true
-                }
-                if (label != null && vb.inside[k]) (centered ?: HashSet<String>().also { centered = it }).add(mk.id)
-            }
-            lingerEnds = Long.MAX_VALUE
-            for (t in liveUntil) if (t > now && t < lingerEnds) lingerEnds = t
-            val now2 = centered ?: emptySet()
-            if (now2 != vb.centered) vb.centered = now2
-            if (changed) vb.frame++
-        }
     }
-    return vb
+
+    /** One read at [now] (uptime ms): the values and lines again, the labels rebuilt only when something they show changed. */
+    fun pass(now: Long) {
+        var changed = vb.bars && readBars()
+        val active = if (vb.frames) readFrames() else emptySet()
+        val counts = engine.workspace.gyro.gameCountsPer360
+        if (!changed && now < lingerEnds && shownMs === builtShown && active == builtActive &&
+            toggles == builtToggles && counts.toBits() == builtCounts.toBits()
+        ) return
+        builtShown = shownMs
+        builtActive = active
+        builtToggles.clear(); builtToggles.putAll(toggles)
+        builtCounts = counts
+        if (buildLabels(active, counts, now)) changed = true
+        lingerEnds = Long.MAX_VALUE
+        for (t in liveUntil) if (t > now && t < lingerEnds) lingerEnds = t
+        if (changed) vb.frame++
+    }
+
+    /** The chips' values and overrides; true when any changed. */
+    private fun readBars(): Boolean {
+        val n = engine.valuesShown(readChips, readValues)
+        var changed = n != vb.chips.size || readChips != vb.chips
+        if (!changed) for (i in 0 until 2 * n) if (readValues[i].toBits() != vb.values[i].toBits()) {
+            changed = true; break
+        }
+        for (i in 0 until n) {
+            readOver[i] = engine.valueOverridden(readChips[i])
+            if (!changed && readOver[i] != vb.overridden[i]) changed = true
+        }
+        if (changed) {
+            vb.chips.clear(); vb.chips.addAll(readChips)
+            readValues.copyInto(vb.values)
+            readOver.copyInto(vb.overridden)
+        }
+        return changed
+    }
+
+    /** The mappings that get frame lines and the Toggles' states; returns those active now. */
+    private fun readFrames(): Set<Mapping> {
+        val inUse = engine.touchMappingsInUse
+        if (inUse !== inUseSeen) {
+            inUseSeen = inUse
+            shownMs = inUse.filter { frameId(it) != null && !valueLine(it) && framesMapping(it) }
+        }
+        val active = engine.activeMappings(shownMs).toHashSet()
+        engine.togglesOn(shownMs, toggles)
+        return active
+    }
+
+    /** Each mark's label (laid out when it changed) and the marks shown inside their button; true when a label changed. */
+    private fun buildLabels(active: Set<Mapping>, counts: Float, now: Long): Boolean {
+        var changed = false
+        var centered: MutableSet<String>? = null
+        for ((k, mk) in vb.marks.withIndex()) {
+            val plainLines = ArrayList<OverlayLine>()
+            val label = buildAnnotatedString {
+                var any = false
+                val line = { s: String, c: Color? ->
+                    if (any) append(if (vb.row[k]) ROW else "\n")
+                    any = true
+                    if (c == null) append(s) else withStyle(SpanStyle(color = c)) { append(s) }
+                    plainLines.add(OverlayLine(s, if (c == TOGGLE_ON) OverlayLine.ON else if (c == TOGGLE_OFF) OverlayLine.OFF else OverlayLine.PLAIN))
+                }
+                if (vb.frames) frameLines(k, mk, active, now, line)
+                if (vb.bars) barLines(mk, counts, line)
+            }.takeIf { it.isNotEmpty() }
+            if (label != vb.labels[k]) {
+                vb.labels[k] = label
+                vb.plain[k] = plainLines.takeIf { it.isNotEmpty() }
+                vb.laid[k] = label?.let { text.measure(it, VALUE_STYLE) }
+                changed = true
+            }
+            if (label != null && vb.inside[k]) (centered ?: HashSet<String>().also { centered = it }).add(mk.id)
+        }
+        val now2 = centered ?: emptySet()
+        if (now2 != vb.centered) vb.centered = now2
+        return changed
+    }
+
+    /** Mark [k]'s frame lines: its Toggles with their state, then what fires now (a tap's for a moment longer). */
+    private fun frameLines(k: Int, mk: ValueMark, active: Set<Mapping>, now: Long, line: (String, Color?) -> Unit) {
+        live.clear()
+        for (m in shownMs) {
+            if (frameId(m) != mk.id) continue
+            val on = toggles[m]
+            val name = Describe.shortTarget(m.target)
+            if (on != null) line(name + if (on) ON else OFF, if (on) TOGGLE_ON else TOGGLE_OFF)
+            else if (m in active && name !in live) live.add(name)
+        }
+        // A tap's or long press's mapping fires for a moment: it stays a while longer.
+        if (live.isNotEmpty()) {
+            lastLive[k] = ArrayList(live); liveUntil[k] = now + LIVE_LINGER_MS
+        }
+        val shown = if (live.isNotEmpty()) live else if (now < liveUntil[k]) lastLive[k].orEmpty() else emptyList()
+        for (s in shown) line(s, null)
+    }
+
+    /** Mark [mk]'s value lines: chips at the same place sending the same share one line ("40 · Yaw Pitch 4.50 RWS"). */
+    private fun barLines(mk: ValueMark, counts: Float, line: (String, Color?) -> Unit) {
+        lines.clear()
+        for (j in vb.chips.indices) {
+            val m = vb.chips[j]
+            if ((MappingProfiles.touchId(m.source) ?: "") != mk.id) continue
+            val p = linePart(m, vb.values[2 * j + 1], counts).also { it.over = vb.overridden[j] }
+            val same = lines.firstOrNull { it.pct == p.pct && it.kind == p.kind && it.value == p.value && it.over == p.over }
+            if (same == null) lines.add(p) else if (p.names[0] !in same.names) same.names.add(p.names[0])
+        }
+        for (p in lines) line(p.text(), if (p.over) OVERRIDDEN else null)
+    }
 }
 
 /**

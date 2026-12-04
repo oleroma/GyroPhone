@@ -1230,77 +1230,143 @@ private class VisState {
         laserPersp = d.perspective
         // Sphere turns: everything on it is seen from the pose, so the beam stays ahead.
         laserTurned = if (!d.laserSphereTurns) null else if (d.turnsWith == com.oleroma.gyrophone.core.model.TurnsWith.TRACKBALL) turnBase else m
-        // The gun look drawn a little smaller where hip fire would push the gun out of its frame.
-        val r = minOf(box.width, box.height) / 2f * 0.95f * (if (d.laserRifle) gunFrameScale(d) else 1f)
-        val c = box.center
         val held = feed?.ratchetHeld == true
         LaserTrace.beam(m, beam)
         // The way colours (opacity applied), in LaserTrace.directionColor's order.
         for ((i, mc) in GyroDisplayColor.LASER_MOVES.withIndex()) moveColors[i] = col(mc).toArgb().toLong() and 0xFFFFFFFFL
-        val moveAlpha = moveColors.sumOf { it shr 24 and 0xFF } / (6f * 255f)
         val lt = feed?.laser
-        if (lt != null) {
-            // A Clear asked from elsewhere happens here, on the thread that feeds the trace.
-            lt.clearIfAsked()
-            if (!lt.deferPaint) PaintWorker.adopt(lt)
-            val v = feed?.pose?.version ?: 0L
-            val zip = d.snakeZip
-            fun addBeam(bx: Float, by: Float, bz: Float, ms: Long) {
-                lt.add(
-                    // Draw each shot: firing paints its hits, not a Fire line.
-                    bx, by, bz, ms, d.laserDraw, held, d.laserClearOnRatchet,
-                    feed?.firing == true && !(d.laserShotDraw && d.laserDraw), d.laserFireOnly,
-                    d.laserSmoothColours, d.laserLineSmoothing,
-                    brushDeg = d.laserBrush.coerceIn(1, 20) * BRUSH_WIDTH,
-                    snakeDeg = if (d.laserSnake) d.laserSnakeDeg.toFloat() else 0f,
-                    wayColors = if (d.laserColourByWay) moveColors else null,
-                    mapWidth = PAINT_WIDTHS[d.laserPaintDetail.coerceIn(0, 2)],
-                    soft = d.laserSoftness,
-                    aim = feed?.aiming == true,
-                    fireBrushDeg = d.laserFireBrush.coerceIn(1, 20) * BRUSH_WIDTH,
-                    aimBrushDeg = d.laserAimBrush.coerceIn(1, 20) * BRUSH_WIDTH,
-                    clearSnakeOnPress = d.laserSnakeClearOnRatchet,
-                    zip = zip,
-                )
-            }
-            // Every pose the gyro made since the last frame, so a fast turn draws a smooth curve
-            // through all of them, not straight pieces from one frame's pose to the next.
-            val feedT0 = DrawProbe.now()
-            val h = feed?.history
-            if (feed != null && h != null && (d.laserDraw || d.laserSnake)) {
-                if (lt.historySeen == 0L || lt.historySeen > h.count) lt.historySeen = h.count
-                lt.historySeen = h.since(lt.historySeen, histQ) { pq, ns ->
-                    feed.shownFrom(pq, histM)
-                    when (d.turnsWith) {
-                        com.oleroma.gyrophone.core.model.TurnsWith.PHONE -> LaserTrace.aim(histM, histTmp)
-                        com.oleroma.gyrophone.core.model.TurnsWith.TRACKBALL -> LaserTrace.faces(histM, d.laserFaces, histTmp)
-                        else -> {}
-                    }
-                    LaserTrace.beam(histM, histBeam)
-                    addBeam(histBeam[0], histBeam[1], histBeam[2], minOf(ns / 1_000_000L, now))
-                }
-            }
-            if (v != lt.fedVersion) {
-                lt.fedVersion = v
-                addBeam(beam[0], beam[1], beam[2], now)
-            } else if (lt.zipWants) {
-                // A zip back runs on with the clock, not the gyro: a held ratchet keeps the pose still, so no new pose comes.
-                addBeam(beam[0], beam[1], beam[2], now)
-            }
-            // The paint goes in runs: what is left of this frame's run is painted now, so it reaches the beam.
-            lt.flushPaint()
-            // The stamps are painted on gp-paint while this thread draws the rest ([PaintWorker]).
-            PaintWorker.start(lt)
-            DrawProbe.since(DrawProbe.FEED, feedT0)
-        }
+        if (feed != null && lt != null) feedPaint(feed, lt, d, held)
         val rifle = d.laserRifle
         val crosshair = d.laserCrosshair && !rifle
+        kickTowardShot(d, lt, held, rifle || crosshair)
+        val s = scene.set(feed, d, box, col, held, lt, density)
+        if (!rifle && !crosshair) {
+            val sphere = col(GyroDisplayColor.LASER_SPHERE)
+            val lit = Color(sphere.red + (1 - sphere.red) * 0.35f, sphere.green + (1 - sphere.green) * 0.35f, sphere.blue + (1 - sphere.blue) * 0.35f, sphere.alpha)
+            drawCircle(sphereBrush(lit, sphere, s.c, s.r), s.r, s.c)
+        }
+        s.look = paintLookOf(lt, d, col)
+        when {
+            rifle -> drawGunLook(s)
+            crosshair -> drawCrosshairLook(s)
+            else -> drawSphereLook(s)
+        }
+    }
+
+    /**
+     * What one pointer display is drawn with this frame: its centre and radius, its colours, the gimbal's locked and
+     * turning axes. One, reused frame to frame.
+     */
+    private inner class PointerScene {
+        var feed: GyroDisplayFeed? = null
+        lateinit var d: GyroDisplay
+        lateinit var col: (GyroDisplayColor) -> Color
+        var held = false
+        var lt: LaserTrace? = null
+        var look: PointerPaintShader.Look? = null
+        var c = Offset.Zero
+        var r = 0f
+        var locks = 0
+        var active = 0
+        lateinit var axisColors: Array<Color>
+        var grid = Color.Unspecified
+        lateinit var thin: Stroke
+        lateinit var dash: PathEffect
+        lateinit var gridFront: List<FloatArray>
+        lateinit var gridBack: List<FloatArray>
+
+        /** [px]: the screen's density (px per dp). */
+        fun set(feed: GyroDisplayFeed?, d: GyroDisplay, box: Rect, col: (GyroDisplayColor) -> Color, held: Boolean, lt: LaserTrace?, px: Float): PointerScene {
+            this.feed = feed
+            this.d = d
+            this.col = col
+            this.held = held
+            this.lt = lt
+            // The gun look drawn a little smaller where hip fire would push the gun out of its frame.
+            r = minOf(box.width, box.height) / 2f * 0.95f * (if (d.laserRifle) gunFrameScale(d) else 1f)
+            c = box.center
+            grid = col(GyroDisplayColor.LASER_GRID)
+            thin = thinStroke(px)
+            val (front, back) = laserGrid(laserAxon, laserTurned)
+            gridFront = front
+            gridBack = back
+            axisColors = arrayOf(col(GyroDisplayColor.LASER_X), col(GyroDisplayColor.LASER_Y), col(GyroDisplayColor.LASER_Z))
+            // Locked (None) gimbal axes, those stopping at ±90°, and those the gyro is turning now (bit 0 yaw, 1 pitch, 2 roll).
+            locks = d.gimbalLocks
+            active = if (d.turnsWith == com.oleroma.gyrophone.core.model.TurnsWith.TRACKBALL) feed?.trackballActive() ?: 0 else 0
+            dash = lockDash(px)
+            return this
+        }
+    }
+
+    private val scene = PointerScene()
+
+    /** Feeds Draw mode's paint ([GyroDisplayFeed.laser]) with every pose since the last frame, and starts painting it. */
+    private fun feedPaint(feed: GyroDisplayFeed, lt: LaserTrace, d: GyroDisplay, held: Boolean) {
+        // A Clear asked from elsewhere happens here, on the thread that feeds the trace.
+        lt.clearIfAsked()
+        if (!lt.deferPaint) PaintWorker.adopt(lt)
+        val v = feed.pose?.version ?: 0L
+        // Every pose the gyro made since the last frame, so a fast turn draws a smooth curve
+        // through all of them, not straight pieces from one frame's pose to the next.
+        val feedT0 = DrawProbe.now()
+        val h = feed.history
+        if (h != null && (d.laserDraw || d.laserSnake)) {
+            if (lt.historySeen == 0L || lt.historySeen > h.count) lt.historySeen = h.count
+            lt.historySeen = h.since(lt.historySeen, histQ) { pq, ns ->
+                feed.shownFrom(pq, histM)
+                when (d.turnsWith) {
+                    com.oleroma.gyrophone.core.model.TurnsWith.PHONE -> LaserTrace.aim(histM, histTmp)
+                    com.oleroma.gyrophone.core.model.TurnsWith.TRACKBALL -> LaserTrace.faces(histM, d.laserFaces, histTmp)
+                    else -> {}
+                }
+                LaserTrace.beam(histM, histBeam)
+                addBeam(feed, lt, d, held, histBeam[0], histBeam[1], histBeam[2], minOf(ns / 1_000_000L, now))
+            }
+        }
+        if (v != lt.fedVersion) {
+            lt.fedVersion = v
+            addBeam(feed, lt, d, held, beam[0], beam[1], beam[2], now)
+        } else if (lt.zipWants) {
+            // A zip back runs on with the clock, not the gyro: a held ratchet keeps the pose still, so no new pose comes.
+            addBeam(feed, lt, d, held, beam[0], beam[1], beam[2], now)
+        }
+        // The paint goes in runs: what is left of this frame's run is painted now, so it reaches the beam.
+        lt.flushPaint()
+        // The stamps are painted on gp-paint while this thread draws the rest ([PaintWorker]).
+        PaintWorker.start(lt)
+        DrawProbe.since(DrawProbe.FEED, feedT0)
+    }
+
+    /** One beam direction ([bx], [by], [bz]) at [ms] into the paint, with the display's brushes and colours. */
+    private fun addBeam(feed: GyroDisplayFeed, lt: LaserTrace, d: GyroDisplay, held: Boolean, bx: Float, by: Float, bz: Float, ms: Long) {
+        lt.add(
+            // Draw each shot: firing paints its hits, not a Fire line.
+            bx, by, bz, ms, d.laserDraw, held, d.laserClearOnRatchet,
+            feed.firing && !(d.laserShotDraw && d.laserDraw), d.laserFireOnly,
+            d.laserSmoothColours, d.laserLineSmoothing,
+            brushDeg = d.laserBrush.coerceIn(1, 20) * BRUSH_WIDTH,
+            snakeDeg = if (d.laserSnake) d.laserSnakeDeg.toFloat() else 0f,
+            wayColors = if (d.laserColourByWay) moveColors else null,
+            mapWidth = PAINT_WIDTHS[d.laserPaintDetail.coerceIn(0, 2)],
+            soft = d.laserSoftness,
+            aim = feed.aiming,
+            fireBrushDeg = d.laserFireBrush.coerceIn(1, 20) * BRUSH_WIDTH,
+            aimBrushDeg = d.laserAimBrush.coerceIn(1, 20) * BRUSH_WIDTH,
+            clearSnakeOnPress = d.laserSnakeClearOnRatchet,
+            zip = d.snakeZip,
+        )
+    }
+
+    /**
+     * Each new shot marks its hits (its pellets) where they land (Draw each shot); with Simulate spread, a crosshair
+     * or gun ([aims]) kicks toward where the shot landed and springs back with the kick.
+     */
+    private fun kickTowardShot(d: GyroDisplay, lt: LaserTrace?, held: Boolean, aims: Boolean) {
         val ks = shots
         val rad = (Math.PI / 180).toFloat()
-        val gunNow = d.gun()
         // Simulate spread: how far off a shot lands now (radians, the gun's spread, bloomed).
-        val spread = if (ks == null || !d.laserSpread) 0f else d.spreadOf(gunNow).coerceIn(0f, 20f) * rad * (if (d.laserBloom) ks.bloom else 1f)
-        // Draw each shot: each new shot marks its hits (its pellets) where they land.
+        val spread = if (ks == null || !d.laserSpread) 0f else d.spreadOf(d.gun()).coerceIn(0f, 20f) * rad * (if (d.laserBloom) ks.bloom else 1f)
         if (lt != null && ks != null && ks.shots != lt.hitShots) {
             lt.hitShots = ks.shots
             if (d.laserShotDraw && d.laserDraw && !held) {
@@ -1311,78 +1377,18 @@ private class VisState {
                 }
             }
         }
-        // The crosshair and gun kick toward where the shot landed and spring back with the kick.
-        if ((rifle || crosshair) && ks != null && spread > 0f && ks.shotAt >= 0L && kick != 0f) {
+        if (aims && ks != null && spread > 0f && ks.shotAt >= 0L && kick != 0f) {
             if (laserTurned === m) laserTurned = m.copyInto(turnedCopy)
             LaserTrace.shotPoint(m, beam, ks.towardX * spread, ks.towardY * spread, shotDir)
             LaserTrace.turnToward(m, beam, shotDir, kick.coerceIn(-0.5f, 1.5f))
         }
-        val sphere = col(GyroDisplayColor.LASER_SPHERE)
-        if (!rifle && !crosshair) {
-        val lit = Color(sphere.red + (1 - sphere.red) * 0.35f, sphere.green + (1 - sphere.green) * 0.35f, sphere.blue + (1 - sphere.blue) * 0.35f, sphere.alpha)
-        drawCircle(sphereBrush(lit, sphere, c, r), r, c)
-        }
-        val grid = col(GyroDisplayColor.LASER_GRID)
-        val thin = thinStroke(density)
-        val (gridFront, gridBack) = laserGrid(laserAxon, laserTurned)
-        // A grid point (on the unit sphere, its depth from x and y, + on the near half) in the picture, with perspective.
-        fun gridK(x: Float, y: Float, near: Boolean): Float {
-            if (!laserPersp) return r
-            val z = kotlin.math.sqrt((1f - x * x - y * y).coerceAtLeast(0f))
-            return r * LaserTrace.perspective(if (near) z else -z)
-        }
-        fun gridPath(lines: List<FloatArray>, near: Boolean): Path {
-            path.reset()
-            for (l in lines) {
-                var k = gridK(l[0], l[1], near)
-                path.moveTo(c.x + l[0] * k, c.y - l[1] * k)
-                var i = 2
-                while (i < l.size) {
-                    k = gridK(l[i], l[i + 1], near)
-                    path.lineTo(c.x + l[i] * k, c.y - l[i + 1] * k)
-                    i += 2
-                }
-            }
-            return path
-        }
-        val axisColors = arrayOf(col(GyroDisplayColor.LASER_X), col(GyroDisplayColor.LASER_Y), col(GyroDisplayColor.LASER_Z))
-        // Locked (None) gimbal axes, those stopping at ±90°, and those the gyro is turning now (bit 0 yaw, 1 pitch, 2 roll).
-        val locks = d.gimbalLocks
-        val active = if (d.turnsWith == com.oleroma.gyrophone.core.model.TurnsWith.TRACKBALL) feed?.trackballActive() ?: 0 else 0
-        val dash = lockDash(density)
-        fun axes(front: Boolean) {
-            if (!d.laserAxes) return
-            for (i in 0..2) {
-                // Laser axis i (X pitch, Y yaw, Z roll) as a gimbal axis.
-                val g = GIMBAL_COLOR.indexOf(i)
-                val locked = locks and (1 shl g) != 0
-                val lit = active and (1 shl g) != 0
-                // Turning with the laser: its own axis i, column i of its pose.
-                val ax = m[i]
-                val ay = m[3 + i]
-                val az = m[6 + i]
-                for (sign in intArrayOf(1, -1)) {
-                    val p = laserAt(c, r, sign * ax, sign * ay, sign * az)
-                    if ((pv[2] > 0f) != front) continue
-                    val a = if (locked) LOCKED_AXIS else axisColors[i]
-                    drawLine(
-                        a.copy(alpha = a.alpha * (if (sign > 0) 1f else 0.4f) * (if (front) 0.7f else 1f)), c, p,
-                        (if (lit) 3f else 1.5f) * density, StrokeCap.Round, if (locked) dash else null,
-                    )
-                    if (sign > 0) {
-                        if (locked) padlock(p, a) else drawCircle(a, (if (lit) 3.5f else 2.5f) * density, p)
-                        // Its letter just beyond the tip: P (X), Y (Y), R (Z), as the laser aims.
-                        val k = 1f + 12f * density / r
-                        val q = laserAt(c, r, k * ax, k * ay, k * az)
-                        text.textSize = 11f * density
-                        text.color = a.copy(alpha = a.alpha * (if (front) 0.8f else 1f)).toArgb()
-                        drawContext.canvas.nativeCanvas.drawText(LASER_AXIS_LETTERS[i], q.x, q.y + text.textSize * 0.35f, text)
-                    }
-                }
-            }
-        }
-        // Draw mode's paint: the paint map drawn on the sphere by the GPU, its near or far half.
-        val look = if (lt?.paint == null || !d.laserDraw) null else paintLook.apply {
+    }
+
+    /** Draw mode's paint look: the paint map drawn on the sphere by the GPU; null without paint. */
+    private fun paintLookOf(lt: LaserTrace?, d: GyroDisplay, col: (GyroDisplayColor) -> Color): PointerPaintShader.Look? {
+        if (lt?.paint == null || !d.laserDraw) return null
+        val moveAlpha = moveColors.sumOf { it shr 24 and 0xFF } / (6f * 255f)
+        return paintLook.apply {
             eye = if (laserPersp) LaserTrace.CAMERA_DISTANCE else 0f
             byWay = d.laserColourByWay; glow = d.laserGlow; outline = d.laserOutline
             shade = d.laserShade; inside = d.laserInside; light = d.laserLight; lightFrom = d.laserLightFrom; shine = d.laserShine
@@ -1392,117 +1398,195 @@ private class VisState {
             fireGlow = d.laserFireGlow; aimGlow = d.laserAimGlow
             outlineColor = col(GyroDisplayColor.LASER_OUTLINE).toArgb(); wayAlpha = moveAlpha
         }
-        fun paint(front: Boolean) {
-            val t = lt ?: return
-            val lp = t.paint
-            if (lp != null && look != null) {
-                if (paintAwaited !== t || paintAwaitedAt != now) {
-                    // This frame's paint, if gp-paint gets it done within the budget; else what it has so far.
-                    paintAwaited = t; paintAwaitedAt = now
-                    val w0 = DrawProbe.now()
-                    PaintWorker.await(t, PAINT_WAIT_NS)
-                    DrawProbe.since(DrawProbe.WAIT, w0)
-                }
-                paintShaders.getOrPut(t) { PointerPaintShader() }.draw(drawContext.canvas.nativeCanvas, lp, t.paintLock, front, c.x, c.y, r, viewOf, sceneOf, look, now)
+    }
+
+    /** A grid point (on the unit sphere, its depth from x and y, + on the near half) in the picture, with perspective. */
+    private fun gridK(r: Float, x: Float, y: Float, near: Boolean): Float {
+        if (!laserPersp) return r
+        val z = kotlin.math.sqrt((1f - x * x - y * y).coerceAtLeast(0f))
+        return r * LaserTrace.perspective(if (near) z else -z)
+    }
+
+    /** The sphere's grid [lines], its near or far half. */
+    private fun DrawScope.drawGrid(s: PointerScene, lines: List<FloatArray>, near: Boolean, color: Color) {
+        path.reset()
+        for (l in lines) {
+            var k = gridK(s.r, l[0], l[1], near)
+            path.moveTo(s.c.x + l[0] * k, s.c.y - l[1] * k)
+            var i = 2
+            while (i < l.size) {
+                k = gridK(s.r, l[i], l[i + 1], near)
+                path.lineTo(s.c.x + l[i] * k, s.c.y - l[i + 1] * k)
+                i += 2
             }
-            if (d.laserSnake) snake(t, d, front, c, r, col)
-            if (d.laserShotDraw && d.laserDraw) hits(t, d, front, c, r, col)
         }
-        val hit = laserAt(c, r, beam[0], beam[1], beam[2])
+        drawPath(path, color, style = s.thin)
+    }
+
+    /** The pointer's own axes (X pitch, Y yaw, Z roll), the halves behind the middle or in [front] of it. */
+    private fun DrawScope.drawAxes(s: PointerScene, front: Boolean) {
+        if (!s.d.laserAxes) return
+        for (i in 0..2) {
+            // Laser axis i (X pitch, Y yaw, Z roll) as a gimbal axis.
+            val g = GIMBAL_COLOR.indexOf(i)
+            val locked = s.locks and (1 shl g) != 0
+            val lit = s.active and (1 shl g) != 0
+            // Turning with the laser: its own axis i, column i of its pose.
+            val ax = m[i]
+            val ay = m[3 + i]
+            val az = m[6 + i]
+            for (sign in intArrayOf(1, -1)) {
+                val p = laserAt(s.c, s.r, sign * ax, sign * ay, sign * az)
+                if ((pv[2] > 0f) != front) continue
+                val a = if (locked) LOCKED_AXIS else s.axisColors[i]
+                drawLine(
+                    a.copy(alpha = a.alpha * (if (sign > 0) 1f else 0.4f) * (if (front) 0.7f else 1f)), s.c, p,
+                    (if (lit) 3f else 1.5f) * density, StrokeCap.Round, if (locked) s.dash else null,
+                )
+                if (sign > 0) axisTip(s, a, p, ax, ay, az, locked, lit, front, i)
+            }
+        }
+    }
+
+    /** Axis [i]'s tip at [p]: a dot (a padlock when locked), and its letter just beyond: P (X), Y (Y), R (Z), as the laser aims. */
+    private fun DrawScope.axisTip(s: PointerScene, a: Color, p: Offset, ax: Float, ay: Float, az: Float, locked: Boolean, lit: Boolean, front: Boolean, i: Int) {
+        if (locked) padlock(p, a) else drawCircle(a, (if (lit) 3.5f else 2.5f) * density, p)
+        val k = 1f + 12f * density / s.r
+        val q = laserAt(s.c, s.r, k * ax, k * ay, k * az)
+        text.textSize = 11f * density
+        text.color = a.copy(alpha = a.alpha * (if (front) 0.8f else 1f)).toArgb()
+        drawContext.canvas.nativeCanvas.drawText(LASER_AXIS_LETTERS[i], q.x, q.y + text.textSize * 0.35f, text)
+    }
+
+    /** Draw mode's paint, its snake and its shots' hits: the near or far half. */
+    private fun DrawScope.drawPaint(s: PointerScene, front: Boolean) {
+        val t = s.lt ?: return
+        val lp = t.paint
+        val look = s.look
+        if (lp != null && look != null) {
+            if (paintAwaited !== t || paintAwaitedAt != now) {
+                // This frame's paint, if gp-paint gets it done within the budget; else what it has so far.
+                paintAwaited = t; paintAwaitedAt = now
+                val w0 = DrawProbe.now()
+                PaintWorker.await(t, PAINT_WAIT_NS)
+                DrawProbe.since(DrawProbe.WAIT, w0)
+            }
+            paintShaders.getOrPut(t) { PointerPaintShader() }.draw(drawContext.canvas.nativeCanvas, lp, t.paintLock, front, s.c.x, s.c.y, s.r, viewOf, sceneOf, look, now)
+        }
+        if (s.d.laserSnake) snake(t, s.d, front, s.c, s.r, s.col)
+        if (s.d.laserShotDraw && s.d.laserDraw) hits(t, s.d, front, s.c, s.r, s.col)
+    }
+
+    /** The beam's colour: faint while the ratchet is held. */
+    private fun beamColor(s: PointerScene) = s.col(GyroDisplayColor.LASER_BEAM).let { if (s.held) it.copy(alpha = it.alpha * 0.35f) else it }
+
+    /** The dot and roll tick where the beam hits the sphere, at [hit] ([hitDepth] its depth). */
+    private fun DrawScope.drawSpot(s: PointerScene, hit: Offset, hitDepth: Float) {
+        val beamCol = beamColor(s)
+        val dotCol = s.col(GyroDisplayColor.LASER_DOT).let { if (s.held) it.copy(alpha = it.alpha * 0.35f) else it }
+        // Foreshortened toward the rim (seen edge-on there).
+        val size = s.r * 0.06f * (0.5f + 0.5f * kotlin.math.abs(hitDepth))
+        drawCircle(beamCol.copy(alpha = beamCol.alpha * 0.35f), size * 2f, hit)
+        drawCircle(dotCol, size, hit)
+        if (LaserTrace.rollTick(m, beam, tick)) {
+            val k = 0.22f
+            val tip = laserAt(s.c, s.r, beam[0] + tick[0] * k, beam[1] + tick[1] * k, beam[2] + tick[2] * k)
+            drawLine(dotCol, hit, tip, 2f * density, StrokeCap.Round)
+        }
+    }
+
+    /** The gun look: no sphere or beam; the paint still lands where it aims. */
+    private fun DrawScope.drawGunLook(s: PointerScene) {
+        val d = s.d
+        val c = s.c
+        val r = s.r
+        drawAxes(s, false)
+        drawPaint(s, false)
+        val body = s.col(GyroDisplayColor.LASER_RIFLE)
+        val gun = d.gun()
+        // Kick size scales the gun's own recoil (50% is the gun as it is).
+        val kickK = d.kickOf().coerceIn(0f, 3f) * 2f
+        val edge = Stroke(density * 0.75f, join = StrokeJoin.Round)
+        val edgeCol = Color(body.red * 0.5f, body.green * 0.5f, body.blue * 0.5f, body.alpha)
+        for (f in LaserTrace.rifle(m, laserAxon, laserTurned, laserPersp, aim, kick * kickK, gun, lower, d.gunScope, hip)) {
+            path.reset()
+            for (i in 0 until f.xy.size / 2) {
+                val x = c.x + f.xy[i * 2] * r
+                val y = c.y - f.xy[i * 2 + 1] * r
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            val k = f.light
+            drawPath(path, Color(body.red * k, body.green * k, body.blue * k, body.alpha))
+            drawPath(path, edgeCol, style = edge)
+        }
+        if (aim > 0f) laserSight(c, r, s.col(GyroDisplayColor.LASER_AIM), gun, kickK)
+        val fm = flashMs(d)
+        if (fm >= 0f) muzzleFlash(c, r, fm, s.col(GyroDisplayColor.LASER_FLASH), s.col(GyroDisplayColor.LASER_FLASH_END), gun, kickK, d.flashOf(gun))
+        drawPaint(s, true)
+        drawAxes(s, true)
+    }
+
+    /** The crosshair look: no sphere or beam; a crosshair lying on the sphere where it aims. */
+    private fun DrawScope.drawCrosshairLook(s: PointerScene) {
+        if (s.d.laserGrid) drawGrid(s, s.gridBack, false, s.grid)
+        drawAxes(s, false)
+        drawPaint(s, false)
+        drawCrosshair(s.d, s.c, s.r, s.held, Color(LaserTrace.directionColor(s.lt?.moving ?: way.also { it.fill(0f) }, moveColors).toInt()), s.col)
+        drawPaint(s, true)
+        if (s.d.laserGrid) drawGrid(s, s.gridFront, true, s.grid.copy(alpha = s.grid.alpha * 0.6f))
+        drawAxes(s, true)
+    }
+
+    /**
+     * The Sphere look: far half first (grid, gimbal rings, axes, paint, a spot behind), then the beam, then the near
+     * half (fainter, seen through the shell) and the rim.
+     */
+    private fun DrawScope.drawSphereLook(s: PointerScene) {
+        val hit = laserAt(s.c, s.r, beam[0], beam[1], beam[2])
         val hitFront = pv[2] > 0f
         val hitDepth = pv[2]
-        val beamCol = col(GyroDisplayColor.LASER_BEAM).let { if (held) it.copy(alpha = it.alpha * 0.35f) else it }
-        fun spot() {
-            val dotCol = col(GyroDisplayColor.LASER_DOT).let { if (held) it.copy(alpha = it.alpha * 0.35f) else it }
-            // Foreshortened toward the rim (seen edge-on there).
-            val size = r * 0.06f * (0.5f + 0.5f * kotlin.math.abs(hitDepth))
-            drawCircle(beamCol.copy(alpha = beamCol.alpha * 0.35f), size * 2f, hit)
-            drawCircle(dotCol, size, hit)
-            if (LaserTrace.rollTick(m, beam, tick)) {
-                val k = 0.22f
-                val tip = laserAt(c, r, beam[0] + tick[0] * k, beam[1] + tick[1] * k, beam[2] + tick[2] * k)
-                drawLine(dotCol, hit, tip, 2f * density, StrokeCap.Round)
+        val beamCol = beamColor(s)
+        // The gimbal rings, turning with the laser's axes, each round its own.
+        val gimbal = if (s.d.laserGimbal) gimbalPts.also { for (i in 0..2) LaserTrace.gimbalRing(i, m, out = it[i]) } else null
+        if (s.d.laserGrid) drawGrid(s, s.gridBack, false, s.grid)
+        drawRings(s, gimbal, false)
+        drawAxes(s, false)
+        drawPaint(s, false)
+        if (!hitFront) drawSpot(s, hit, hitDepth)
+        drawLine(beamCol, s.c, hit, 2.5f * density, StrokeCap.Round)
+        drawCircle(beamCol, 3f * density, s.c)
+        drawPaint(s, true)
+        if (s.d.laserGrid) drawGrid(s, s.gridFront, true, s.grid.copy(alpha = s.grid.alpha * 0.6f))
+        drawRings(s, gimbal, true)
+        drawAxes(s, true)
+        if (hitFront) drawSpot(s, hit, hitDepth)
+        drawCircle(s.grid, s.r, s.c, style = Stroke(1.5f * density))
+    }
+
+    /** The Sphere look's gimbal rings ([gimbal], null when off): their far halves, or the near ones over the beam. */
+    private fun DrawScope.drawRings(s: PointerScene, gimbal: Array<FloatArray>?, front: Boolean) {
+        if (gimbal == null) return
+        for (i in 0..2) {
+            val pts = gimbal[i]
+            val a = s.axisColors[GIMBAL_COLOR[i]]
+            val locked = s.locks and (1 shl i) != 0
+            val lit = s.active and (1 shl i) != 0
+            val color = a.copy(alpha = a.alpha * (if (locked) 0.25f else if (lit) 1f else 0.75f) * (if (front) 1f else 0.45f))
+            path.reset()
+            var down = false
+            var j = 0
+            while (j < pts.size) {
+                val p = laserAt(s.c, s.r, pts[j], pts[j + 1], pts[j + 2])
+                if ((pv[2] > 0f) == front) {
+                    if (down) path.lineTo(p.x, p.y) else path.moveTo(p.x, p.y)
+                    down = true
+                } else down = false
+                j += 3
             }
+            val w = (if (lit) 3.5f else if (front) 2.5f else 1.5f) * density
+            drawPath(path, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = if (locked) s.dash else null))
         }
-        if (rifle) {
-            // The gun look: no sphere or beam; the paint still lands where it aims.
-            axes(false)
-            paint(false)
-            val body = col(GyroDisplayColor.LASER_RIFLE)
-            val gun = d.gun()
-            // Kick size scales the gun's own recoil (50% is the gun as it is).
-            val kickK = d.kickOf().coerceIn(0f, 3f) * 2f
-            val edge = Stroke(density * 0.75f, join = StrokeJoin.Round)
-            val edgeCol = Color(body.red * 0.5f, body.green * 0.5f, body.blue * 0.5f, body.alpha)
-            for (f in LaserTrace.rifle(m, laserAxon, laserTurned, laserPersp, aim, kick * kickK, gun, lower, d.gunScope, hip)) {
-                path.reset()
-                for (i in 0 until f.xy.size / 2) {
-                    val x = c.x + f.xy[i * 2] * r
-                    val y = c.y - f.xy[i * 2 + 1] * r
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                path.close()
-                val k = f.light
-                drawPath(path, Color(body.red * k, body.green * k, body.blue * k, body.alpha))
-                drawPath(path, edgeCol, style = edge)
-            }
-            if (aim > 0f) laserSight(c, r, col(GyroDisplayColor.LASER_AIM), gun, kickK)
-            val fm = flashMs(d)
-            if (fm >= 0f) muzzleFlash(c, r, fm, col(GyroDisplayColor.LASER_FLASH), col(GyroDisplayColor.LASER_FLASH_END), gun, kickK, d.flashOf(gun))
-            paint(true)
-            axes(true)
-            return
-        }
-        if (crosshair) {
-            // The crosshair look: no sphere or beam; a crosshair lying on the sphere where it aims.
-            if (d.laserGrid) drawPath(gridPath(gridBack, false), grid, style = thin)
-            axes(false)
-            paint(false)
-            drawCrosshair(d, c, r, held, Color(LaserTrace.directionColor(lt?.moving ?: way.also { it.fill(0f) }, moveColors).toInt()), col)
-            paint(true)
-            if (d.laserGrid) drawPath(gridPath(gridFront, true), grid.copy(alpha = grid.alpha * 0.6f), style = thin)
-            axes(true)
-            return
-        }
-        // The Sphere look's gimbal rings, turning with the laser's axes, each round its own: their far halves
-        // now, near halves over the beam.
-        val gimbal = if (d.laserGimbal) gimbalPts.also { for (i in 0..2) LaserTrace.gimbalRing(i, m, out = it[i]) } else null
-        fun rings(front: Boolean) {
-            if (gimbal == null) return
-            for (i in 0..2) {
-                val pts = gimbal[i]
-                val a = axisColors[GIMBAL_COLOR[i]]
-                val locked = locks and (1 shl i) != 0
-                val lit = active and (1 shl i) != 0
-                val color = a.copy(alpha = a.alpha * (if (locked) 0.25f else if (lit) 1f else 0.75f) * (if (front) 1f else 0.45f))
-                path.reset()
-                var down = false
-                var j = 0
-                while (j < pts.size) {
-                    val p = laserAt(c, r, pts[j], pts[j + 1], pts[j + 2])
-                    if ((pv[2] > 0f) == front) {
-                        if (down) path.lineTo(p.x, p.y) else path.moveTo(p.x, p.y)
-                        down = true
-                    } else down = false
-                    j += 3
-                }
-                val w = (if (lit) 3.5f else if (front) 2.5f else 1.5f) * density
-                drawPath(path, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = if (locked) dash else null))
-            }
-        }
-        if (d.laserGrid) drawPath(gridPath(gridBack, false), grid, style = thin)
-        rings(false)
-        axes(false)
-        paint(false)
-        if (!hitFront) spot()
-        drawLine(beamCol, c, hit, 2.5f * density, StrokeCap.Round)
-        drawCircle(beamCol, 3f * density, c)
-        paint(true)
-        if (d.laserGrid) drawPath(gridPath(gridFront, true), grid.copy(alpha = grid.alpha * 0.6f), style = thin)
-        rings(true)
-        axes(true)
-        if (hitFront) spot()
-        drawCircle(grid, r, c, style = Stroke(1.5f * density))
     }
 
     /**

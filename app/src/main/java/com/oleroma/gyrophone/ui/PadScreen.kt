@@ -1803,36 +1803,7 @@ fun PadScreen(
                 }
                 // The layout without what changes on a press (held corners and sticks, lit controls, frames):
                 // those are read outside composition below, so a press doesn't recompose the pad.
-                val overlayBase = OverlayLayout(
-                    widthPx = w.roundToInt(),
-                    heightPx = h.roundToInt(),
-                    workspace = ws.name,
-                    layer = setName,
-                    controls = hitOrder(ws.touchControls, portrait).asReversed().sortedBy { it.kind != TouchKind.DISPLAY }.map { c ->
-                        val o = center(c)
-                        OverlayControl(
-                            id = c.id,
-                            kind = when (c.kind) {
-                                TouchKind.STICK -> OverlayControl.STICK
-                                TouchKind.DISPLAY -> OverlayControl.DISPLAY
-                                TouchKind.CURVE -> OverlayControl.CURVE
-                                else -> OverlayControl.BUTTON
-                            },
-                            round = c.shape != TouchShape.SQUARE,
-                            x = o.x / w, y = o.y / h,
-                            w = 2f * half(c) / w, h = 2f * halfH(c) / h,
-                            label = if (c.kind == TouchKind.DISPLAY || c.kind == TouchKind.CURVE) "" else labels[c.id] ?: "",
-                            opacity = controlAlpha(c, ws),
-                        )
-                    } + shown.shownCorners.map { c ->
-                        val o = center(c)
-                        OverlayControl(
-                            id = c.id, kind = OverlayControl.CORNER, round = c.shape != TouchShape.SQUARE,
-                            x = o.x / w, y = o.y / h, w = 2f * half(c) / w, h = 2f * halfH(c) / h,
-                            label = c.label, opacity = max(shown.cornerOpacity, MIN_CORNER_ALPHA),
-                        )
-                    },
-                )
+                val overlayBase = overlayLayout(ws, shown, labels, setName, w, h)
                 LaunchedEffect(overlayBase) {
                     runtime.wifi.overlay.setLayout(overlayBase)
                     snapshotFlow { cornersHeld + heldSticks }.collect { runtime.wifi.overlay.uiHeld = it }
@@ -3730,6 +3701,45 @@ private fun ControlPopup(
 }
 
 /** [c]'s opacity in play: its own, else [ws]'s control opacity. */
+/**
+ * The pad as the PC's phone overlay draws it ([w] x [h] px): [ws]'s controls back to front (gyro displays first)
+ * with their [labels], then [shown]'s corners. Without what changes on a press (held corners and sticks, lit
+ * controls, frames): those go to the overlay outside composition, so a press doesn't recompose the pad.
+ */
+private fun overlayLayout(ws: Workspace, shown: Profile, labels: Map<String, String>, layer: String, w: Float, h: Float): OverlayLayout {
+    val portrait = h > w
+    val unit = minOf(w, h)
+    fun control(c: TouchControl, kind: Int, label: String, opacity: Float): OverlayControl {
+        val half = c.placeSize(portrait) * unit / 2f
+        return OverlayControl(
+            id = c.id, kind = kind, round = c.shape != TouchShape.SQUARE,
+            x = c.placeX(portrait), y = c.placeY(portrait),
+            w = 2f * half / w, h = 2f * (half * c.heightRatio) / h,
+            label = label, opacity = opacity,
+        )
+    }
+    val controls = hitOrder(ws.touchControls, portrait).asReversed().sortedBy { it.kind != TouchKind.DISPLAY }.map { c ->
+        val kind = when (c.kind) {
+            TouchKind.STICK -> OverlayControl.STICK
+            TouchKind.DISPLAY -> OverlayControl.DISPLAY
+            TouchKind.CURVE -> OverlayControl.CURVE
+            else -> OverlayControl.BUTTON
+        }
+        val label = if (c.kind == TouchKind.DISPLAY || c.kind == TouchKind.CURVE) "" else labels[c.id] ?: ""
+        control(c, kind, label, controlAlpha(c, ws))
+    }
+    val corners = shown.shownCorners.map { c ->
+        control(c, OverlayControl.CORNER, c.label, max(shown.cornerOpacity, MIN_CORNER_ALPHA))
+    }
+    return OverlayLayout(
+        widthPx = w.roundToInt(),
+        heightPx = h.roundToInt(),
+        workspace = ws.name,
+        layer = layer,
+        controls = controls + corners,
+    )
+}
+
 private fun controlAlpha(c: TouchControl, ws: Workspace): Float =
     (c.opacity ?: ws.controlOpacity).coerceIn(Profile.MIN_CONTROL_OPACITY, 1f)
 
