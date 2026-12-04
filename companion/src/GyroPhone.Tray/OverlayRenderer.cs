@@ -191,7 +191,7 @@ internal sealed class DrawBuffers
 /// knobs where the thumb holds them, finger dots and trails. The other kinds: <see cref="ShapeDrawing"/>,
 /// <see cref="DialDrawing"/>. Plain GDI+ (every point projected), no 3D library.
 /// </summary>
-internal static class OverlayRenderer
+internal static partial class OverlayRenderer
 {
     private static readonly Color Idle = Color.FromArgb(0x66, 255, 255, 255);
 
@@ -236,80 +236,76 @@ internal static class OverlayRenderer
             11f, false, Color.FromArgb(230, 255, 255, 255), new RectangleF(0, size.Height - 17, size.Width, 16), TextAlign.Center, TextAlign.Near);
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
+    /// <summary>What the overlay shows: a stat panel, or the phone's pose in its kind's look.</summary>
     private static void DrawContent(ICanvas g, Size size, OverlayScene scene, OverlaySettings settings)
     {
-        if (settings.Kind == OverlayKind.Fps)
+        // The same area with Edit on or off, so nothing changes size when it's toggled (the caption lies over it).
+        var whole = new RectangleF(0, 0, size.Width, size.Height);
+        switch (settings.Kind)
         {
-            FpsDrawing.Draw(g, new RectangleF(0, 0, size.Width, size.Height), scene, settings);
-            return;
+            case OverlayKind.Fps: FpsDrawing.Draw(g, whole, scene, settings); return;
+            case OverlayKind.Link: LinkDrawing.Draw(g, whole, scene, settings); return;
+            case OverlayKind.System: SystemDrawing.Draw(g, whole, scene, settings); return;
+            case OverlayKind.Keys: KeysDrawing.Draw(g, whole, scene, settings); return;
+            default: DrawPose(g, whole, scene, settings); return;
         }
-        if (settings.Kind == OverlayKind.Link)
-        {
-            LinkDrawing.Draw(g, new RectangleF(0, 0, size.Width, size.Height), scene, settings);
-            return;
-        }
-        if (settings.Kind == OverlayKind.System)
-        {
-            SystemDrawing.Draw(g, new RectangleF(0, 0, size.Width, size.Height), scene, settings);
-            return;
-        }
-        if (settings.Kind == OverlayKind.Keys)
-        {
-            KeysDrawing.Draw(g, new RectangleF(0, 0, size.Width, size.Height), scene, settings);
-            return;
-        }
+    }
+
+    /// <summary>The phone's pose in the overlay's look, with a note under it while there is no phone or no data.</summary>
+    private static void DrawPose(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings)
+    {
         bool live = scene.Connected && scene.FrameAgeUs is >= 0 and < 1_500_000;
         var raw = live ? Shown(scene.Frame, settings) : (1f, 0f, 0f, 0f);
         var m = Matrix3(raw);
         // Axonometric: seen from 30° round and 30° above, with the world's axes, as the laser pointer is.
         bool axon = settings.Axonometric && settings.Kind is OverlayKind.Phone or OverlayKind.Shape;
         if (axon) m = LaserTrace.Axonometric(m);
-        // The same area with Edit on or off, so nothing changes size when it's toggled (the caption lies over it).
-        var area = new RectangleF(0, 0, size.Width, size.Height);
         string? note = !scene.Connected ? "Waiting for the phone" : !live ? "Waiting for the phone's data" : null;
         switch (settings.Kind)
         {
             case OverlayKind.Phone:
+                // The phone writes its own note on its screen.
                 if (axon) WorldAxes(g, area, false, 0.62f);
                 DrawPhone(g, area, scene, settings, live, m, axon ? 0.8f : 1f);
                 if (axon) WorldAxes(g, area, true, 0.62f);
                 return;
-            case OverlayKind.Shape:
-                if (axon)
-                {
-                    // The world's axes poke out of the shape, so it is drawn smaller.
-                    var inner = RectangleF.Inflate(area, -area.Width * 0.09f, -area.Height * 0.09f);
-                    WorldAxes(g, area, false, 0.5f);
-                    ShapeDrawing.Draw(g, inner, settings, m, live ? scene.Frame.Axes : 0);
-                    WorldAxes(g, area, true, 0.5f);
-                }
-                else ShapeDrawing.Draw(g, area, settings, m, live ? scene.Frame.Axes : 0);
-                break;
-            case OverlayKind.Horizon:
-                DialDrawing.DrawHorizon(g, area, settings, m, m);
-                break;
-            case OverlayKind.Laser:
-                var aimed = LaserDrawing.Aimed(m, settings);
-                // The crosshair and gun kick toward where the shot landed and spring back with the kick.
-                if (live && (settings.LaserCrosshair || settings.LaserRifle) && scene.ShotAt >= 0 && scene.Kick != 0f && (scene.SpreadX != 0f || scene.SpreadY != 0f))
-                {
-                    var b = LaserTrace.Beam(aimed);
-                    aimed = LaserTrace.TurnToward(aimed, b, LaserTrace.ShotPoint(aimed, b, scene.SpreadX, scene.SpreadY), Math.Clamp(scene.Kick, -0.5f, 1.5f));
-                }
-                LaserDrawing.Draw(g, area, settings, aimed, scene.Laser, scene.NowTicks, live && scene.Frame.RatchetHeld, live ? scene.Frame.PoseActive : 0, live && scene.Firing, m, live ? scene.Aim : 0f, scene.Buffers, live ? scene.Kick : 0f, live ? scene.ShotAt : -1, live ? scene.Lower : 0f, live ? scene.Hip * Math.Clamp(settings.GunHipPull, 0f, 1f) : 0f);
-                break;
-            case OverlayKind.Ring:
-                GaugeDrawing.DrawRing(g, area, settings, live ? scene.Frame.Axes : 0, scene.Buffers);
-                break;
-            case OverlayKind.Graph:
-                GaugeDrawing.DrawGraph(g, area, settings, scene.Speeds, scene.Buffers);
-                break;
-            default:
-                DialDrawing.DrawDisk(g, area, settings, m, m);
-                break;
+            case OverlayKind.Shape: DrawShape(g, area, scene, settings, live, m, axon); break;
+            case OverlayKind.Horizon: DialDrawing.DrawHorizon(g, area, settings, m, m); break;
+            case OverlayKind.Laser: DrawLaser(g, area, scene, settings, live, m); break;
+            case OverlayKind.Ring: GaugeDrawing.DrawRing(g, area, settings, live ? scene.Frame.Axes : 0, scene.Buffers); break;
+            case OverlayKind.Graph: GaugeDrawing.DrawGraph(g, area, settings, scene.Speeds, scene.Buffers); break;
+            default: DialDrawing.DrawDisk(g, area, settings, m, m); break;
         }
         if (note != null) DrawNote(g, area, note);
+    }
+
+    /// <summary>The shape; axonometric, drawn smaller, as the world's axes poke out of it.</summary>
+    private static void DrawShape(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m, bool axon)
+    {
+        int axes = live ? scene.Frame.Axes : 0;
+        if (!axon)
+        {
+            ShapeDrawing.Draw(g, area, settings, m, axes);
+            return;
+        }
+        var inner = RectangleF.Inflate(area, -area.Width * 0.09f, -area.Height * 0.09f);
+        WorldAxes(g, area, false, 0.5f);
+        ShapeDrawing.Draw(g, inner, settings, m, axes);
+        WorldAxes(g, area, true, 0.5f);
+    }
+
+    /// <summary>The laser pointer, posed as it aims; the crosshair and gun kick toward where the shot landed and spring back with the kick.</summary>
+    private static void DrawLaser(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m)
+    {
+        var aimed = LaserDrawing.Aimed(m, settings);
+        if (live && (settings.LaserCrosshair || settings.LaserRifle) && scene.ShotAt >= 0 && scene.Kick != 0f && (scene.SpreadX != 0f || scene.SpreadY != 0f))
+        {
+            var b = LaserTrace.Beam(aimed);
+            aimed = LaserTrace.TurnToward(aimed, b, LaserTrace.ShotPoint(aimed, b, scene.SpreadX, scene.SpreadY), Math.Clamp(scene.Kick, -0.5f, 1.5f));
+        }
+        var state = new LaserDrawing.State(scene.Laser, scene.NowTicks, live && scene.Frame.RatchetHeld, live ? scene.Frame.PoseActive : 0, live ? scene.Aim : 0f,
+            live ? scene.Kick : 0f, live ? scene.ShotAt : -1, live ? scene.Lower : 0f, live ? scene.Hip * Math.Clamp(settings.GunHipPull, 0f, 1f) : 0f);
+        LaserDrawing.Draw(g, area, settings, aimed, state, m, scene.Buffers);
     }
 
     // By turn, as the gimbal's rings: right is the pitch axis (green), up roll (blue), toward you yaw (red).
@@ -344,397 +340,6 @@ internal static class OverlayRenderer
         var r = new RectangleF(area.X, area.Y, area.Width, area.Height - 4);
         g.DrawText(text, px, true, Color.FromArgb(160, 0, 0, 0), new RectangleF(r.X + 1, r.Y + 1, r.Width, r.Height), TextAlign.Center, TextAlign.Far);
         g.DrawText(text, px, true, Color.FromArgb(230, 255, 255, 255), r, TextAlign.Center, TextAlign.Far);
-    }
-
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
-    private static void DrawPhone(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m, float fit = 1f)
-    {
-        var BodyColor = Opaque(settings.Color("body"));
-        var ScreenColor = Opaque(settings.Color("screen"));
-        var PressedColor = Opaque(settings.Color("lit"));
-        var LatchedColor = Opaque(settings.Color("latched"));
-        var fingerColor = Color.FromArgb(settings.Color("fingers"));
-        var layout = scene.Layout;
-        var f = scene.Frame;
-
-        // The slab: the screen's shape (from the layout) plus a thin bezel.
-        float aspect = layout is { WidthPx: > 0, HeightPx: > 0 } ? (float)layout.WidthPx / layout.HeightPx : 20f / 9f;
-        bool portrait = aspect < 1f;
-        float longSide = 2.2f;
-        float sw = portrait ? longSide * aspect : longSide;
-        float sh = portrait ? longSide : longSide / aspect;
-        float bw = sw + 2 * Bezel, bh = sh + 2 * Bezel;
-
-        // Controller handles on the sides (as tall as the phone's short side held landscape, whichever way it's held).
-        bool handles = settings.Handles switch
-        {
-            OverlayHandles.Always => true,
-            OverlayHandles.Off => false,
-            _ => live && f.PadAttached,
-        };
-        var (hw, hh) = HandleDrawing.Size((portrait ? longSide * aspect : longSide / aspect) + 2 * Bezel);
-        // Size: fixed, so the slab (and its handles) fits the window however it is turned. Its bounding ball (radius R)
-        // seen from CameraZ in perspective spans R·C/√(C²−R²) at scale 1: that fills the window's
-        // shorter side, with a hair of margin for the edges' smoothing.
-        float radius = handles
-            ? MathF.Sqrt(MathF.Pow(bw + 2 * hw, 2) + MathF.Pow(Math.Max(bh, hh * (1 + 2 * HandleDrawing.ShoulderDepth)), 2)
-                + MathF.Pow(Thickness + 2 * HandleDrawing.ShoulderDepth * hh, 2)) / 2f
-            : MathF.Sqrt(bw * bw + bh * bh + Thickness * Thickness) / 2f;
-        float half = (Math.Min(area.Width, area.Height) / 2f - 2f) * fit;
-        float k = Math.Max(1f, half * MathF.Sqrt(CameraZ * CameraZ - radius * radius) / (CameraZ * radius));
-        var cx = area.X + area.Width / 2f;
-        var cy = area.Y + area.Height / 2f;
-
-        PointF Project((float X, float Y, float Z) p)
-        {
-            var v = Mul(m, p);
-            float s = k * CameraZ / (CameraZ - v.Z);
-            return new PointF(cx + v.X * s, cy - v.Y * s);
-        }
-
-        bool Faces((float X, float Y, float Z) at, (float X, float Y, float Z) normal)
-        {
-            var c = Mul(m, at);
-            var n = Mul(m, normal);
-            return n.X * -c.X + n.Y * -c.Y + n.Z * (CameraZ - c.Z) > 0;
-        }
-
-        float Shade((float X, float Y, float Z) normal)
-        {
-            var n = Mul(m, normal);
-            float d = n.X * Light.X + n.Y * Light.Y + n.Z * Light.Z;
-            return 0.4f + 0.6f * Math.Max(0f, d);
-        }
-
-        // The handles and the phone, back to front: a handle nearer than the phone goes after it.
-        var view = handles ? new HandleDrawing.View(Project, Faces, Shade) : default;
-        float zs = Thickness / 2f + 0.001f;
-        (float X, float Y, float Z) OnScreen(float u, float v) => ((u - 0.5f) * sw, (0.5f - v) * sh, zs);
-        if (DrawRealOnCard()) return;
-        if (DrawPhoneOnCard()) return;
-        if (handles)
-            for (int side = -1; side <= 1; side += 2)
-                if (!HandleDrawing.InFront(view, side, bw)) DrawHandle(g, side);
-        if (DrawBody(g)) DrawScreen(g, Project, 1f);
-        if (handles)
-            for (int side = -1; side <= 1; side += 2)
-                if (HandleDrawing.InFront(view, side, bw)) DrawHandle(g, side);
-
-        // The real look, through the graphics card: the phone's and controller's models lit as real ones, the screen's
-        // picture as below. False when the card can't (then the plain look).
-        bool DrawRealOnCard()
-        {
-            if (!settings.RealLook || g is not D2DCanvas d2 || d2.Gpu is not { } gpu || PhoneOnCpu || Gpu3D.LitStatus.Length > 0) return false;
-            var buf = scene.Buffers;
-            var st = RealLook.For(ref buf.Real, handles ? settings.HandleModel : null, sw, sh);
-            scene.Animating = RealLook.Step(st, live && handles ? f : null);
-            // Fixed size, so the models fit the window however they are turned (as the plain look's slab).
-            float reach = RealLook.Radius(st);
-            float kr = Math.Max(1f, half * MathF.Sqrt(CameraZ * CameraZ - reach * reach) / (CameraZ * reach));
-            float tScale = Math.Clamp(kr * 1.25f, 8f, 2048f / Math.Max(sw, sh));
-            int tw = Math.Max(8, (int)MathF.Ceiling(sw * tScale)), th = Math.Max(8, (int)MathF.Ceiling(sh * tScale));
-            try
-            {
-                var screenKey = ScreenKey(scene, settings, live, tw, th);
-                var panel = buf.ScreenPanel ??= new Gpu3D.Panel();
-                d2.OwnScene(panel);
-                if (!Equals(panel.Shown, screenKey))
-                {
-                    panel.Paint(gpu, tw, th, settings.Quality, 0, (cv, _) =>
-                        DrawScreen(cv, p => new PointF((p.X / sw + 0.5f) * tw, (0.5f - p.Y / sh) * th), tScale / Math.Max(kr, 1f)));
-                    panel.Shown = screenKey;
-                }
-                var body = Opaque(settings.Color("body"));
-                var handleColour = Opaque(settings.Color("handles"));
-                var lit = Opaque(settings.Color("handlesLit"));
-                int look = HashCode.Combine(HashCode.Combine(body.ToArgb(), handleColour.ToArgb(), lit.ToArgb(), aspect, handles, settings.HandleModel),
-                    kr, cx, cy, RealLook.Stamp(st), 1);
-                var key = new Gpu3D.Key(look, Gpu3D.TurnOf(m), area, panel.Shown.GetHashCode());
-                return Gpu3D.Draw(g, area, "phone-real", key, 0, (fr, _) =>
-                    RealLook.Draw(fr, st, m, new PointF(cx, cy), kr, CameraZ, panel, body, handleColour, lit));
-            }
-            catch (NotSupportedException)
-            {
-                PhoneOnCpu = true;
-                return false;
-            }
-        }
-
-        // Through the graphics card: the body and handles worked out here (a few dozen polygons) and drawn there; the
-        // screen drawn flat into a picture only when what is on it changes, then laid on the turned screen there.
-        bool DrawPhoneOnCard()
-        {
-            if (g is not D2DCanvas d2 || d2.Gpu is not { } gpu || PhoneOnCpu) return false;
-            var buf = scene.Buffers;
-            // The screen's picture: about as many pixels as the screen shows face on, a quarter more for sharp labels.
-            float tScale = Math.Clamp(k * 1.25f, 8f, 2048f / Math.Max(sw, sh));
-            int tw = Math.Max(8, (int)MathF.Ceiling(sw * tScale)), th = Math.Max(8, (int)MathF.Ceiling(sh * tScale));
-            try
-            {
-                var screenKey = ScreenKey(scene, settings, live, tw, th);
-                var panel = buf.ScreenPanel ??= new Gpu3D.Panel();
-                d2.OwnScene(panel);
-                if (!Equals(panel.Shown, screenKey))
-                {
-                    panel.Paint(gpu, tw, th, settings.Quality, 0, (cv, _) =>
-                        DrawScreen(cv, p => new PointF((p.X / sw + 0.5f) * tw, (0.5f - p.Y / sh) * th), tScale / Math.Max(k, 1f)));
-                    panel.Shown = screenKey;
-                }
-                int look = HashCode.Combine(HashCode.Combine(settings.Color("body"), settings.Color("handles"), settings.Color("handlesLit"), aspect, handles),
-                    k, cx, cy, live ? HashCode.Combine(f.PadButtons, f.PadL2Pull, f.PadR2Pull,
-                        f.PadSticks[0], f.PadSticks[1], f.PadSticks[2], f.PadSticks[3]) : 0); // the sticks move even while the pose holds still (a ratchet)
-                var key = new Gpu3D.Key(look, Gpu3D.TurnOf(m), area, panel.Shown.GetHashCode());
-                return Gpu3D.Draw(g, area, "phone", key, 0, (fr, _) =>
-                {
-                    var fc = buf.Flat ??= new FlatCanvas();
-                    fc.List.Clear();
-                    if (handles)
-                        for (int side = -1; side <= 1; side += 2)
-                            if (!HandleDrawing.InFront(view, side, bw)) DrawHandle(fc, side);
-                    bool front = DrawBody(fc);
-                    fr.Flat(fc.List);
-                    if (front)
-                    {
-                        var tl = OnScreen(0f, 0f);
-                        var br = OnScreen(1f, 1f);
-                        fr.Panel(panel, new(tl.X, tl.Y, zs), new(br.X, tl.Y, zs), new(br.X, br.Y, zs), new(tl.X, br.Y, zs), m, new PointF(cx, cy), k, CameraZ);
-                    }
-                    fc.List.Clear();
-                    if (handles)
-                        for (int side = -1; side <= 1; side += 2)
-                            if (HandleDrawing.InFront(view, side, bw)) DrawHandle(fc, side);
-                    fr.Flat(fc.List);
-                });
-            }
-            catch (NotSupportedException)
-            {
-                // Something only the CPU path can draw: phones keep to it.
-                PhoneOnCpu = true;
-                return false;
-            }
-        }
-
-        void DrawHandle(ICanvas cv, int side) => HandleDrawing.Draw(cv, view, side, bw, hw, hh, Thickness, live ? f : null,
-            Opaque(settings.Color("handles")), Opaque(settings.Color("handlesLit")), Idle, Math.Clamp(k * 0.008f, 1f, 3f));
-
-        // The slab: its sides, and its back (with the camera island) or its front with the bezel's camera. True when
-        // its front (the screen) faces the viewer.
-        bool DrawBody(ICanvas cv)
-        {
-            var buf = scene.Buffers;
-            // The slab's outline (rounded rectangle) in the screen's plane.
-            var outline = buf.Outline.Get(bw, bh, Math.Min(bw, bh) * 0.13f, 6);
-            float zf = Thickness / 2f, zb = -Thickness / 2f;
-            var front = DrawBuffers.Sized(ref buf.Front, outline.Length);
-            var back = DrawBuffers.Sized(ref buf.Back, outline.Length);
-            for (int i = 0; i < outline.Length; i++)
-            {
-                front[i] = Project((outline[i].X, outline[i].Y, zf));
-                back[i] = Project((outline[i].X, outline[i].Y, zb));
-            }
-            var quad = DrawBuffers.Sized(ref buf.Quad, 4);
-
-            // Sides: visible faces of a convex solid never overlap, so their order does not matter.
-            for (int i = 0; i < outline.Length; i++)
-            {
-                int j = (i + 1) % outline.Length;
-                var a = outline[i];
-                var b = outline[j];
-                var n = Normalize(b.Y - a.Y, a.X - b.X, 0f); // outward for a counter-clockwise outline
-                var mid = ((a.X + b.X) / 2, (a.Y + b.Y) / 2, 0f);
-                if (!Faces(mid, n)) continue;
-                var side = Tint(BodyColor, Shade(n) * 0.85f);
-                (quad[0], quad[1], quad[2], quad[3]) = (front[i], front[j], back[j], back[i]);
-                cv.FillPolygon(side, quad);
-                cv.DrawPolygon(side, 1f, quad); // hides hairline gaps between neighbours
-            }
-
-            if (!Faces((0, 0, zf), (0, 0, 1)))
-            {
-                // The back: the body and a camera island.
-                cv.FillPolygon(Tint(BodyColor, Shade((0, 0, -1))), back);
-                float cs = Math.Min(bw, bh) * 0.32f;
-                // Top left as seen from behind the phone held upright.
-                float ix = bw / 2 - cs * 0.8f;
-                float iy = bh / 2 - cs * 0.8f;
-                var islandShape = buf.IslandShape.Get(cs, cs, cs * 0.3f, 4);
-                var island = DrawBuffers.Sized(ref buf.Island, islandShape.Length);
-                for (int i = 0; i < islandShape.Length; i++) island[i] = Project((islandShape[i].X + ix, islandShape[i].Y + iy, zb - 0.002f));
-                cv.FillPolygon(Tint(Color.FromArgb(0x3A, 0x3F, 0x48), Shade((0, 0, -1))), island);
-                return false;
-            }
-
-            cv.FillPolygon(Tint(BodyColor, Shade((0, 0, 1))), front);
-            // The front camera: in the top bezel's middle (portrait) or the left one (landscape).
-            var camP = Project(portrait ? OnScreen(0.5f, -Bezel / 2 / sh) : OnScreen(-Bezel / 2 / sw, 0.5f));
-            float camR = Math.Max(1.2f, k * 0.012f);
-            cv.FillEllipse(Color.FromArgb(0x05, 0x06, 0x08), new RectangleF(camP.X - camR, camP.Y - camR, camR * 2, camR * 2));
-            return true;
-        }
-
-        // The screen and what is on it, drawn on g through Project (a point of the screen in the phone's frame to the
-        // picture), its strokes q times as wide as on the window (the card's screen picture is drawn finer).
-        void DrawScreen(ICanvas g, Func<(float X, float Y, float Z), PointF> Project, float q)
-        {
-            var buf = scene.Buffers;
-            PointF P(float u, float v) => Project(OnScreen(u, v));
-            // One delegate for every label this picture.
-            Func<float, float, PointF> project = P;
-
-            var screenShape = buf.ScreenShape.Get(sw, sh, Math.Min(sw, sh) * 0.09f, 6);
-            var screen = DrawBuffers.Sized(ref buf.Screen, screenShape.Length);
-            for (int i = 0; i < screenShape.Length; i++) screen[i] = Project((screenShape[i].X, screenShape[i].Y, zs));
-            g.FillPolygon(ScreenColor, screen);
-
-            // Control shapes are cut to the screen here, in pad coordinates, before projecting: a
-            // whole-pixel clip made outlines along the screen's edge flicker as its projected edge moved
-            // by fractions of a pixel. Cut a little inside the edge, so a whole stroke fits on the screen.
-            float penWidth = Math.Clamp(k * 0.008f, 1f, 3f);
-            float inset = (penWidth / 2f + 1.5f) / Math.Max(k, 1f);
-            penWidth *= q;
-            var screenUv = buf.ScreenUv(sw, sh, inset);
-            // Pad-space points (u, v) projected into an array of their own length, kept in buffers.
-            PointF[] ProjectInto(ref PointF[]? into, ReadOnlySpan<(float X, float Y)> pad)
-            {
-                var pts = DrawBuffers.Sized(ref into, pad.Length);
-                for (int i = 0; i < pad.Length; i++) pts[i] = P(pad[i].X, pad[i].Y);
-                return pts;
-            }
-
-            float pxW = layout is { WidthPx: > 0 } ? layout.WidthPx : 2400;
-            float pxH = layout is { HeightPx: > 0 } ? layout.HeightPx : 1080;
-            float fontPx = Math.Min(pxW, pxH) * LabelSize;
-
-            // The pad's button frames and bars, when they are for this layout: one per control at most.
-            var marks = live && layout != null && scene.Marks is { } ms && ms.LayoutVersion == layout.Version && ms.Marks.Count > 0 ? ms : null;
-            OverlayMark?[]? markOf = null;
-            OverlayMark? padMark = null;
-            if (marks != null)
-            {
-                markOf = new OverlayMark?[layout!.Controls.Count];
-                foreach (var mk in marks.Marks)
-                    if (mk.Control < 0) padMark = mk;
-                    else if (mk.Control < markOf.Length) markOf[mk.Control] = mk;
-                // The frames outside their buttons lie behind the buttons, as on the pad.
-                g.PushClip(screen);
-                for (int i = 0; i < markOf.Length; i++)
-                    if (markOf[i] is { Inside: false, Lines.Count: > 0 } mk) MarkDrawing.Frame(g, mk, marks, BoxOf(layout.Controls[i], pxW, pxH), true, pxW, pxH, project);
-                g.Pop();
-            }
-
-            if (layout != null)
-            {
-                // The control shapes cut to the screen: the same until the layout or the window's size changes.
-                var cuts = buf.ControlCuts(layout, pxW, pxH, screenUv);
-                for (int i = 0; i < layout.Controls.Count; i++)
-                {
-                    var c = layout.Controls[i];
-                    bool pressed = live && f.IsPressed(i);
-                    bool latched = live && !pressed && f.IsLatched(i);
-                    if (cuts[i] is not { } cut)
-                    {
-                        // Off the screen: no outline for its bars either.
-                        buf.Controls[i] = null;
-                        continue;
-                    }
-                    var pts = ProjectInto(ref buf.Controls[i], cut);
-                    float op = Math.Clamp(c.Opacity, 0f, 1f);
-                    if (c.Kind == OverlayControlKind.Display)
-                    {
-                        g.DrawPolygon(Color.FromArgb((int)(40 * op), 255, 255, 255), 1f, pts, dashed: true);
-                        continue;
-                    }
-                    var tint = pressed ? PressedColor : latched ? LatchedColor : Idle;
-                    if (pressed || latched) g.FillPolygon(Color.FromArgb((int)(0.25f * 255 * op), tint), pts);
-                    g.DrawPolygon(Color.FromArgb((int)(tint.A * op), tint), penWidth, pts);
-                    if (c.Kind == OverlayControlKind.Stick)
-                    {
-                        float knobX = 0f, knobY = 0f;
-                        if (live)
-                            for (int s = 0; s < f.StickCount; s++)
-                                if (f.StickIndex[s] == i) (knobX, knobY) = (f.StickXY[s * 2], f.StickXY[s * 2 + 1]);
-                        float kx = c.X + knobX * 0.6f * c.W / 2, ky = c.Y + knobY * 0.6f * c.H / 2;
-                        EllipseInto(buf.Round24, kx, ky, c.W / 5, c.H / 5);
-                        ClipConvex(buf.Round24, screenUv, buf.ClipOut, buf.ClipScratch);
-                        if (buf.ClipOut.Count >= 3)
-                            g.FillPolygon(Color.FromArgb((int)(0.6f * tint.A * op), tint), ProjectInto(ref buf.Knob, CollectionsMarshal.AsSpan(buf.ClipOut)));
-                    }
-                }
-            }
-
-            // Labels, trails and dots: cut by the screen's outline (text can't be cut by hand).
-            g.PushClip(screen);
-            if (layout != null)
-            {
-                for (int i = 0; i < layout.Controls.Count; i++)
-                {
-                    var c = layout.Controls[i];
-                    if (c.Kind is OverlayControlKind.Display or OverlayControlKind.Curve || c.Label.Length == 0) continue;
-                    // A frame in the button's middle takes its label's place.
-                    if (markOf?[i] is { Inside: true, Lines.Count: > 0 }) continue;
-                    float op = Math.Clamp(c.Opacity, 0f, 1f);
-                    DrawLabel(g, c.Label, c.X, c.Y, c.W * pxW, fontPx, pxW, pxH, project, Color.FromArgb((int)(255 * Math.Max(op, 0.5f)), 255, 255, 255));
-                }
-                if (layout.Layer.Length > 0)
-                    DrawLabel(g, layout.Layer, 0.5f, 0.05f, pxW * 0.6f, fontPx, pxW, pxH, project, Color.FromArgb(230, 255, 255, 255), pill: true);
-            }
-
-            // Curve frames' graphs, as the pad draws them.
-            if (live && layout != null && scene.Marks is { Curves.Count: > 0 } cm && cm.LayoutVersion == layout.Version)
-                foreach (var cv in cm.Curves)
-                    if (cv.Control < layout.Controls.Count && layout.Controls[cv.Control] is { Kind: OverlayControlKind.Curve } cc && buf.Controls[cv.Control] != null)
-                        CurveDrawing.Draw(g, cv, BoxOf(cc, pxW, pxH), cm.Dp, pxW, pxH, project, scene.CurveSpeeds, scene.CurvePeaks, cc.Opacity);
-
-            // Over the buttons, as the pad's sliders: the bars (cut by their button), sliders icons and the frames inside.
-            if (marks != null)
-            {
-                var whole = new RectangleF(0, 0, pxW, pxH);
-                if (padMark != null) MarkDrawing.Over(g, padMark, marks, whole, false, pxW, pxH, project, null);
-                for (int i = 0; i < markOf!.Length; i++)
-                    if (markOf[i] is { } mk && buf.Controls[i] is { } outline)
-                        MarkDrawing.Over(g, mk, marks, BoxOf(layout!.Controls[i], pxW, pxH), true, pxW, pxH, project, outline);
-            }
-
-            if (live && scene.Trails is { } trails)
-            {
-                // Each trail fades along its length: older points fainter and thinner.
-                float width = Math.Clamp(k * 0.02f, 1.5f, 6f) * q;
-                foreach (var t in trails.All)
-                {
-                    var pts = t.Points;
-                    for (int i = 1; i < pts.Count; i++)
-                    {
-                        float life = 1f - Math.Clamp((scene.NowTicks - pts[i].T) / (float)FingerTrails.LifeMs, 0f, 1f);
-                        if (life <= 0f) continue;
-                        g.DrawLine(Color.FromArgb((int)(fingerColor.A * 0.8f * life), fingerColor), width * (0.4f + 0.6f * life),
-                            P(pts[i - 1].U, pts[i - 1].V), P(pts[i].U, pts[i].V), round: true);
-                    }
-                }
-            }
-
-            if (live && settings.FingerDots)
-            {
-                var dot = Color.FromArgb((int)(fingerColor.A * 0.6f), fingerColor);
-                float r = 0.035f;
-                for (int i = 0; i < f.FingerCount; i++)
-                {
-                    EllipseInto(buf.Round16, f.Fingers[i * 2], f.Fingers[i * 2 + 1], r * pxH / pxW, r);
-                    g.FillPolygon(dot, ProjectInto(ref buf.Dot, buf.Round16));
-                }
-            }
-
-            string? note = !scene.Connected ? "Waiting for the phone"
-                : !live ? "Waiting for the phone's overlay data"
-                : !f.PadShown ? "The pad is not open"
-                : layout == null ? "Getting the layout" : null;
-            if (note != null)
-            {
-                g.FillPolygon(Color.FromArgb(150, 0, 0, 0), screen);
-                DrawLabel(g, note, 0.5f, 0.5f, pxW * 0.9f, fontPx * 1.3f, pxW, pxH, project, Color.FromArgb(230, 255, 255, 255));
-            }
-            g.Pop();
-        }
     }
 
     // A phone drawing the card can't do (FlatCanvas threw): phones are drawn on the CPU from then on.
