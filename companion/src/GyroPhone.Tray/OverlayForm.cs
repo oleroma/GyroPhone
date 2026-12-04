@@ -683,198 +683,268 @@ internal sealed class OverlayForm : Form
     private static readonly int[] PaintWidths = [512, 1024, 2048];
     private readonly uint[] _moveColors = new uint[6];
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void TickCore()
     {
         // A new OVERLAY that shows something new, a new layout, or now and then for the status: draw again.
         long age = _engine.OverlaySnapshot(_scene.Frame, _id, out var layout);
         var marks = Settings is { Kind: OverlayKind.Phone or OverlayKind.Keys } ? _engine.OverlayMarks : null;
-        // The Keys overlay's rows: new keys, or rows fading out, draw again.
-        // Kept until drawn: a frame-capped tick leaves it for the next one.
-        if (Settings is { Kind: OverlayKind.Keys } ks)
-        {
-            long t = Environment.TickCount64;
-            if (!ReferenceEquals(ks.KeysShown, _keysShownOf)) { _keysShownOf = ks.KeysShown; _keysShown = OverlayControls.Mask(ks.KeysShown); }
-            var view = _keysReader.Read(marks?.Keys, _scene.Frame, t, _keysShown);
-            if (_keys.Update(view, t, Math.Clamp(ks.KeysFadeMs, 0, 2000))) _keysUndrawn = true;
-        }
+        StepKeys(marks);
         bool fresh = age >= 0 && _scene.Frame.PhoneTimeUs != _lastTime;
         bool curveMoved = Settings is { Kind: OverlayKind.Phone } && StepCurveSpeeds(marks);
         long now = Environment.TickCount64;
-        if (now - _screenHzAt >= 2000)
-        {
-            _screenHzAt = now;
-            if (ScreenRate.Of(_hwnd) is > 0 and var hz) _screenHz = hz;
-        }
+        StepScreenRate(now);
         // Each frame goes into the trails once: a frame-capped tick leaves it fresh for the next one.
-        if (fresh && _scene.Frame.PhoneTimeUs != _lastTrailTime)
-        {
-            _lastTrailTime = _scene.Frame.PhoneTimeUs;
-            _trails.Add(_scene.Frame, now);
-            // The laser pointer: where the beam points now, as drawn.
-            if (Settings is { Kind: OverlayKind.Laser } ls)
-            {
-                // Draw each shot: firing paints its hits, not a Fire line.
-                _feedFire = (ls.LaserDraw || ls.LaserSnake) && _engine.OutputHeld(ls.LaserFire) && !(ls.LaserShotDraw && ls.LaserDraw);
-                _feedAim = (ls.LaserDraw || ls.LaserSnake) && _engine.OutputHeld(ls.LaserAim);
-                for (int i = 0; i < 6; i++) _moveColors[i] = unchecked((uint)ls.Color(OverlaySettings.LaserMoves[i]));
-                _feedSettings = ls;
-                _feedNow = now;
-                // Every pose the gyro made since the last frame (OVERLAY_SAMPLES), so a fast turn paints a smooth curve
-                // through all of them, not straight pieces from one frame's pose to the next. As the phone's.
-                int fed = 0;
-                if (ls.FollowsSamples && _engine.OverlayHistory(_id) is { } hist)
-                {
-                    if (!ReferenceEquals(hist, _history) || _historySeen > hist.Count)
-                    {
-                        _history = hist;
-                        _historySeen = hist.Count;
-                    }
-                    var self = this;
-                    long before = _historySeen;
-                    _historySeen = hist.Since(_historySeen, ref self, static (ref OverlayForm f, float w, float x, float y, float z, long ms) =>
-                    {
-                        var hf = f._historyFrame;
-                        hf.Flags = f._scene.Frame.Flags;
-                        hf.Qw = w; hf.Qx = x; hf.Qy = y; hf.Qz = z;
-                        f.FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(hf, f._feedSettings!), f._feedSettings!)), Math.Min(ms, f._feedNow));
-                    });
-                    fed = (int)(_historySeen - before);
-                }
-                // The pose as drawn (the newest sample's, or the frame's when the samples don't come).
-                if (fed == 0) FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, ls), ls)), now);
-                _zipFedAt = now;
-            }
-        }
-        // A zip back runs on with the clock, not the gyro: with no new frame this tick it is fed the beam as it was.
-        if (_laser.ZipWants && _zipFedAt != now && _feedSettings is { Kind: OverlayKind.Laser } && Settings is { Kind: OverlayKind.Laser } zs && age >= 0)
-        {
-            _feedSettings = zs;
-            _feedNow = now;
-            FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, zs), zs)), now);
-            _zipFedAt = now;
-        }
-        // A Clear displays mapping on the phone: the paint goes (the first count seen clears nothing).
-        if (age >= 0)
-        {
-            int presses = _scene.Frame.ClearPresses;
-            if (_clearPresses >= 0 && presses != _clearPresses)
-            {
-                _laser.Clear();
-                _dirty = true;
-            }
-            _clearPresses = presses;
-        }
-        bool laserFading = false;
-        if (Settings is { Kind: OverlayKind.Laser } lf)
-        {
-            _scene.Firing = _engine.OutputHeld(lf.LaserFire);
-            // Aiming eases in and out over AimEaseMs.
-            float goal = _engine.OutputHeld(lf.LaserAim) ? 1f : 0f;
-            float dt = _aimTicks == 0 ? 0f : Math.Clamp(now - _aimTicks, 0L, 100L);
-            _aimTicks = now;
-            if (_scene.Aim != goal)
-            {
-                float step = dt <= 0f ? 1f : dt / AimEaseMs;
-                _scene.Aim = goal > _scene.Aim ? Math.Min(goal, _scene.Aim + step) : Math.Max(goal, _scene.Aim - step);
-                laserFading = true;
-            }
-            // A crosshair or gun kicks on each shot with the gun's recoil and bounces back, its muzzle flash in time.
-            bool kicks = lf.LaserCrosshair || lf.LaserRifle;
-            var gun = lf.Gun();
-            // Draw each shot counts the shots on the Sphere look too.
-            bool shotDraw = lf.LaserShotDraw && lf.LaserDraw;
-            int kickMode = kicks || shotDraw ? lf.CrosshairKick : CrosshairKick.Off;
-            if (_kick.Step(now, _scene.Firing, kickMode, CrosshairKick.PeriodMs(lf.RpmOf(gun)), (kicks || shotDraw) && lf.CountsShots, gun.Recoil, gun.Pellets)) laserFading = true;
-            _scene.Kick = _kick.Value;
-            _scene.ShotAt = _kick.ShotAt;
-            // Simulate spread: how far off a shot lands now (radians, the gun's spread, bloomed).
-            float spread = lf.LaserSpread ? Math.Clamp(lf.SpreadOf(gun), 0f, 20f) * MathF.PI / 180f * (lf.LaserBloom ? _kick.Bloom : 1f) : 0f;
-            _scene.SpreadX = _kick.TowardX * spread;
-            _scene.SpreadY = _kick.TowardY * spread;
-            // Draw each shot: each new shot marks its hits (its pellets) where they land.
-            if (_kick.Shots != _laser.HitShots)
-            {
-                _laser.HitShots = _kick.Shots;
-                if (shotDraw && !_scene.Frame.RatchetHeld && age >= 0)
-                {
-                    var pm = LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, lf), lf);
-                    var beam = LaserTrace.Beam(pm);
-                    float half = Math.Clamp(lf.LaserFireBrush, 1, 20) * 0.6f / 2f * MathF.PI / 180f * (_kick.Pellets > 1 ? 0.5f : 1f);
-                    for (int i = 0; i < _kick.Pellets; i++)
-                    {
-                        var p = LaserTrace.ShotPoint(pm, beam, _kick.Offsets[i * 2] * spread, _kick.Offsets[i * 2 + 1] * spread);
-                        _laser.AddHit(p.X, p.Y, p.Z, half);
-                    }
-                    laserFading = true;
-                }
-            }
-            // A gun lowered when idle comes up while aiming or firing.
-            float up = !lf.LaserRifle || !lf.GunLowered || _scene.Firing || goal > 0f ? 1f : 0f;
-            float raised = 1f - _scene.Lower;
-            if (raised != up)
-            {
-                // Up quickly; down (straight from hip fire, as you let go) over Hip fire recovery, in step with it.
-                float lowerMs = up > raised ? AimEaseMs : Math.Clamp(lf.GunHipRecoverMs, 0, 2000);
-                float step = dt <= 0f || lowerMs <= 0f ? 1f : dt / lowerMs;
-                raised = up > raised ? Math.Min(up, raised + step) : Math.Max(up, raised - step);
-                _scene.Lower = 1f - raised;
-                laserFading = true;
-            }
-            // Hip fire: firing without aiming; letting go starts the recovery at once (the last kick plays out on top).
-            float hipGoal = lf.LaserRifle && _scene.Firing && goal == 0f ? 1f : 0f;
-            if (_scene.Hip != hipGoal)
-            {
-                // Into hip fire quickly; back out over Hip fire recovery.
-                float ms = hipGoal > _scene.Hip ? AimEaseMs : Math.Clamp(lf.GunHipRecoverMs, 0, 2000);
-                float step = dt <= 0f || ms <= 0f ? 1f : dt / ms;
-                _scene.Hip = hipGoal > _scene.Hip ? Math.Min(hipGoal, _scene.Hip + step) : Math.Max(hipGoal, _scene.Hip - step);
-                laserFading = true;
-            }
-        }
+        if (fresh && _scene.Frame.PhoneTimeUs != _lastTrailTime) FeedTrails(now);
+        FeedZip(age, now);
+        StepClearPresses(age);
+        bool laserFading = Settings is { Kind: OverlayKind.Laser } lf && StepLaser(lf, age, now);
         bool rested = StepRestFade(now);
         UpdateStats();
-        // A frame showing nothing new (a still phone's gyro noise) is passed over as drawn.
-        bool shows = fresh && ShowsNew(age);
-        if (fresh && !shows) _lastTime = _scene.Frame.PhoneTimeUs;
-        bool changed = _dirty || shows || age >= 0 && _scene.Frame.LayoutVersion != _lastLayout ||
-            !ReferenceEquals(layout, _scene.Layout) || !ReferenceEquals(marks, _scene.Marks) || _trails.Fading(now) || laserFading ||
-            _scene.Firing != _drawnFiring || LaserStamp() != _drawnLaser || GraphMoved() || _keysUndrawn || curveMoved ||
-            _scene.Animating;
-        // The FPS overlay shows nothing of the phone: it draws only on a change of its own settings, and 4 times a second.
-        bool isFps = Settings is { Kind: OverlayKind.Fps };
-        // The 60 s graphs (FPS, Connection, System) all step on when the shared grid's second does, together.
-        bool stepped = Settings is { PoseFree: true } && GyroPhone.Host.Perf.SecondGrid.Newest(GyroPhone.Host.Abstractions.StopwatchClock.Instance.NowUs) != _drawnGridSecond;
-        if (isFps) changed = _dirty || stepped || now - _lastDrawTicks >= FpsDrawing.EveryMs;
-        // The Connection overlay likewise: twice a second, enough for its "● DIAG" time.
-        if (Settings is { Kind: OverlayKind.Link })
-        {
-            isFps = true;
-            changed = _dirty || stepped || now - _lastDrawTicks >= LinkDrawing.EveryMs;
-        }
-        // The System overlay draws when its grid second steps on or a new reading comes, or its settings change.
-        if (Settings is { Kind: OverlayKind.System })
-        {
-            isFps = true;
-            changed = _dirty || stepped || (SystemSource?.Invoke().Version ?? -1) != _drawnSystem;
-            // Nothing else it shows changes: no status redraws.
-            if (!changed) return;
-        }
-        // Busy keeps the pacer at the screen's rate; the FPS overlay's own 4 pictures a second don't.
-        if (_dirty || fresh || changed && !isFps) Volatile.Write(ref _busyAt, now);
-        if (!changed && now - _lastDrawTicks < 500) return;
-        // The status every 500 ms: not while it shows no phone and still shows the same "Waiting for the phone".
-        if (!changed && !_drawnLive && !(_engine.Connected && age is >= 0 and < 1_500_000) && _engine.Connected == _scene.Connected) return;
-        // Faded out by "Fade when phone rests": a few pictures a second at most. Any input or movement
-        // ends the rest, and the next tick draws at once.
-        if (rested && !_dirty && !laserFading && now - _lastDrawTicks < OverlayPacing.RestedFrameMs) return;
-        // Frame-rate cap, in whole refreshes of this window's screen (a little early, so it never skips one).
-        int fps = MaxFps;
-        if (fps > 0 && !_dirty && _clock.Elapsed.TotalMilliseconds - _lastDrawAt < OverlayPacing.MinGapMs(_screenHz, fps)) return;
+        if (!ShouldDraw(age, fresh, now, layout, marks, curveMoved, laserFading, rested)) return;
         _scene.FrameAgeUs = age;
         _scene.Layout = layout;
         _scene.Marks = marks;
         Render();
+    }
+
+    /// <summary>
+    /// The Keys overlay's rows: new keys, or rows fading out, draw again.
+    /// Kept until drawn: a frame-capped tick leaves it for the next one.
+    /// </summary>
+    private void StepKeys(OverlayMarks? marks)
+    {
+        if (Settings is not { Kind: OverlayKind.Keys } ks) return;
+        long t = Environment.TickCount64;
+        if (!ReferenceEquals(ks.KeysShown, _keysShownOf)) { _keysShownOf = ks.KeysShown; _keysShown = OverlayControls.Mask(ks.KeysShown); }
+        var view = _keysReader.Read(marks?.Keys, _scene.Frame, t, _keysShown);
+        if (_keys.Update(view, t, Math.Clamp(ks.KeysFadeMs, 0, 2000))) _keysUndrawn = true;
+    }
+
+    /// <summary>The window's screen's refresh rate, read again every 2 s (it moves with the window).</summary>
+    private void StepScreenRate(long now)
+    {
+        if (now - _screenHzAt < 2000) return;
+        _screenHzAt = now;
+        if (ScreenRate.Of(_hwnd) is > 0 and var hz) _screenHz = hz;
+    }
+
+    /// <summary>A new frame into the fingers' trails, and for the laser pointer, where the beam points now, as drawn.</summary>
+    private void FeedTrails(long now)
+    {
+        _lastTrailTime = _scene.Frame.PhoneTimeUs;
+        _trails.Add(_scene.Frame, now);
+        if (Settings is not { Kind: OverlayKind.Laser } ls) return;
+        // Draw each shot: firing paints its hits, not a Fire line.
+        _feedFire = (ls.LaserDraw || ls.LaserSnake) && _engine.OutputHeld(ls.LaserFire) && !(ls.LaserShotDraw && ls.LaserDraw);
+        _feedAim = (ls.LaserDraw || ls.LaserSnake) && _engine.OutputHeld(ls.LaserAim);
+        for (int i = 0; i < 6; i++) _moveColors[i] = unchecked((uint)ls.Color(OverlaySettings.LaserMoves[i]));
+        _feedSettings = ls;
+        _feedNow = now;
+        // The pose as drawn (the newest sample's, or the frame's when the samples don't come).
+        if (FeedSamples(ls) == 0) FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, ls), ls)), now);
+        _zipFedAt = now;
+    }
+
+    /// <summary>
+    /// Every pose the gyro made since the last frame (OVERLAY_SAMPLES), so a fast turn paints a smooth curve
+    /// through all of them, not straight pieces from one frame's pose to the next. As the phone's. How many it fed.
+    /// </summary>
+    private int FeedSamples(OverlaySettings ls)
+    {
+        if (!ls.FollowsSamples || _engine.OverlayHistory(_id) is not { } hist) return 0;
+        if (!ReferenceEquals(hist, _history) || _historySeen > hist.Count)
+        {
+            _history = hist;
+            _historySeen = hist.Count;
+        }
+        var self = this;
+        long before = _historySeen;
+        _historySeen = hist.Since(_historySeen, ref self, static (ref OverlayForm f, float w, float x, float y, float z, long ms) =>
+        {
+            var hf = f._historyFrame;
+            hf.Flags = f._scene.Frame.Flags;
+            hf.Qw = w; hf.Qx = x; hf.Qy = y; hf.Qz = z;
+            f.FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(hf, f._feedSettings!), f._feedSettings!)), Math.Min(ms, f._feedNow));
+        });
+        return (int)(_historySeen - before);
+    }
+
+    /// <summary>A zip back runs on with the clock, not the gyro: with no new frame this tick it is fed the beam as it was.</summary>
+    private void FeedZip(long age, long now)
+    {
+        if (!_laser.ZipWants || _zipFedAt == now || _feedSettings is not { Kind: OverlayKind.Laser } || Settings is not { Kind: OverlayKind.Laser } zs || age < 0) return;
+        _feedSettings = zs;
+        _feedNow = now;
+        FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, zs), zs)), now);
+        _zipFedAt = now;
+    }
+
+    /// <summary>A Clear displays mapping on the phone: the paint goes (the first count seen clears nothing).</summary>
+    private void StepClearPresses(long age)
+    {
+        if (age < 0) return;
+        int presses = _scene.Frame.ClearPresses;
+        if (_clearPresses >= 0 && presses != _clearPresses)
+        {
+            _laser.Clear();
+            _dirty = true;
+        }
+        _clearPresses = presses;
+    }
+
+    /// <summary>
+    /// The laser pointer's gun and crosshair this tick: firing, aiming eased in and out, the kick and its spread, each
+    /// shot's hits, the gun lowered and hip fire. True while any of them still moves (draw again).
+    /// </summary>
+    private bool StepLaser(OverlaySettings lf, long age, long now)
+    {
+        _scene.Firing = _engine.OutputHeld(lf.LaserFire);
+        // Aiming eases in and out over AimEaseMs.
+        float goal = _engine.OutputHeld(lf.LaserAim) ? 1f : 0f;
+        float dt = _aimTicks == 0 ? 0f : Math.Clamp(now - _aimTicks, 0L, 100L);
+        _aimTicks = now;
+        bool fading = false;
+        if (_scene.Aim != goal)
+        {
+            _scene.Aim = Ease(_scene.Aim, goal, dt, AimEaseMs);
+            fading = true;
+        }
+        fading |= StepKick(lf, age, now);
+        fading |= StepLower(lf, goal, dt);
+        fading |= StepHip(lf, goal, dt);
+        return fading;
+    }
+
+    /// <summary><paramref name="value"/> moved toward <paramref name="goal"/> by <paramref name="dt"/> of <paramref name="ms"/> (all the way with no time or no easing).</summary>
+    private static float Ease(float value, float goal, float dt, float ms)
+    {
+        float step = dt <= 0f || ms <= 0f ? 1f : dt / ms;
+        return goal > value ? Math.Min(goal, value + step) : Math.Max(goal, value - step);
+    }
+
+    /// <summary>
+    /// A crosshair or gun kicks on each shot with the gun's recoil and bounces back, its muzzle flash in time; Simulate
+    /// spread aims it off; Draw each shot marks each new shot's hits. True while it moves or a shot landed.
+    /// </summary>
+    private bool StepKick(OverlaySettings lf, long age, long now)
+    {
+        bool kicks = lf.LaserCrosshair || lf.LaserRifle;
+        var gun = lf.Gun();
+        // Draw each shot counts the shots on the Sphere look too.
+        bool shotDraw = lf.LaserShotDraw && lf.LaserDraw;
+        int kickMode = kicks || shotDraw ? lf.CrosshairKick : CrosshairKick.Off;
+        bool moving = _kick.Step(now, _scene.Firing, kickMode, CrosshairKick.PeriodMs(lf.RpmOf(gun)), (kicks || shotDraw) && lf.CountsShots, gun.Recoil, gun.Pellets);
+        _scene.Kick = _kick.Value;
+        _scene.ShotAt = _kick.ShotAt;
+        // Simulate spread: how far off a shot lands now (radians, the gun's spread, bloomed).
+        float spread = lf.LaserSpread ? Math.Clamp(lf.SpreadOf(gun), 0f, 20f) * MathF.PI / 180f * (lf.LaserBloom ? _kick.Bloom : 1f) : 0f;
+        _scene.SpreadX = _kick.TowardX * spread;
+        _scene.SpreadY = _kick.TowardY * spread;
+        if (_kick.Shots == _laser.HitShots) return moving;
+        _laser.HitShots = _kick.Shots;
+        if (!shotDraw || _scene.Frame.RatchetHeld || age < 0) return moving;
+        AddShotHits(lf, spread);
+        return true;
+    }
+
+    /// <summary>Draw each shot: the new shot's hits (its pellets) where they land.</summary>
+    private void AddShotHits(OverlaySettings lf, float spread)
+    {
+        var pm = LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, lf), lf);
+        var beam = LaserTrace.Beam(pm);
+        float half = Math.Clamp(lf.LaserFireBrush, 1, 20) * 0.6f / 2f * MathF.PI / 180f * (_kick.Pellets > 1 ? 0.5f : 1f);
+        for (int i = 0; i < _kick.Pellets; i++)
+        {
+            var p = LaserTrace.ShotPoint(pm, beam, _kick.Offsets[i * 2] * spread, _kick.Offsets[i * 2 + 1] * spread);
+            _laser.AddHit(p.X, p.Y, p.Z, half);
+        }
+    }
+
+    /// <summary>
+    /// A gun lowered when idle comes up while aiming or firing: up quickly; down (straight from hip fire, as you let go)
+    /// over Hip fire recovery, in step with it. True while it moves.
+    /// </summary>
+    private bool StepLower(OverlaySettings lf, float aimGoal, float dt)
+    {
+        float up = !lf.LaserRifle || !lf.GunLowered || _scene.Firing || aimGoal > 0f ? 1f : 0f;
+        float raised = 1f - _scene.Lower;
+        if (raised == up) return false;
+        float lowerMs = up > raised ? AimEaseMs : Math.Clamp(lf.GunHipRecoverMs, 0, 2000);
+        _scene.Lower = 1f - Ease(raised, up, dt, lowerMs);
+        return true;
+    }
+
+    /// <summary>
+    /// Hip fire: firing without aiming; letting go starts the recovery at once (the last kick plays out on top). Into hip
+    /// fire quickly; back out over Hip fire recovery. True while it moves.
+    /// </summary>
+    private bool StepHip(OverlaySettings lf, float aimGoal, float dt)
+    {
+        float hipGoal = lf.LaserRifle && _scene.Firing && aimGoal == 0f ? 1f : 0f;
+        if (_scene.Hip == hipGoal) return false;
+        float ms = hipGoal > _scene.Hip ? AimEaseMs : Math.Clamp(lf.GunHipRecoverMs, 0, 2000);
+        _scene.Hip = Ease(_scene.Hip, hipGoal, dt, ms);
+        return true;
+    }
+
+    /// <summary>
+    /// Whether this tick draws a picture: something it shows changed (or the stat overlays' own pace), within the
+    /// status redraws, the rested pace and the frame-rate cap. Marks the window busy and a still frame as drawn.
+    /// </summary>
+    private bool ShouldDraw(long age, bool fresh, long now, OverlayLayout? layout, OverlayMarks? marks, bool curveMoved, bool laserFading, bool rested)
+    {
+        bool changed = Changed(age, fresh, now, layout, marks, curveMoved, laserFading);
+        if (StatPace(now) is { } statChanged)
+        {
+            changed = statChanged;
+            // The System overlay: nothing else it shows changes: no status redraws.
+            if (!changed && Settings is { Kind: OverlayKind.System }) return false;
+        }
+        bool isStat = Settings is { Kind: OverlayKind.Fps or OverlayKind.Link or OverlayKind.System };
+        // Busy keeps the pacer at the screen's rate; the stat overlays' own few pictures a second don't.
+        if (_dirty || fresh || changed && !isStat) Volatile.Write(ref _busyAt, now);
+        if (!changed && now - _lastDrawTicks < 500) return false;
+        // The status every 500 ms: not while it shows no phone and still shows the same "Waiting for the phone".
+        if (!changed && !_drawnLive && !(_engine.Connected && age is >= 0 and < 1_500_000) && _engine.Connected == _scene.Connected) return false;
+        // Faded out by "Fade when phone rests": a few pictures a second at most. Any input or movement
+        // ends the rest, and the next tick draws at once.
+        if (rested && !_dirty && !laserFading && now - _lastDrawTicks < OverlayPacing.RestedFrameMs) return false;
+        // Frame-rate cap, in whole refreshes of this window's screen (a little early, so it never skips one).
+        int fps = MaxFps;
+        return fps <= 0 || _dirty || _clock.Elapsed.TotalMilliseconds - _lastDrawAt >= OverlayPacing.MinGapMs(_screenHz, fps);
+    }
+
+    /// <summary>
+    /// Whether anything the picture shows changed since it was drawn. A new frame showing nothing new (a still phone's
+    /// gyro noise) is passed over as drawn.
+    /// </summary>
+    private bool Changed(long age, bool fresh, long now, OverlayLayout? layout, OverlayMarks? marks, bool curveMoved, bool laserFading)
+    {
+        bool shows = fresh && ShowsNew(age);
+        if (fresh && !shows) _lastTime = _scene.Frame.PhoneTimeUs;
+        return _dirty || shows || age >= 0 && _scene.Frame.LayoutVersion != _lastLayout ||
+            !ReferenceEquals(layout, _scene.Layout) || !ReferenceEquals(marks, _scene.Marks) || _trails.Fading(now) || laserFading ||
+            _scene.Firing != _drawnFiring || LaserStamp() != _drawnLaser || GraphMoved() || _keysUndrawn || curveMoved ||
+            _scene.Animating;
+    }
+
+    /// <summary>
+    /// The stat overlays show nothing of the phone, so they draw at their own pace (null for the others): the FPS
+    /// overlay on a change of its own settings and 4 times a second, the Connection overlay twice a second (enough for
+    /// its "● DIAG" time), the System overlay when a new reading comes; all three when the shared grid's second steps on
+    /// (their 60 s graphs step together).
+    /// </summary>
+    private bool? StatPace(long now)
+    {
+        var s = Settings;
+        if (s is not { Kind: OverlayKind.Fps or OverlayKind.Link or OverlayKind.System }) return null;
+        bool stepped = s is { PoseFree: true } && GyroPhone.Host.Perf.SecondGrid.Newest(GyroPhone.Host.Abstractions.StopwatchClock.Instance.NowUs) != _drawnGridSecond;
+        return s.Kind switch
+        {
+            OverlayKind.Fps => _dirty || stepped || now - _lastDrawTicks >= FpsDrawing.EveryMs,
+            OverlayKind.Link => _dirty || stepped || now - _lastDrawTicks >= LinkDrawing.EveryMs,
+            _ => _dirty || stepped || (SystemSource?.Invoke().Version ?? -1) != _drawnSystem,
+        };
     }
 
     /// <summary>
