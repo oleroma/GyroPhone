@@ -711,9 +711,66 @@ fn error_text(e: &std::io::Error) -> String {
     format!("{:?}: {e}", e.kind())
 }
 
+/// The host key loaded (or made), else why not and whether it is tried again.
+struct HostKeyLoad {
+    host_key: Option<crate::crypto::P256>,
+    key_error: Option<String>,
+    key_retrying: bool,
+}
+
+fn load_host_key(key_files: &KeyFiles, p: &Platform, host_name: &str) -> HostKeyLoad {
+    match key_files.load_or_create_host_key(&*p.protector, host_name, &*p.log) {
+        Ok(k) => HostKeyLoad { host_key: Some(k), key_error: None, key_retrying: false },
+        Err(KeyError::Io(e)) => {
+            // Access refused stays refused; anything else (the file held by another program) is tried again.
+            let key_retrying = e.kind() != std::io::ErrorKind::PermissionDenied;
+            let text = error_text(&e);
+            (p.log)(&format!("key file pairing off: {text}{}", if key_retrying { "; retrying in the background" } else { "" }));
+            HostKeyLoad { host_key: None, key_error: Some(text), key_retrying }
+        }
+    }
+}
+
+/// The engine's side that the input host's threads share (events, status, the delivery probe).
+fn new_core(p: &Platform) -> Arc<Core> {
+    Arc::new_cyclic(|me| Core {
+        log: p.log.clone(),
+        input_log: p.input_log.clone(),
+        clock: p.clock.clone(),
+        out: EventOutbox::new(),
+        engine: OnceLock::new(),
+        overlay_wake: p.overlay_wake.clone(),
+        status_queued: AtomicBool::new(false),
+        status_wake: Signal::new(false),
+        probe_factory: p.delivery_probe.clone(),
+        probe_gate: Mutex::new(ProbeState::default()),
+        diag_on: AtomicBool::new(false),
+        moves: RwLock::new(MoveRoute::default()),
+        flight_dir: p.held_path.parent().map(|d| d.join("logs")).unwrap_or_default(),
+        me: me.clone(),
+    })
+}
+
+/// The Diagnostics record, with the delivery probe's line each second while Diagnostics is on.
+fn new_recorder(core: &Arc<Core>) -> InputRecorder {
+    let mut recorder = InputRecorder::new();
+    let for_note = Arc::downgrade(core);
+    recorder.second_note = Some(Box::new(move || {
+        let core = for_note.upgrade()?;
+        // Asked every second either way: it also rolls the probe's second. A Delivery test alone adds
+        // nothing to the log.
+        let text = core.moves.read().unwrap_or_else(|e| e.into_inner()).probe.as_ref().and_then(|p| p.second_text());
+        if core.diag_on.load(Ordering::Relaxed) {
+            text
+        } else {
+            None
+        }
+    }));
+    recorder
+}
+
 impl InputHost {
     /// Starts the input process. Err: settings.json stayed locked (the companion says so).
-    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
     pub fn start(p: Platform, long_wait: bool) -> Result<Arc<InputHost>, LoadError> {
         let log = p.log.clone();
         log(&format!("input {} starting, elevated {}, pid {}", p.version, p.elevated, p.pid));
@@ -725,40 +782,13 @@ impl InputHost {
             Arc::new(KeyMouseRouter::new(p.send_input.clone(), p.input_driver.clone(), settings.use_input_driver, log.clone()));
         let (pad, pad_error) = (p.pads)();
         let key_files = Arc::new(KeyFiles::new(p.keys_dir.clone(), locked_wait_ms));
-        let mut key_error = None;
-        let mut key_retrying = false;
-        let host_key = match key_files.load_or_create_host_key(&*p.protector, &settings.host_name, &*log) {
-            Ok(k) => Some(k),
-            Err(KeyError::Io(e)) => {
-                // Access refused stays refused; anything else (the file held by another program) is tried again.
-                key_retrying = e.kind() != std::io::ErrorKind::PermissionDenied;
-                let text = error_text(&e);
-                log(&format!("key file pairing off: {text}{}", if key_retrying { "; retrying in the background" } else { "" }));
-                key_error = Some(text);
-                None
-            }
-        };
+        let HostKeyLoad { host_key, key_error, key_retrying } = load_host_key(&key_files, &p, &settings.host_name);
 
         // The memory the companion maps (kept from a run that crashed while the companion held it: nothing held
         // now).
         p.region.held().reset();
 
-        let core = Arc::new_cyclic(|me| Core {
-            log: log.clone(),
-            input_log: p.input_log.clone(),
-            clock: p.clock.clone(),
-            out: EventOutbox::new(),
-            engine: OnceLock::new(),
-            overlay_wake: p.overlay_wake.clone(),
-            status_queued: AtomicBool::new(false),
-            status_wake: Signal::new(false),
-            probe_factory: p.delivery_probe.clone(),
-            probe_gate: Mutex::new(ProbeState::default()),
-            diag_on: AtomicBool::new(false),
-            moves: RwLock::new(MoveRoute::default()),
-            flight_dir: p.held_path.parent().map(|d| d.join("logs")).unwrap_or_default(),
-            me: me.clone(),
-        });
+        let core = new_core(&p);
         let diagnostics = settings.diagnostics;
         let usb_direct = settings.usb_direct;
         let host_name = settings.host_name.clone();
@@ -783,20 +813,7 @@ impl InputHost {
         );
         let _ = core.engine.set(engine.clone());
 
-        let mut recorder = InputRecorder::new();
-        let for_note = Arc::downgrade(&core);
-        recorder.second_note = Some(Box::new(move || {
-            let core = for_note.upgrade()?;
-            // Asked every second either way: it also rolls the probe's second. A Delivery test alone adds
-            // nothing to the log.
-            let text = core.moves.read().unwrap_or_else(|e| e.into_inner()).probe.as_ref().and_then(|p| p.second_text());
-            if core.diag_on.load(Ordering::Relaxed) {
-                text
-            } else {
-                None
-            }
-        }));
-        engine.set_recorder(Some(recorder));
+        engine.set_recorder(Some(new_recorder(&core)));
         engine.set_stall_sleep(p.tick_sleep.clone());
         if let Some(pc_pad) = &p.pc_pad {
             engine.set_pc_pad(pc_pad.clone());

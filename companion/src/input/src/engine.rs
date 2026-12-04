@@ -333,6 +333,15 @@ impl Trace {
 }
 
 /// What the keep-awake thread needs, kept apart from the engine lock so it never holds up input.
+/// One flush's mouse move and wheel (hi-res units).
+#[derive(Clone, Copy, Default)]
+struct Movement {
+    dx: i32,
+    dy: i32,
+    dw: i32,
+    dh: i32,
+}
+
 #[derive(Default)]
 struct KeepAwakeView {
     tx: Option<SessionSender>,
@@ -690,12 +699,34 @@ impl Drop for Guard<'_> {
     }
 }
 
+/// The engine's lock-free side, read without its lock (the pad thread, the watchdog, rumble).
+fn new_free(pad: &Arc<dyn PadSink>) -> Arc<Free> {
+    Arc::new(Free {
+        holder: AtomicU8::new(0),
+        injected: InjectedView::new(),
+        catching_up: AtomicBool::new(false),
+        watchdog_idle: AtomicBool::new(false),
+        link_test_until_us: AtomicI64::new(i64::MIN),
+        capture_on: AtomicBool::new(false),
+        rumble_next: AtomicI32::new(0),
+        keep_awake_wake: Signal::new(false),
+        tick_wake: Signal::new(false),
+        pad_idle: Signal::new(true),
+        keep_awake: Mutex::new(KeepAwakeView::default()),
+        pc_side: AtomicU64::new(0),
+        pad_now: Mutex::new(pad.clone()),
+        diag_apply_queued: AtomicBool::new(false),
+        move_watch: AtomicBool::new(false),
+    })
+}
+
 // =====================================================================================================================
 // The public face
 // =====================================================================================================================
 
 impl HostEngine {
-    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
+    // One struct literal: every field of the engine's state is set here, in one place.
+    #[allow(clippy::too_many_lines)]
     pub fn new(
         mut settings: HostSettings,
         pad: Arc<dyn PadSink>,
@@ -708,23 +739,7 @@ impl HostEngine {
         settings.normalize();
         let settings_dirty = settings.serialize() != before;
         let trace = Arc::new(Trace::new(shared.debug()));
-        let free = Arc::new(Free {
-            holder: AtomicU8::new(0),
-            injected: InjectedView::new(),
-            catching_up: AtomicBool::new(false),
-            watchdog_idle: AtomicBool::new(false),
-            link_test_until_us: AtomicI64::new(i64::MIN),
-            capture_on: AtomicBool::new(false),
-            rumble_next: AtomicI32::new(0),
-            keep_awake_wake: Signal::new(false),
-            tick_wake: Signal::new(false),
-            pad_idle: Signal::new(true),
-            keep_awake: Mutex::new(KeepAwakeView::default()),
-            pc_side: AtomicU64::new(0),
-            pad_now: Mutex::new(pad.clone()),
-            diag_apply_queued: AtomicBool::new(false),
-            move_watch: AtomicBool::new(false),
-        });
+        let free = new_free(&pad);
         let slot_free = free.clone();
         let slot_fn: Arc<dyn Fn() -> i32 + Send + Sync> = Arc::new(move || {
             // The slot question may block briefly: asked with the sink's own handle, outside every lock.
@@ -874,21 +889,7 @@ impl HostEngine {
             inner.trace_set_on(true, "on since the last run");
         }
         pad.set_rumble_handler(Some(rumble_handler(&free)));
-        for i in 0..inner.settings.paired_phones.len() {
-            let p = &inner.settings.paired_phones[i];
-            let id: Option<Id> = p.phone_id.as_slice().try_into().ok();
-            match (id, inner.protector.unprotect(&p.protected_key)) {
-                (Some(id), Some(key)) => {
-                    let name = p.name.clone();
-                    inner.phones.retain(|c| c.id != id);
-                    inner.phones.push(CodePhone { id, name, pair_key: Zeroizing::new(key) });
-                }
-                _ => {
-                    let line = format!("paired phone '{}' key unreadable; pair it again", p.name);
-                    inner.log(line);
-                }
-            }
-        }
+        inner.load_code_phones();
         let diag = inner.settings.diagnostics;
         let engine = Arc::new_cyclic(|me| HostEngine {
             me: me.clone(),
@@ -1893,6 +1894,25 @@ fn edges_differ(a: &StateFrame, b: &StateFrame) -> bool {
 // =====================================================================================================================
 
 impl Inner {
+    /// The phones paired with a code, their keys unprotected; one that can't be read is left out and logged.
+    fn load_code_phones(&mut self) {
+        for i in 0..self.settings.paired_phones.len() {
+            let p = &self.settings.paired_phones[i];
+            let id: Option<Id> = p.phone_id.as_slice().try_into().ok();
+            match (id, self.protector.unprotect(&p.protected_key)) {
+                (Some(id), Some(key)) => {
+                    let name = p.name.clone();
+                    self.phones.retain(|c| c.id != id);
+                    self.phones.push(CodePhone { id, name, pair_key: Zeroizing::new(key) });
+                }
+                _ => {
+                    let line = format!("paired phone '{}' key unreadable; pair it again", p.name);
+                    self.log(line);
+                }
+            }
+    }
+    }
+
     fn log(&mut self, message: impl Into<String>) {
         let message = message.into();
         if self.trace.enabled() {
@@ -2017,93 +2037,14 @@ impl Inner {
 
     // ---- rx path ---------------------------------------------------------------------------------------------
 
-    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
     fn handle(&mut self, d: &[u8], from: SocketAddr, now_us: i64) {
-        if d.len() < wire::HEADER || d[0] != wire::MAGIC0 || d[1] != wire::MAGIC1 {
-            self.dropped += 1;
-            return;
-        }
-        if d[2] != wire::VERSION {
-            self.dropped += 1;
-            self.send_error(error_code::VERSION, d.len(), from, now_us);
+        if !self.frame_fits(d, from, now_us) {
             return;
         }
         let ptype = d[3];
-        if packet::size(ptype) != Some(d.len()) || d.len() > wire::MAX_DATAGRAM {
-            self.dropped += 1;
+        if self.handle_unsealed(ptype, d, from, now_us) {
             return;
         }
-        let mut reply = [0u8; wire::MAX_DATAGRAM];
-
-        match ptype {
-            packet::DISCOVER => {
-                if let Some(disc) = codec::decode_discover(d) {
-                    let n = self.announce(&disc, now_us, &mut reply);
-                    self.reply(&reply[..n], from);
-                }
-                return;
-            }
-            packet::PAIR_START => {
-                match codec::decode_pair_start(d) {
-                    Some(m) => {
-                        let n = self.pairing.on_start(&m, &self.settings.host_id, &self.settings.host_name, now_us, &mut reply, ipv4_key(from));
-                        self.reply_pairing(&reply[..n], from);
-                    }
-                    None => self.dropped += 1,
-                }
-                return;
-            }
-            packet::PAIR_REVEAL => {
-                if let Some(m) = codec::decode_pair_reveal(d) {
-                    let n = self.pairing.on_reveal(&m, now_us, &mut reply);
-                    self.reply_pairing(&reply[..n], from);
-                }
-                return;
-            }
-            packet::PAIR_CONFIRM => {
-                if let Some(m) = codec::decode_pair_confirm(d) {
-                    let n = self.pairing.on_confirm(&m, now_us, &mut reply);
-                    self.reply_pairing(&reply[..n], from);
-                }
-                return;
-            }
-            packet::HELLO => {
-                self.on_hello(d, from, now_us);
-                return;
-            }
-            packet::LINK_TEST_CTL => {
-                // Only a program on this PC may start one (tools/link-test.sh); anything else is dropped.
-                if from_this_pc(from) {
-                    self.set_link_test(le::u16(d, wire::HEADER) as i32, "asked on this PC");
-                } else {
-                    self.dropped += 1;
-                }
-                return;
-            }
-            packet::LOG_CTL => {
-                // Diagnostics' switches, for an agent on this PC (tools/gp-log.sh); loopback only.
-                if !from_this_pc(from) {
-                    self.dropped += 1;
-                    return;
-                }
-                match d[12] {
-                    wire::LOG_CTL_DIAGNOSTICS => self.set_diagnostics(d[13] != 0, "tools/gp-log.sh on this PC"),
-                    wire::LOG_CTL_SAVE => self.save_diagnostics(),
-                    wire::LOG_CTL_KEEP => self.set_diagnostics_minutes(d[13] as i32),
-                    _ => self.dropped += 1,
-                }
-                return;
-            }
-            packet::KEY_ENROLL => {
-                match codec::decode_key_enroll(d) {
-                    Some(e) => self.on_key_enroll(d, &e, from, now_us),
-                    None => self.dropped += 1,
-                }
-                return;
-            }
-            _ => {}
-        }
-
         if !packet::is_phone_to_host_sealed(ptype) {
             self.dropped += 1; // host-to-phone types are never accepted here
             return;
@@ -2112,34 +2053,10 @@ impl Inner {
             self.dropped += 1;
             return;
         };
-
         let sid = le::u32(d, 4);
         let mut plain_buf = [0u8; wire::MAX_DATAGRAM];
-        let promoted = {
-            let Some(s) = self.sessions.find_mut(sid) else {
-                self.dropped += 1;
-                // A BYE needs no answer, and the trailing copies of a just-ended session are expected.
-                if ptype == packet::BYE || self.recently_ended(sid, now_us) {
-                    return;
-                }
-                self.send_error(error_code::SESSION_UNKNOWN, d.len(), from, now_us);
-                return;
-            };
-            let moved = !s.is_endpoint(from);
-            if moved && !self.foreign_open_limiter.try_acquire_from(from, now_us) {
-                self.bad_auth += 1; // over the limit for packets from elsewhere: dropped before the decrypt
-                return;
-            }
-            if s.try_open(d, &mut plain_buf) != Some(plain_len) {
-                self.bad_auth += 1; // stale seq or failed tag: silence
-                return;
-            }
-            if moved {
-                s.update_endpoint(from);
-                self.keep_awake_dirty = true;
-            }
-            s.last_rx_us = now_us;
-            s.promoted
+        let Some(promoted) = self.open_sealed(d, ptype, plain_len, from, now_us, &mut plain_buf) else {
+            return;
         };
         let seq = le::u32(d, 8);
         let plain = &plain_buf[..plain_len];
@@ -2151,7 +2068,125 @@ impl Inner {
             }
             self.promote(sid, now_us);
         }
+        self.count_lost(seq, now_us);
+        self.handle_sealed(ptype, sid, plain, now_us);
+    }
 
+    /// The datagram has GP's header, this version and its type's size; else it is counted dropped (a wrong version is told).
+    fn frame_fits(&mut self, d: &[u8], from: SocketAddr, now_us: i64) -> bool {
+        if d.len() < wire::HEADER || d[0] != wire::MAGIC0 || d[1] != wire::MAGIC1 {
+            self.dropped += 1;
+            return false;
+        }
+        if d[2] != wire::VERSION {
+            self.dropped += 1;
+            self.send_error(error_code::VERSION, d.len(), from, now_us);
+            return false;
+        }
+        if packet::size(d[3]) != Some(d.len()) || d.len() > wire::MAX_DATAGRAM {
+            self.dropped += 1;
+            return false;
+        }
+        true
+    }
+
+    /// The packets sent in the clear (discovery, pairing, hello, this PC's tools, key enrolment); false for any other type.
+    fn handle_unsealed(&mut self, ptype: u8, d: &[u8], from: SocketAddr, now_us: i64) -> bool {
+        let mut reply = [0u8; wire::MAX_DATAGRAM];
+        match ptype {
+            packet::DISCOVER => {
+                if let Some(disc) = codec::decode_discover(d) {
+                    let n = self.announce(&disc, now_us, &mut reply);
+                    self.reply(&reply[..n], from);
+                }
+            }
+            packet::PAIR_START => {
+                match codec::decode_pair_start(d) {
+                    Some(m) => {
+                        let n = self.pairing.on_start(&m, &self.settings.host_id, &self.settings.host_name, now_us, &mut reply, ipv4_key(from));
+                        self.reply_pairing(&reply[..n], from);
+                    }
+                    None => self.dropped += 1,
+                }
+            }
+            packet::PAIR_REVEAL => {
+                if let Some(m) = codec::decode_pair_reveal(d) {
+                    let n = self.pairing.on_reveal(&m, now_us, &mut reply);
+                    self.reply_pairing(&reply[..n], from);
+                }
+            }
+            packet::PAIR_CONFIRM => {
+                if let Some(m) = codec::decode_pair_confirm(d) {
+                    let n = self.pairing.on_confirm(&m, now_us, &mut reply);
+                    self.reply_pairing(&reply[..n], from);
+                }
+            }
+            packet::HELLO => self.on_hello(d, from, now_us),
+            packet::LINK_TEST_CTL => {
+                // Only a program on this PC may start one (tools/link-test.sh); anything else is dropped.
+                if from_this_pc(from) {
+                    self.set_link_test(le::u16(d, wire::HEADER) as i32, "asked on this PC");
+                } else {
+                    self.dropped += 1;
+                }
+            }
+            packet::LOG_CTL => self.on_log_ctl(d, from),
+            packet::KEY_ENROLL => {
+                match codec::decode_key_enroll(d) {
+                    Some(e) => self.on_key_enroll(d, &e, from, now_us),
+                    None => self.dropped += 1,
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Diagnostics' switches, for an agent on this PC (tools/gp-log.sh); loopback only.
+    fn on_log_ctl(&mut self, d: &[u8], from: SocketAddr) {
+        if !from_this_pc(from) {
+            self.dropped += 1;
+            return;
+        }
+        match d[12] {
+            wire::LOG_CTL_DIAGNOSTICS => self.set_diagnostics(d[13] != 0, "tools/gp-log.sh on this PC"),
+            wire::LOG_CTL_SAVE => self.save_diagnostics(),
+            wire::LOG_CTL_KEEP => self.set_diagnostics_minutes(d[13] as i32),
+            _ => self.dropped += 1,
+        }
+    }
+
+    /// Opens sealed packet [d] of its session into [plain]: Some(whether the session is promoted), None when dropped
+    /// (unknown session, over the limit from a new address, stale or forged). A session's new address is taken on.
+    fn open_sealed(&mut self, d: &[u8], ptype: u8, plain_len: usize, from: SocketAddr, now_us: i64, plain: &mut [u8; wire::MAX_DATAGRAM]) -> Option<bool> {
+        let sid = le::u32(d, 4);
+        let Some(s) = self.sessions.find_mut(sid) else {
+            self.dropped += 1;
+            // A BYE needs no answer, and the trailing copies of a just-ended session are expected.
+            if ptype != packet::BYE && !self.recently_ended(sid, now_us) {
+                self.send_error(error_code::SESSION_UNKNOWN, d.len(), from, now_us);
+            }
+            return None;
+        };
+        let moved = !s.is_endpoint(from);
+        if moved && !self.foreign_open_limiter.try_acquire_from(from, now_us) {
+            self.bad_auth += 1; // over the limit for packets from elsewhere: dropped before the decrypt
+            return None;
+        }
+        if s.try_open(d, plain) != Some(plain_len) {
+            self.bad_auth += 1; // stale seq or failed tag: silence
+            return None;
+        }
+        if moved {
+            s.update_endpoint(from);
+            self.keep_awake_dirty = true;
+        }
+        s.last_rx_us = now_us;
+        Some(s.promoted)
+    }
+
+    /// Counts the sealed packets lost before [seq], into the Diagnostics record too.
+    fn count_lost(&mut self, seq: u32, now_us: i64) {
         let lost_before = self.stats.total_lost;
         self.stats.on_sealed(seq);
         let lost = self.stats.total_lost.wrapping_sub(lost_before);
@@ -2160,40 +2195,18 @@ impl Inner {
                 r.lost(lost, seq, now_us);
             }
         }
+    }
+
+    /// A promoted session's opened packet: input first, then link info, overlay data, capture, press times, stats and bye.
+    fn handle_sealed(&mut self, ptype: u8, sid: u32, plain: &[u8], now_us: i64) {
         match ptype {
             packet::STATE | packet::STATE_HIRES | packet::STATE_GYRO => self.on_state(plain, now_us),
             packet::PAD_GYRO => self.on_pad_gyro(plain),
             packet::PAD_GYRO_SET => self.pad_gyro.decode_held(plain),
             packet::PING => self.send_pong(sid, plain, now_us),
-            packet::LINK_INFO => {
-                let info = codec::decode_link_info(plain);
-                self.stats.on_link_info(&info);
-                self.keep_awake_dirty = true;
-                self.free.keep_awake_wake.set(); // the path may have changed between Wi-Fi and a wire
-                self.on_debug_flags(info.flags, now_us);
-            }
-            // Overlay data: copied as it came for the companion's overlay side, which does the rest.
-            packet::OVERLAY => {
-                if self.overlay_on {
-                    let rx_ms = self.clock.tick_ms();
-                    if self.pad_gyro.enabled {
-                        self.gate_overlay(plain, now_us, rx_ms);
-                    } else {
-                        self.overlay_inbox.put(OverlayKind::Overlay, plain, now_us, rx_ms);
-                    }
-                    self.overlay_queued = true;
-                }
-            }
-            packet::OVERLAY_SAMPLES | packet::OVERLAY_LAYOUT | packet::OVERLAY_FRAMES => {
-                if self.overlay_on {
-                    let kind = match ptype {
-                        packet::OVERLAY_SAMPLES => OverlayKind::Samples,
-                        packet::OVERLAY_LAYOUT => OverlayKind::Layout,
-                        _ => OverlayKind::Frames,
-                    };
-                    self.overlay_inbox.put(kind, plain, now_us, self.clock.tick_ms());
-                    self.overlay_queued = true;
-                }
+            packet::LINK_INFO => self.on_link_info_packet(plain, now_us),
+            packet::OVERLAY | packet::OVERLAY_SAMPLES | packet::OVERLAY_LAYOUT | packet::OVERLAY_FRAMES => {
+                self.on_overlay_packet(ptype, plain, now_us);
             }
             packet::MOTION => self.on_motion(plain, now_us),
             packet::CAPTURE => {
@@ -2208,16 +2221,7 @@ impl Inner {
                     self.press.on_press_time(codec::decode_press_time(plain), now_us, offset, have);
                 }
             }
-            packet::PHONE_STATS => {
-                if self.settings.diagnostics {
-                    let p = codec::decode_phone_stats(plain);
-                    if p.rtt_typ_us > 0 {
-                        self.stats.phone_rtt_typ_us = p.rtt_typ_us;
-                    }
-                    let s = self.to_phone_second(&p, now_us);
-                    self.effects.push(Effect::PhoneSecond(s));
-                }
-            }
+            packet::PHONE_STATS => self.on_phone_stats_packet(plain, now_us),
             packet::BYE => {
                 self.log(format!("phone said bye (reason {})", plain[0]));
                 self.remember_ended(sid);
@@ -2225,6 +2229,50 @@ impl Inner {
             }
             _ => {}
         }
+    }
+
+    fn on_link_info_packet(&mut self, plain: &[u8], now_us: i64) {
+        let info = codec::decode_link_info(plain);
+        self.stats.on_link_info(&info);
+        self.keep_awake_dirty = true;
+        self.free.keep_awake_wake.set(); // the path may have changed between Wi-Fi and a wire
+        self.on_debug_flags(info.flags, now_us);
+    }
+
+    /// Overlay data: copied as it came for the companion's overlay side, which does the rest. While the
+    /// controller's gyro is on, the phone's overlay goes through its gate first.
+    fn on_overlay_packet(&mut self, ptype: u8, plain: &[u8], now_us: i64) {
+        if !self.overlay_on {
+            return;
+        }
+        let rx_ms = self.clock.tick_ms();
+        let kind = match ptype {
+            packet::OVERLAY => {
+                if self.pad_gyro.enabled {
+                    self.gate_overlay(plain, now_us, rx_ms);
+                    self.overlay_queued = true;
+                    return;
+                }
+                OverlayKind::Overlay
+            }
+            packet::OVERLAY_SAMPLES => OverlayKind::Samples,
+            packet::OVERLAY_LAYOUT => OverlayKind::Layout,
+            _ => OverlayKind::Frames,
+        };
+        self.overlay_inbox.put(kind, plain, now_us, rx_ms);
+        self.overlay_queued = true;
+    }
+
+    fn on_phone_stats_packet(&mut self, plain: &[u8], now_us: i64) {
+        if !self.settings.diagnostics {
+            return;
+        }
+        let p = codec::decode_phone_stats(plain);
+        if p.rtt_typ_us > 0 {
+            self.stats.phone_rtt_typ_us = p.rtt_typ_us;
+        }
+        let s = self.to_phone_second(&p, now_us);
+        self.effects.push(Effect::PhoneSecond(s));
     }
 
     /// (the phone's clock offset, whether it is known yet).
@@ -2591,7 +2639,6 @@ impl Inner {
     }
 
     /// `edge`: a newer STATE with other keys or buttons replaces this one in the same burst.
-    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
     fn flush_locked(&mut self, now_us: i64, edge: bool) {
         self.send_pending_rumble(now_us, false);
         // Without a new STATE, only a running catch-up has something to move.
@@ -2600,31 +2647,14 @@ impl Inner {
             return;
         }
         self.has_pending = false;
-        let (mut dx, mut dy) = self.catch_up.take(now_us);
-        if self.catch_up.backlog_taken() {
-            let (span, px, spread) = (self.catch_up.backlog_span_us(), self.catch_up.backlog_px(), self.catch_up.backlog_catch_up_us());
-            if let Some(r) = self.rec() {
-                r.catch_up(span, px, spread, now_us);
-            }
-        }
-        let (mut dw, mut dh) = (self.acc_wheel, self.acc_hwheel);
-        self.acc_wheel = 0;
-        self.acc_hwheel = 0;
-        if self.pending.flags & state_flags::LINK_TEST != 0 {
-            // Link test input is counted (input log, catch-up), never moved.
-            dx = 0;
-            dy = 0;
-            dw = 0;
-            dh = 0;
-        }
+        let mv = self.take_movement(now_us);
         if self.paused || self.locked {
             self.catch_up.clear();
             return; // baseline already updated, nothing injected
         }
-        if !frame && dx == 0 && dy == 0 {
+        if !frame && mv.dx == 0 && mv.dy == 0 {
             return;
         }
-
         if frame {
             self.submit_pad(now_us);
             self.note_pad_presses(now_us);
@@ -2632,13 +2662,40 @@ impl Inner {
                 self.hold_pad_edge(now_us);
             }
         }
+        self.inject_keys_and_mouse(mv, frame, now_us);
+        if frame && self.settings.measure_buttons {
+            let (offset, have) = self.clock_offset();
+            let now = self.clock.now_us();
+            self.press.on_injected(self.pending.phone_time_us, now, offset, have);
+        }
+    }
 
+    /// This flush's mouse move (catch-up's share) and wheel; a link test's is counted, never moved.
+    fn take_movement(&mut self, now_us: i64) -> Movement {
+        let (dx, dy) = self.catch_up.take(now_us);
+        if self.catch_up.backlog_taken() {
+            let (span, px, spread) = (self.catch_up.backlog_span_us(), self.catch_up.backlog_px(), self.catch_up.backlog_catch_up_us());
+            if let Some(r) = self.rec() {
+                r.catch_up(span, px, spread, now_us);
+            }
+        }
+        let mv = Movement { dx, dy, dw: self.acc_wheel, dh: self.acc_hwheel };
+        self.acc_wheel = 0;
+        self.acc_hwheel = 0;
+        if self.pending.flags & state_flags::LINK_TEST != 0 {
+            return Movement::default();
+        }
+        mv
+    }
+
+    /// Sends what changed in keys and mouse since the last flush, with [mv]; times and records the hand-off.
+    fn inject_keys_and_mouse(&mut self, mv: Movement, frame: bool, now_us: i64) {
         let blocked = self.elevated_foreground;
         let before = self.injected_keys;
         let before_mouse = self.injected_mouse;
         let mut unknown = 0u32;
-        let mdx = dx.clamp(-wire::MAX_MOUSE_DELTA, wire::MAX_MOUSE_DELTA);
-        let mdy = dy.clamp(-wire::MAX_MOUSE_DELTA, wire::MAX_MOUSE_DELTA);
+        let mdx = mv.dx.clamp(-wire::MAX_MOUSE_DELTA, wire::MAX_MOUSE_DELTA);
+        let mdy = mv.dy.clamp(-wire::MAX_MOUSE_DELTA, wire::MAX_MOUSE_DELTA);
         let n = input_diff::diff(
             &mut self.injected_keys,
             &self.pending.keys,
@@ -2646,8 +2703,8 @@ impl Inner {
             self.pending.mouse_buttons,
             mdx,
             mdy,
-            dw.clamp(-wire::MAX_WHEEL_DELTA_HIRES, wire::MAX_WHEEL_DELTA_HIRES),
-            dh.clamp(-wire::MAX_WHEEL_DELTA_HIRES, wire::MAX_WHEEL_DELTA_HIRES),
+            mv.dw.clamp(-wire::MAX_WHEEL_DELTA_HIRES, wire::MAX_WHEEL_DELTA_HIRES),
+            mv.dh.clamp(-wire::MAX_WHEEL_DELTA_HIRES, wire::MAX_WHEEL_DELTA_HIRES),
             &mut self.inject,
             &mut unknown,
         );
@@ -2655,52 +2712,54 @@ impl Inner {
         if blocked {
             self.note_blocked_ups(&before, before_mouse);
         }
-        if n > 0 {
-            let t0_ticks = self.clock.now_ticks();
-            let t0 = self.clock.ticks_to_us(t0_ticks);
-            let took = self.key_mouse.inject(&self.inject[..n]);
-            let after = self.clock.now_us();
-            self.hand_off.send_input_us = self.hand_off.send_input_us.saturating_add(after.saturating_sub(t0).max(0));
-            self.hand_off.route = Some(self.key_mouse.route());
-            // Diagnostics' delivery probe: when this move's hand-off started (numbers only).
-            if (mdx | mdy) != 0 && took && self.free.move_watch.load(Ordering::Relaxed) {
-                self.hooks.move_sent(t0_ticks, mdx, mdy);
-            }
-            if !took {
-                // Windows dropped them: the ups are sent again once it takes input.
-                if !blocked {
-                    self.note_blocked_ups(&before, before_mouse);
-                }
-                self.inject_failed();
-            }
-            if self.rec_on() {
-                let recv = if frame { Some(self.pending_recv_us) } else { None };
+        if n == 0 {
+            if frame && self.rec_on() {
+                // Only the virtual controller changed: time this hand-off too (controller-only play has slow ones as well).
+                let now = self.clock.now_us();
                 let causes = self.hand_off;
+                let recv = self.pending_recv_us;
                 if let Some(r) = self.recorder.as_mut() {
-                    r.inject(dx, dy, recv, after, !took, &causes);
+                    r.pad_hand_off(recv, now, &causes);
                 }
             }
-            self.injections += 1;
-            if self.trace.enabled() {
-                self.trace.on_inject(&self.inject[..n], now_us);
+            return;
+        }
+        let t0_ticks = self.clock.now_ticks();
+        let t0 = self.clock.ticks_to_us(t0_ticks);
+        let took = self.key_mouse.inject(&self.inject[..n]);
+        let after = self.clock.now_us();
+        self.hand_off.send_input_us = self.hand_off.send_input_us.saturating_add(after.saturating_sub(t0).max(0));
+        self.hand_off.route = Some(self.key_mouse.route());
+        // Diagnostics' delivery probe: when this move's hand-off started (numbers only).
+        if (mdx | mdy) != 0 && took && self.free.move_watch.load(Ordering::Relaxed) {
+            self.hooks.move_sent(t0_ticks, mdx, mdy);
+        }
+        if !took {
+            // Windows dropped them: the ups are sent again once it takes input.
+            if !blocked {
+                self.note_blocked_ups(&before, before_mouse);
             }
-            let motion_only = mapping::MOUSE_MOVE | mapping::MOUSE_WHEEL | mapping::MOUSE_HWHEEL;
-            if self.inject[..n].iter().any(|e| e.kind == InjectKind::Key || e.flags & !motion_only != 0) {
-                self.held_version = self.held_version.wrapping_add(1);
-            }
-        } else if frame && self.rec_on() {
-            // Only the virtual controller changed: time this hand-off too (controller-only play has slow ones as well).
-            let now = self.clock.now_us();
+            self.inject_failed();
+        }
+        if self.rec_on() {
+            let recv = if frame { Some(self.pending_recv_us) } else { None };
             let causes = self.hand_off;
-            let recv = self.pending_recv_us;
             if let Some(r) = self.recorder.as_mut() {
-                r.pad_hand_off(recv, now, &causes);
+                r.inject(mv.dx, mv.dy, recv, after, !took, &causes);
             }
         }
-        if frame && self.settings.measure_buttons {
-            let (offset, have) = self.clock_offset();
-            let now = self.clock.now_us();
-            self.press.on_injected(self.pending.phone_time_us, now, offset, have);
+        self.after_inject(n, now_us);
+    }
+
+    /// Counts the injection; a key or button change moves [held_version] (motion alone does not).
+    fn after_inject(&mut self, n: usize, now_us: i64) {
+        self.injections += 1;
+        if self.trace.enabled() {
+            self.trace.on_inject(&self.inject[..n], now_us);
+        }
+        let motion_only = mapping::MOUSE_MOVE | mapping::MOUSE_WHEEL | mapping::MOUSE_HWHEEL;
+        if self.inject[..n].iter().any(|e| e.kind == InjectKind::Key || e.flags & !motion_only != 0) {
+            self.held_version = self.held_version.wrapping_add(1);
         }
     }
 
@@ -2906,6 +2965,38 @@ impl Inner {
         if self.link_test_until_us != i64::MIN && now_us >= self.link_test_until_us {
             self.set_link_test(0, "time is up");
         }
+        self.check_silence(now_us);
+        self.step_held_input(now_us);
+        self.sessions.expire_pending(now_us);
+        let pairing_changed = self.pairing.tick(now_us);
+        self.pair_events();
+        if pairing_changed {
+            self.state_changed();
+        }
+        self.step_pad_plug(now_us);
+        self.send_pending_rumble(now_us, true);
+        let active = self.sessions.active().is_some();
+        if self.capture.on() {
+            self.step_capture(active, now_us);
+        }
+        if active {
+            self.step_status_second(now_us);
+        }
+        let idle = !active
+            && self.sessions.pending().is_empty()
+            && !self.pairing.busy(now_us)
+            && self.qr.is_none()
+            && self.link_test_until_us == i64::MIN
+            && !self.capture.on()
+            && !self.inject_failed
+            && !self.pad_held
+            && !self.pad_busy
+            && self.held_count() == 0;
+        self.free.watchdog_idle.store(idle, Ordering::Relaxed);
+    }
+
+    /// A phone gone quiet: its held input is let go after a short silence, the session ends after a long one.
+    fn check_silence(&mut self, now_us: i64) {
         if let Some(a) = self.sessions.active() {
             let silent = now_us.saturating_sub(a.last_rx_us);
             if silent >= SESSION_TIMEOUT_US {
@@ -2923,6 +3014,10 @@ impl Inner {
                 self.state_changed();
             }
         }
+    }
+
+    /// Input held on with no new STATE: dropped ups resent, volume keys repeated, the pad's gyro and held buttons let go.
+    fn step_held_input(&mut self, now_us: i64) {
         // Ups Windows dropped are sent again as soon as it takes input.
         if self.inject_failed && !self.blocked() {
             self.resync_after_block();
@@ -2943,12 +3038,10 @@ impl Inner {
         if self.pad_held && now_us >= self.pad_hold_until_us && !self.has_pending && !self.paused && !self.locked {
             self.submit_pad(now_us);
         }
-        self.sessions.expire_pending(now_us);
-        let pairing_changed = self.pairing.tick(now_us);
-        self.pair_events();
-        if pairing_changed {
-            self.state_changed();
-        }
+    }
+
+    /// The virtual pad: plugged again when lost, unplugged after a long time with no session.
+    fn step_pad_plug(&mut self, now_us: i64) {
         // A pad lost underneath is plugged again on the pad thread: at once, then after 1, 2, 4, 8 and every 10 s
         // while that fails.
         if self.pad_lost && !self.pad_busy {
@@ -2971,24 +3064,27 @@ impl Inner {
             self.log("no session for 5 minutes: pad unplugged");
             self.request_pad(output_mode::NONE);
         }
+    }
 
-        self.send_pending_rumble(now_us, true);
-        let active = self.sessions.active().is_some();
-        if self.capture.on() {
-            if !active || self.capture.expired(now_us) {
-                self.stop_capture();
-            } else {
-                let n = self.capture.tick(&*self.key_listener, &*self.pc_pad, now_us, &mut self.captured_plain);
-                if n > 0 {
-                    self.send_active(packet::CAPTURED, &self.captured_plain[..n]);
-                }
-            }
+    /// Press a key's capture: ends with the session or its time, else reads and sends what is pressed.
+    fn step_capture(&mut self, active: bool, now_us: i64) {
+        if !active || self.capture.expired(now_us) {
+            self.stop_capture();
+            return;
         }
+        let n = self.capture.tick(&*self.key_listener, &*self.pc_pad, now_us, &mut self.captured_plain);
+        if n > 0 {
+            self.send_active(packet::CAPTURED, &self.captured_plain[..n]);
+        }
+    }
+
+    /// A session's status, once per whole clock second.
+    fn step_status_second(&mut self, now_us: i64) {
         // On each whole second of the clock (not a second after the last STATUS): the link's seconds then fall on the
         // grid the overlays' 60 s graphs share (SecondGrid), so a link second lines up with the game's frames and the
         // PC's load of that second. A STATUS sent for a change in between doesn't move it. As HostEngine.
         let status_second = now_us.div_euclid(STATUS_INTERVAL_US);
-        if active && status_second != self.status_second {
+        if status_second != self.status_second {
             self.status_second = status_second;
             self.stats.roll();
             if self.rec_on() {
@@ -3002,17 +3098,6 @@ impl Inner {
                 self.trace_line(TraceKind::Link, line, now_us);
             }
         }
-        let idle = !active
-            && self.sessions.pending().is_empty()
-            && !self.pairing.busy(now_us)
-            && self.qr.is_none()
-            && self.link_test_until_us == i64::MIN
-            && !self.capture.on()
-            && !self.inject_failed
-            && !self.pad_held
-            && !self.pad_busy
-            && self.held_count() == 0;
-        self.free.watchdog_idle.store(idle, Ordering::Relaxed);
     }
 
     // ---- commands --------------------------------------------------------------------------------------------
