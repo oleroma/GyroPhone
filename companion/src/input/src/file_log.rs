@@ -2,8 +2,8 @@
 //! wakes the writer), so it never waits on the disk: safe to call from gp-rx. The writer thread (gp-log) does
 //! the file work. Callers log counters and lifecycle events only, never keys.
 //!
-//! The companion, the input process and the watcher write the same file, so it is opened only for the line, and
-//! a lock shared by all of them (a named mutex on Windows) lets one write at a time.
+//! The companion and the input process write the same file, so it is opened only for the line, and
+//! a lock shared by both (a named mutex on Windows) lets one write at a time.
 
 use std::collections::VecDeque;
 use std::io::Write;

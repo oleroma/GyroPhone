@@ -173,8 +173,6 @@ pub struct Platform {
     pub tick_sleep: Option<TickSleepFactory>,
     pub probes: Probes,
     pub usb: Arc<dyn UsbLink>,
-    /// Asks a running watcher to let go of the UDP port; true when one was asked.
-    pub yield_port: Arc<dyn Fn() -> bool + Send + Sync>,
     pub pipes: Arc<dyn PipeListener>,
     /// The companion (pid) went away without Exit: once it is surely gone and the wait (ms) is over, start it
     /// again if the check still says so and none runs. Returns at once (its own thread).
@@ -1041,9 +1039,6 @@ impl InputHost {
     }
 
     fn start_server(&self) {
-        if (self.p.yield_port)() {
-            self.log(&format!("watcher running: asked it to let go of port {}", self.port()));
-        }
         if self.server.start(true) {
             self.server_started();
             return;
@@ -1064,7 +1059,6 @@ impl InputHost {
             if self.stopping.wait(if fast { 25 } else { 1000 }) || self.is_exited() {
                 return;
             }
-            (self.p.yield_port)();
             if self.server.start(false) {
                 self.log(&format!("port {} free after {} ms", self.port(), started.elapsed().as_millis()));
                 self.server_started();

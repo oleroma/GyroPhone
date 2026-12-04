@@ -12,7 +12,7 @@ internal static class Program
     private const string MutexName = @"Local\GyroPhoneCompanion";
 
     /// <summary>
-    /// True while a companion or its input process (not the watcher) runs in this session: either one means GyroPhone
+    /// True while a companion or its input process runs in this session: either one means GyroPhone
     /// is up (the input process holds the port and starts the companion again if it crashed).
     /// </summary>
     public static bool IsRunning() => CompanionRunning() || InputHost.IsRunning();
@@ -41,12 +41,9 @@ internal static class Program
     /// <summary>Passed when restarting into a newer build, which then says it was updated.</summary>
     public const string UpdatedArg = "--updated";
 
-    /// <summary>Passed by the watcher when a known phone appeared.</summary>
-    public const string WokenArg = "--woken";
-
     /// <summary>
-    /// How long a locked settings.json or host.key is waited for before giving up. Longer when the watcher or
-    /// an update started the companion: then it starts right after login or a copy, when scanners and
+    /// How long a locked settings.json or host.key is waited for before giving up. Longer when an update
+    /// started the companion: then it starts right after a copy, when scanners and
     /// backup tools hold files longest, and nobody is at the PC to start it again.
     /// </summary>
     public static int LockedFileWaitMs { get; private set; } = SettingsStore.DefaultLockedWaitMs;
@@ -75,7 +72,12 @@ internal static class Program
     {
         if (args.Contains(InitKeysArg)) return InitKeys();
         if (args.Contains(UpdateFinisher.Arg)) return UpdateFinisher.Run(args);
-        if (args.Contains(Watcher.Arg)) return Watcher.Run();
+        if (args.Contains(OldWatcher.Arg))
+        {
+            // An old login entry for the removed phone watcher: remove it, start nothing.
+            OldWatcher.Retire(null);
+            return 0;
+        }
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -116,15 +118,15 @@ internal static class Program
 
         JustUpdated = args.Contains(UpdatedArg);
         UpdateFailed = args.Contains(UpdateFinisher.FailedArg);
-        if (JustUpdated || UpdateFailed || args.Contains(WokenArg)) LockedFileWaitMs = SettingsStore.LongLockedWaitMs;
+        if (JustUpdated || UpdateFailed) LockedFileWaitMs = SettingsStore.LongLockedWaitMs;
         GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
         try
         {
             TrayApp created;
             try
             {
-                // What the first input process this starts is told: wait longer for locked files after a wake or an update.
-                string inputArgs = string.Join(' ', args.Where(a => a == WokenArg || a == UpdatedArg));
+                // What the first input process this starts is told: wait longer for locked files after an update.
+                string inputArgs = string.Join(' ', args.Where(a => a == UpdatedArg));
                 created = new TrayApp(inputArgs);
             }
             catch (IOException e)

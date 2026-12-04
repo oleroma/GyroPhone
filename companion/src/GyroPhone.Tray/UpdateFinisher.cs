@@ -67,9 +67,9 @@ internal static class UpdateFinisher
     }
 
     /// <summary>Starts the finisher from <paramref name="newPath"/>. False if it couldn't be started.</summary>
-    public static bool Launch(string newPath, bool tray, bool watch, Action<string> log)
+    public static bool Launch(string newPath, bool tray, Action<string> log)
     {
-        var args = $"{Arg} {Environment.ProcessId}{(tray ? " " + TrayArg : "")}{(watch ? " " + Watcher.Arg : "")}";
+        var args = $"{Arg} {Environment.ProcessId}{(tray ? " " + TrayArg : "")}";
         try
         {
             using var p = Process.Start(new ProcessStartInfo(newPath, args)
@@ -96,7 +96,8 @@ internal static class UpdateFinisher
             return 1;
         }
         string exe = self[..^NewSuffix.Length];
-        bool tray = args.Contains(TrayArg), watch = args.Contains(Watcher.Arg);
+        // An older build may also pass --watch (the removed phone watcher): it is ignored.
+        bool tray = args.Contains(TrayArg);
         int i = Array.IndexOf(args, Arg);
         int pid = i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out int n) ? n : 0;
 
@@ -112,7 +113,7 @@ internal static class UpdateFinisher
         try
         {
             WaitForExit(pid);
-            WaitForWatcherExit();
+            WaitForOldWatcherExit();
             // Everything the steps after the move need is worked out (and its assemblies loaded) before it.
             string version = Application.ProductVersion;
             string dir = Path.GetDirectoryName(exe) ?? "";
@@ -131,13 +132,6 @@ internal static class UpdateFinisher
                 // Only with the new exe in place: the old build keeps the DLLs it came with. After the companion
                 // starts: it loads them only when it needs them.
                 if (moved) MoveWaitingDlls(dlls, log);
-                if (tray)
-                {
-                    // The watcher comes second, so it finds the companion running instead of starting another one.
-                    var clock = Stopwatch.StartNew();
-                    while (watch && !Program.IsRunning() && clock.ElapsedMilliseconds < ExitWaitMs) Thread.Sleep(100);
-                }
-                if (watch) Start(exe, Watcher.Arg, log);
             }
             catch (Exception e)
             {
@@ -166,10 +160,14 @@ internal static class UpdateFinisher
         }
     }
 
-    private static void WaitForWatcherExit()
+    /// <summary>
+    /// An older build updating into this one may have had the removed phone watcher running from the same exe:
+    /// it was told to stop, and the exe can only be replaced once it has exited.
+    /// </summary>
+    private static void WaitForOldWatcherExit()
     {
         var clock = Stopwatch.StartNew();
-        while (Watcher.IsRunning() && clock.ElapsedMilliseconds < ExitWaitMs) Thread.Sleep(200);
+        while (OldWatcher.IsRunning() && clock.ElapsedMilliseconds < ExitWaitMs) Thread.Sleep(200);
     }
 
     /// <summary>Moves the waiting build (this finisher's own file) over the exe, retrying while an exiting instance still holds it.</summary>

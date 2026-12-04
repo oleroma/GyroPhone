@@ -1,0 +1,48 @@
+# Code cleanup plan
+
+Bring GyroPhone up to the shared code rules: AGENTS.md step 2 (read `.agents/docs/style.md` before
+writing code, every bug fix adds a test, scratch files go in `build/`) and complexity limits in the
+full checks. One feature branch per step. Refactors only: behaviour doesn't change, and the tests
+pass before and after. Show Olex each step's plan before starting it, and tick steps off here as they merge.
+
+## Where it stands (audit of main, 2026-12-04)
+- Stray files: 379 Rust build files in `companion/src/input/target/` (43 MB) were committed on
+  20 Nov (commit 622211dc). `.gitignore` doesn't cover `target/`.
+- Complexity: 106 functions over 100 lines (41 Kotlin, 56 C#, 9 Rust), 86 with cyclomatic
+  complexity over 25. Worst: `LaserDrawing.Draw` (475 lines, CCN 129), `OverlayForm.TickCore`
+  (CCN 118), `OverlayRenderer.DrawPhone` (CCN 117), `PerfRecording.Finish`, `PadScreen.kt`
+  `LeftColumn`, `OverlayKeysReader.Read`, `ButtonLatency.Handle`, `Describe.kt shortTarget`.
+- Huge files: `MappingEngine.kt` 4,362 lines, `PadScreen.kt` 4,090, `ControlMappingScreen.kt`
+  3,903, `engine.rs` 3,772, `HostEngine.cs` 2,908, `GamepadRuntime.kt` 2,510, `TrayApp.cs` (2,100
+  lines of top-level statements), `OverlaysPage.cs`, `OverlayForm.cs`.
+- Style: about 1,200 lines with bare numbers, 315 ifs nested 6+ levels, 64 `size == 0`-style checks,
+  95 `== true/false` (many fine in Kotlin for nullable Booleans).
+- Rust: all 403 tests pass in the cloud; clippy has 105 warnings (most common: passing a unit value,
+  very complex types, manual is_multiple_of), and full-check doesn't run clippy for the Rust part.
+- Tests: about 45k lines of tests for 139k lines of code; 64 of 145 fix commits since October touched
+  tests (most others were build fixes).
+- Kotlin and C# tests were not run (need the Android SDK and Windows): run them on the PC first.
+
+## Plan
+1. **Stray files.** `git rm -r --cached companion/src/input/target`, add `target/` to `.gitignore`.
+   Check `git ls-files` for any other build output, logs or scratch files.
+2. **Baseline.** Run every test on the PC (quick-test and full-check, both parts) on main and note
+   the result, so later steps can show nothing broke.
+3. **Checks in full-check** (a hook change: Olex tests it himself):
+   - Rust: `cargo clippy --all-targets -- -D warnings` for `companion/src/input`, with
+     `cognitive_complexity` and `too_many_lines` on in Cargo.toml `[lints.clippy]` and limits in
+     `clippy.toml`. Fix today's 105 warnings first, or allow the listed ones by name.
+   - C#: CA1502 and CA1505 as errors (`.editorconfig` / `Directory.Build.props`), limits loose
+     enough that today's code passes, with each existing offender listed in a suppression file.
+   - Kotlin: none for now (detekt would be a new tool; ask Olex first).
+   The limits stop new code getting worse; each later step lowers them.
+4. **Split the worst functions,** one area per branch, worst first: the overlay drawing
+   (`LaserDrawing`, `OverlayRenderer`, `OverlayForm`), then `PerfRecording`, `HostEngine`, then
+   the Kotlin UI (`PadScreen`, `ControlMappingScreen`, `GyroVisuals`, `ValueBars`), then
+   `MappingEngine` and `engine.rs`. Add tests first where a function has none. After each, remove its
+   suppressions and lower the limits.
+5. **Split the huge files** by responsibility while doing step 4 (no file over ~1,500 lines).
+6. **Style pass** per area, alongside step 4: named constants for bare numbers, `when`/`match` for
+   nested ifs, early returns, `isEmpty()`. Don't churn code you aren't otherwise touching.
+7. Go back to the three Rust test files with no tests (`test result: ok. 0 passed`) and check
+   they're meant to be empty.

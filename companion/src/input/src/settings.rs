@@ -313,7 +313,7 @@ pub enum LoadError {
 
 /// How long a locked file is waited for by default (a start by hand: the user can try again).
 pub const DEFAULT_LOCKED_WAIT_MS: u64 = 3000;
-/// The wait for a start by the watcher or an update, right after login or a copy.
+/// The wait for a start by an update, right after a copy.
 pub const LONG_LOCKED_WAIT_MS: u64 = 15_000;
 
 /// The pause before attempt `attempt` + 1 at a locked file: 100 ms, growing to 1 s.

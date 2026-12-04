@@ -14,8 +14,11 @@
 ## Steps
 1. **Start.** Before editing, `bash .agents/agent-start <feature-name>` makes the branch from the latest `main` and opens a draft PR. Subscribe to that PR until it's merged: every build's result shows there.
 2. **Edit.** Write the code, then `bash .agents/agent-commit "<message>"`, with a message that says what changed, such as "Add circular icon mask". Work unrelated to the feature (a bug Olex noticed elsewhere, a small tweak) goes on the open branch too, with `agent-commit --other "<message>"`; release notes list it under "Other features".
+   - Read `.agents/docs/style.md` before writing code. Every bug fix adds a test that reproduces the bug.
+   - Scratch notes, one-off scripts and verification files go in `build/`, never in a commit. `agent-commit`'s ✏️ line lists the new files it adds: remove any that don't belong.
 3. **Build.** `bash .agents/agent-build auto <branch> --pc-online` when your device list shows the repo's folder (or `D:\dev`) with Remote Control state `served`, else `--pc-offline`. Everything runs on the PC: it ends `use-pc`, or `pc-offline` when the PC is off, and then the work waits for it. Only when Olex says "CI" or "cloud" for a feature, use `ci` or `cloud` instead of `auto`.
    - On the PC, a Remote Control session runs the commands you hand it (`.agents/docs/pc.md`). Don't open one before there's a commit to build or a build to install.
+   - PC builds run at low priority, so they never slow down what Olex is doing. When he says "light builds" (while he games or does other heavy work) or "full builds", hand the PC session `bash .agents/agent-light on` or `off`: light builds also use half the cores and less memory, in every repo, until he says otherwise.
    - Run `agent-build` and `agent-install` in the background with output to a file, never through a pipe. Watch the file with the Monitor tool on `tail -F <file>`, filtered to `status:` and `result:`.
    - A branch that changes only files no build uses (pipeline, docs, rules) isn't built: Olex tests those himself.
    - If checks fail in code this feature didn't change, tell Olex instead of fixing it in the feature.
@@ -32,7 +35,7 @@ The scripts print status lines for Olex: lines that start with `status: `. Post 
 
 Never post a bare URL: write each link with a word or two of text, such as [CI run](…). A status line is its emoji and a few words, plus one short sentence when Olex has to act, something failed, something is unusual, or it changes what he was last told.
 
-When Olex says "sup", reply with one line per piece of current work, the ones that need him first, each starting 👉 (needs Olex), ⏳ (in progress; for a running command, how long it has run) or ⚙️ (a running command), then its status line; 💤 alone when nothing is going on. When he says "wdyt", give your honest opinion.
+When Olex says "sup", reply with one line per piece of current work, the ones that need him first, each starting 👉 (needs Olex), ⏳ (in progress; for a running command, how long it has run) or ⚙️ (a running command), then its status line; 💤 alone when nothing is going on. When he says "wdyt", give your honest opinion. When he says "idk", he isn't sure of the topic: lay out the options in plain words, recommend one and say why.
 
 ## Builds
 - Everything made by building, testing or running the program (outputs, logs, screenshots, caches, downloads) goes in the repo's gitignored `build/` folder. Leave files other tools keep in the repo (such as `.delta/` and `.gitstat/`) alone.
@@ -49,33 +52,46 @@ When Olex says "sup", reply with one line per piece of current work, the ones th
 - Rules for one repo go below the end marker, written by Olex or by an agent when Olex asks. Where they disagree with a shared rule, the repo rule wins in that repo. Otherwise leave all agent instruction files alone and bring any needed change to Olex.
 <!-- shared rules: end -->
 
-# Notes for agents working on GyroPhone
+# GyroPhone notes for agents
 
-## Parts
+GP (GyroPhone) turns an Android phone (reference: Olex's OnePlus 15, no root) into a gamepad, keyboard, mouse and gyro aim for a Windows PC. `docs/spec/` describes everything `main` builds; read its page before changing a feature.
 
-- GyroPhone is made of separate parts (the app and its companion). The hooks test, build and check only the parts the branch changed since `main` (`.agents/hooks/parts`), so the others aren't rebuilt or reinstalled. A change outside every part builds them all; a part that isn't built has no build file.
+## Checks
+- Quick tests (what `.agents/hooks/quick-test` runs): `./gradlew :core:test` for the app, `dotnet test companion/GyroPhone.Companion.Linux.slnf -c Release` for the companion (the full `.sln` on Windows). Full check: `./gradlew :app:lintRelease`.
+- The cloud container can't reach Google Maven, so the Android app doesn't build there. How to run what does work: `docs/agents/cloud-checks.md`.
+- Parts: the hooks test, build and check only the parts the branch changed since `main` (`.agents/hooks/parts`: apk, companion, driver), so the others aren't rebuilt or reinstalled. A change outside every part builds them all; a part that isn't built has no build file.
 
-## Installing builds on the owner's devices
+## Decisions (Olex's, for all code)
+- Input responsiveness is paramount. State each feature's effect on input latency in its plan, and measure it when it could matter. Judge input-path options by robustness and latency, never by effort or token cost.
+- Input stays isolated: no non-input work (overlay, pose, stats, debug, link info) on an input thread or in an input packet. Input and other packets never mix.
+- Never trade battery or thermals for visuals (no forcing 165 Hz), yet gyro displays stay smooth on fast turns.
+- Every existing path (USB cable, Bluetooth, other looks, other phones) gets optimized, even ones Olex doesn't use: GP is for other people too.
+- Anti-cheat safety: never touch the game process, never use Android accessibility services, and PC input listeners are read-only (never intercept a press). PC output uses SendInput, not the input driver; don't ask Olex to install the driver.
+- Diagnostics is one switch (Performance tab, phone and PC) feeding an in-memory ring; off means nothing runs. Logging must not skew what it measures: no text building on the input path.
+- Settings follow their parent (Defaults, Workspace, layer, button, chip) while unset, never copied at creation. Defaults are the same on phone and PC and are the most natural variant.
+- Undo: every user action (add, delete, rename, edit) is one undo step in every editor; Undo restores the exact prior state, one step at a time in order.
+- Olex thinks in "the workspace I'm in": no nested menus, no global or cross-workspace pages. Debug, log and speed settings live on the Performance tab.
+- Names: "GP" for the app (full export file `GPEverything`); the "pointer" display, not "laser"; the physical 8BitDo is the "controller", and "pad" means only GP's on-screen pad.
+- `docs/spec/` is the source of truth: change its page in the same branch as the code. Docs point out hidden or non-obvious actions.
 
-Olex, the owner, allows agents to install builds of this repository on Olex's own Android phone
-and Windows PC. No per-install approval is needed. This covers:
+## Traps
+- Olex's phone and PC are his daily devices. Never take screenshots or screen recordings of either, never inject input, use adb only when truly needed (installs), and get data over GP's own link or logs instead. A hook in `.claude/settings.json` blocks the worst adb commands.
+- The phone build isn't debuggable (on purpose, for latency): `run-as` fails, and the phone drops the app's Log lines, so read app state with `dumpsys`, not logcat.
+- WinForms overrides (`CreateParams`, `WndProc`, `OnSizeChanged`) run before subclass fields are set; anything reopened from saved settings at start is wrapped so a failure turns it off and logs. The tray app can't run in the cloud, so these paths are untested until Olex starts it.
+- The companion runs only on the GPU chosen in Windows' Graphics settings and must not load on the other card.
+- Olex's PC and phone details (screens, GPUs, network, controller) are facts in project memory, not rules; ask memory before assuming hardware.
 
-- **Phone**: the debug APK built on the PC in `build/` (or, when the PC is offline, the APK from a
-  `fallback.yml` run), installed over adb as an in-place update (`adb install -r`). Settings and pairings must survive, so never uninstall, clear app data
-  or change the signing key (`~/.android-keys/gyrophone.jks` on the PC, the repo's secrets in CI).
-- **PC**: the companion from the same build, installed to `%LOCALAPPDATA%\Programs\GyroPhone` by
-  `.agents/hooks/install` (which `agent-build pc` runs after each PC build), plus the key file
-  exchange that hook does.
-
-Limits:
-
-- Install only builds of this repository made the way the shared rules say: on the PC by
-  `agent-build pc`, or by the `fallback.yml` workflow. Never install third-party builds.
-- Only this repository's own app and companion. Nothing else on either device.
-- Installing is not launching. Start or close apps only when Olex asks. The one standing exception
-  is the companion's watcher (`GyroPhoneCompanion.exe --watch`), which Olex turns on or off with the
-  tray switch "Start when my phone appears".
-- Never interrupt Olex's use of the PC or phone. No input injection, no focus-stealing windows and no
-  reboots.
-- Anything beyond an in-place update needs Olex's go-ahead first: removing the app, deleting
-  settings or keys, changing drivers or firewall rules.
+## Where to read more
+| Read | When |
+|---|---|
+| `docs/spec/README.md` | Before changing any feature: the page for it, and the repo layout |
+| `docs/agents/devices.md` | Before installing on, or reading data from, Olex's phone or PC |
+| `docs/agents/working-with-olex.md` | Before a design round, a troubleshooting report, or a look-and-feel change |
+| `docs/agents/cloud-checks.md` | When running tests or a type check in the cloud container |
+| `.claude/rules/app.md`, `companion.md`, `docs.md` | Load on their own for files in `app/`+`core/`, `companion/`, `docs/` |
+| `.claude/skills/get-log/` | When Olex says "get log", "now", or reports a misfire or flicker |
+| `.claude/skills/read-phone-settings/` | When you need Olex's workspace or app settings |
+| `.claude/skills/design-preview/` | For icon, mockup or other look-and-feel iterations |
+| `docs/guide/` | User guides; `docs/guide/mockups/` redraws their pictures |
+| `tools/latency-test/README.md` | The video latency test |
+| `inspiration.md` | Every outside product named in GP's code, docs or history; add to it when code or docs name a new one |

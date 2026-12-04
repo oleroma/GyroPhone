@@ -218,6 +218,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _updater = new CompanionUpdater(_exePath, Application.ProductVersion, _log.Write,
             exitForUpdate: ExitApp, updateFailed: Program.UpdateFailed);
         _updater.Changed += Refresh;
+        // Off the input path: the input process is its own program. Clears what the removed phone watcher left.
+        OldWatcher.Retire(_log.Write);
 
         _uiTimer = new System.Windows.Forms.Timer { Interval = 1000 };
         _uiTimer.Tick += (_, _) => Refresh();
@@ -570,7 +572,6 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             _statusLine,
             _updater.Pending,
             IsAutoStartOn(),
-            IsWatcherOn(),
             TrayClick,
             usbOn,
             UsbDirectText(),
@@ -1829,55 +1830,6 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         bool enable = !IsAutoStartOn();
         if (TrySetAutoStart(enable)) In.SetStartWithWindows(enable);
-        Refresh();
-    }
-
-    private static bool IsWatcherOn()
-    {
-        try
-        {
-            return AutoStart.IsEnabled(AutoStart.WatcherValueName, Watcher.InstalledExe, Watcher.Arg);
-        }
-        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// "Start when my phone appears": a per-user Run entry for the installed exe with --watch, started
-    /// now too. Off removes the entry and stops the running watcher.
-    /// </summary>
-    public void ToggleWatcher()
-    {
-        bool enable = !IsWatcherOn();
-        if (enable && !File.Exists(Watcher.InstalledExe))
-        {
-            MessageBox.Show($"Install the companion with update.cmd first (it goes to {Path.GetDirectoryName(Watcher.InstalledExe)}).",
-                Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-        try
-        {
-            AutoStart.Set(AutoStart.WatcherValueName, enable, Watcher.InstalledExe, Watcher.Arg);
-            if (enable)
-            {
-                using var p = Process.Start(new ProcessStartInfo(Watcher.InstalledExe, Watcher.Arg)
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = Path.GetDirectoryName(Watcher.InstalledExe) ?? "",
-                });
-            }
-            else
-            {
-                Watcher.SignalStop();
-            }
-            _log.Write($"watcher {(enable ? "on" : "off")}");
-        }
-        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException or Win32Exception)
-        {
-            _log.Write($"watcher change failed: {e.GetType().Name}");
-        }
         Refresh();
     }
 

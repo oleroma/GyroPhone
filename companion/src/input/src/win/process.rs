@@ -1,4 +1,4 @@
-//! What the process shares with the companion and the watcher: its single-instance lock, the shared memory, the
+//! What the process shares with the companion: its single-instance lock, the shared memory, the
 //! wake events, the named pipe, the log's lock; and the system facts it starts with (names, folders, time).
 
 use std::path::{Path, PathBuf};
@@ -28,7 +28,6 @@ use crate::shared::{RegionError, SharedRegion, TOTAL_BYTES};
 use crate::udp::Log;
 
 const SYNCHRONIZE: u32 = 0x0010_0000;
-const EVENT_MODIFY_STATE: u32 = 0x0002;
 const INFINITE: u32 = u32::MAX;
 
 fn io_error(code: u32) -> std::io::Error {
@@ -144,16 +143,6 @@ pub fn mutex_exists(name: &str) -> bool {
     }
 }
 
-/// Sets a named event another of our processes made; false when there is none.
-pub fn set_named_event(name: &str) -> bool {
-    let name = wide(name);
-    // SAFETY: a NUL-ended name; the handle is closed by `Handle`.
-    match Handle::new(unsafe { th::OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) }) {
-        Some(h) => unsafe { th::SetEvent(h.raw()) != 0 },
-        None => false,
-    }
-}
-
 /// A named auto-reset event (made, or opened when the companion made it first).
 pub struct NamedEvent(Handle);
 
@@ -172,7 +161,7 @@ impl NamedEvent {
     }
 }
 
-/// The log file's lock: a mutex named after the file, shared with the companion and the watcher. Only the log
+/// The log file's lock: a mutex named after the file, shared with the companion. Only the log
 /// thread waits on it.
 pub struct NamedAppendLock(Handle);
 
