@@ -24,7 +24,7 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
 - Kotlin and C# tests were not run (need the Android SDK and Windows): run them on the PC first.
 
 ## Plan
-1. **Stray files.** `git rm -r --cached companion/src/input/target`, add `target/` to `.gitignore`.
+1. ✅ **Stray files.** `git rm -r --cached companion/src/input/target`, add `target/` to `.gitignore`.
    Check `git ls-files` for any other build output, logs or scratch files.
 2. **Baseline.** Run every test on the PC (quick-test and full-check, both parts) on main and note
    the result, so later steps can show nothing broke.
