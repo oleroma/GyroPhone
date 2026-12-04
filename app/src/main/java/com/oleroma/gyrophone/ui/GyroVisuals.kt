@@ -963,6 +963,7 @@ private class VisState {
         val paintPx = brushPx(d.laserSnakeBrush)
         val firePx = brushPx(d.snakeFireBrush)
         val aimPx = brushPx(d.snakeAimBrush)
+        fun headPx(kind: Int) = when (kind) { LaserPaint.FIRE -> firePx; LaserPaint.AIM -> aimPx; else -> paintPx }
         // The pieces of this half, oldest first: from, to, width, colour, opacity.
         var m = 0
         var hasPrev = false
@@ -979,7 +980,7 @@ private class VisState {
             val deg = Math.toDegrees(kotlin.math.acos(dot).toDouble()).toFloat()
             val steps = kotlin.math.ceil(deg / LaserTrace.CURVE_STEP_DEG).toInt().coerceIn(1, LaserTrace.CURVE_MAX_STEPS)
             val kind = s.kind(i)
-            val headPx = when (kind) { LaserPaint.FIRE -> firePx; LaserPaint.AIM -> aimPx; else -> paintPx }
+            val headPx = headPx(kind)
             val tailA = 1f - s.behindNewest(i - 1) / len
             val tailB = 1f - s.behindNewest(i) / len
             val byWay = kind == LaserPaint.PAINT && d.snakeColourByWay
@@ -1006,14 +1007,11 @@ private class VisState {
                         LaserTrace.unit(way)
                     }
                     val tail = (tailA + (tailB - tailA) * f).coerceIn(0f, 1f)
-                    if (m == snakeCol.size) growSnake()
-                    snakeXY[m * 4] = prevX; snakeXY[m * 4 + 1] = prevY; snakeXY[m * 4 + 2] = p.x; snakeXY[m * 4 + 3] = p.y
-                    snakeW[m] = headPx * (1f - taper * (1f - tail)) * (if (laserPersp) LaserTrace.perspective(z) else 1f)
-                    snakeA[m] = 1f - fade * (1f - tail)
-                    snakeCol[m] = snakeShade(d, kind, byWay, z, isFront, ld)
-                    snakeFront[m] = isFront
-                    snakeKind[m] = kind.toByte()
-                    m++
+                    m = putSnakePiece(
+                        m, prevX, prevY, p.x, p.y,
+                        headPx * (1f - taper * (1f - tail)) * (if (laserPersp) LaserTrace.perspective(z) else 1f),
+                        1f - fade * (1f - tail), snakeShade(d, kind, byWay, z, isFront, ld), isFront, kind,
+                    )
                 }
                 prevX = p.x; prevY = p.y; prevFront = isFront
             }
@@ -1027,17 +1025,26 @@ private class VisState {
             val kind = s.kind(last)
             val byWay = kind == LaserPaint.PAINT && d.snakeColourByWay
             if (byWay) t.moving.copyInto(way)
-            if (m == snakeCol.size) growSnake()
-            snakeXY[m * 4] = p.x; snakeXY[m * 4 + 1] = p.y; snakeXY[m * 4 + 2] = p.x + 0.01f; snakeXY[m * 4 + 3] = p.y
-            snakeW[m] = (when (kind) { LaserPaint.FIRE -> firePx; LaserPaint.AIM -> aimPx; else -> paintPx }) *
-                (if (laserPersp) LaserTrace.perspective(z) else 1f)
-            snakeA[m] = 1f
-            snakeCol[m] = snakeShade(d, kind, byWay, z, z > 0f, ld)
-            snakeFront[m] = z > 0f
-            snakeKind[m] = kind.toByte()
-            m++
+            m = putSnakePiece(
+                m, p.x, p.y, p.x + 0.01f, p.y, headPx(kind) * (if (laserPersp) LaserTrace.perspective(z) else 1f),
+                1f, snakeShade(d, kind, byWay, z, z > 0f, ld), z > 0f, kind,
+            )
         }
         return m
+    }
+
+    /** Writes Snake piece [m] (growing the arrays when they are full); returns the next free index. */
+    private fun putSnakePiece(
+        m: Int, x0: Float, y0: Float, x1: Float, y1: Float, width: Float, alpha: Float, color: Int, front: Boolean, kind: Int,
+    ): Int {
+        if (m == snakeCol.size) growSnake()
+        snakeXY[m * 4] = x0; snakeXY[m * 4 + 1] = y0; snakeXY[m * 4 + 2] = x1; snakeXY[m * 4 + 3] = y1
+        snakeW[m] = width
+        snakeA[m] = alpha
+        snakeCol[m] = color
+        snakeFront[m] = front
+        snakeKind[m] = kind.toByte()
+        return m + 1
     }
 
     /**
@@ -1667,9 +1674,10 @@ private class VisState {
         val c = box.center
         if (d.axonometric) worldAxes(c, r * 1.22f, false, d.opacity.coerceIn(0.05f, 1f), d.perspective)
         val lines = col(GyroDisplayColor.BALL_LINES)
-        val faint = lines.copy(alpha = lines.alpha * HIDDEN_ALPHA)
-        val body = col(GyroDisplayColor.BALL_BODY)
-        val stroke = Stroke(density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val look = BallLook(
+            lines, lines.copy(alpha = lines.alpha * HIDDEN_ALPHA), col(GyroDisplayColor.BALL_BODY),
+            Stroke(density, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
         val shape = d.ballShape
         // Front lines (and the silhouette) go into one path, back ones into another, each stroked
         // once: where lines meet or cross, their colour does not add up.
@@ -1681,88 +1689,101 @@ private class VisState {
         when {
             shape == BallShape.GIMBAL -> drawGimbal(c, r, d, live, col)
 
-            mesh == null -> {
-                // The globe: latitudes every 30° round the phone's up axis, meridians every 30°.
-                val steps = if (d.smooth) SPHERE_STEPS else POLY_STEPS
-                for (lat in -60..60 step 30) {
-                    if (lat == 0 && d.equator) continue
-                    val a = Math.toRadians(lat.toDouble())
-                    sphereCircle(c, r, sin(a).toFloat(), 0f, 1f, 0f, cos(a).toFloat(), 0f, 0f, 1f, 1f, 0f, 0f, steps)
-                }
-                for (lon in 0 until 180 step 30) {
-                    val a = Math.toRadians(lon.toDouble())
-                    sphereCircle(c, r, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f, sin(a).toFloat(), 0f, cos(a).toFloat(), steps)
-                }
-                path.addOval(Rect(c, r))
-                drawPath(path2, faint, style = stroke)
-                if (d.fillFaces) drawBody(c, r, body)
-                drawPath(path, lines, style = stroke)
-                if (d.equator) {
-                    path2.reset()
-                    pen = path2
-                    penBack = null
-                    sphereCircle(c, r, 0f, 0f, 1f, 0f, 1f, 0f, 0f, 1f, 1f, 0f, 0f, steps)
-                    pen = path
-                    drawPath(path2, col(GyroDisplayColor.BALL_EQUATOR), style = Stroke(2.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-            }
+            mesh == null -> drawGlobe(c, r, d, look, col)
 
-            d.smooth && mesh.onSphere -> {
-                // Each edge bent onto the ball, cut exactly where it crosses the silhouette.
-                val v = mesh.vertices
-                val e = mesh.edges
-                for (k in 0 until e.size / 2) {
-                    val ia = e[k * 2] * 3
-                    val ib = e[k * 2 + 1] * 3
-                    val n = mesh.edgePieces[k]
-                    penUp()
-                    for (j in 0..n) {
-                        val t = j / n.toFloat()
-                        val px = v[ia] + (v[ib] - v[ia]) * t
-                        val py = v[ia + 1] + (v[ib + 1] - v[ia + 1]) * t
-                        val pz = v[ia + 2] + (v[ib + 2] - v[ia + 2]) * t
-                        val l = kotlin.math.sqrt(px * px + py * py + pz * pz)
-                        penTo(c, r, px / l, py / l, pz / l, sphere = true)
-                    }
-                }
-                path.addOval(Rect(c, r))
-                drawPath(path2, faint, style = stroke)
-                if (d.fillFaces) drawBody(c, r, body)
-                drawPath(path, lines, style = stroke)
-            }
+            d.smooth && mesh.onSphere -> drawBentMesh(mesh, c, r, d, look)
 
-            else -> {
-                mesh.project(m, if (ballPersp) LaserTrace.CAMERA_DISTANCE else 0f)
-                val e = mesh.edges
-                for (k in 0 until e.size / 2) {
-                    val ia = e[k * 2]
-                    val ib = e[k * 2 + 1]
-                    val front = mesh.edgeFront(k)
-                    val into = if (front) path else if (d.hiddenEdges) path2 else continue
-                    into.moveTo(c.x + mesh.tx[ia] * r, c.y - mesh.ty[ia] * r)
-                    into.lineTo(c.x + mesh.tx[ib] * r, c.y - mesh.ty[ib] * r)
-                }
-                drawPath(path2, faint, style = stroke)
-                if (!d.fillFaces) {
-                    drawPath(path, lines, style = stroke)
-                } else if (mesh.convex) {
-                    drawFrontFaces(mesh, c, r, body)
-                    drawPath(path, lines, style = stroke)
-                } else {
-                    // Far to near, each face with its own outline, so near ones cover far ones.
-                    mesh.sortFarToNear()
-                    for (f in mesh.order) {
-                        if (!mesh.faceFront[f]) continue
-                        drawFace(mesh, f, c, r, body)
-                        drawPath(facePath, lines, style = stroke)
-                    }
-                }
-            }
+            else -> drawFlatMesh(mesh, c, r, d, look)
         }
         penBack = null
         if (d.screenMark) sphereDot(c, r, 0f, 0f, 1f, col(GyroDisplayColor.BALL_MARK))
         if (d.topMark) sphereDot(c, r, 0f, 1f, 0f, col(GyroDisplayColor.BALL_POLE))
         if (d.axonometric) worldAxes(c, r * 1.22f, true, d.opacity.coerceIn(0.05f, 1f), d.perspective)
+    }
+
+    /** The ball's line colour, its hidden-edge colour, its fill and the pen its lines are drawn with. */
+    private data class BallLook(val lines: Color, val faint: Color, val body: Color, val stroke: Stroke)
+
+    /** The globe: latitudes every 30° round the phone's up axis, meridians every 30°, and the equator if on. */
+    private fun DrawScope.drawGlobe(c: Offset, r: Float, d: GyroDisplay, look: BallLook, col: (GyroDisplayColor) -> Color) {
+        val (lines, faint, body, stroke) = look
+        val steps = if (d.smooth) SPHERE_STEPS else POLY_STEPS
+        for (lat in -60..60 step 30) {
+            if (lat == 0 && d.equator) continue
+            val a = Math.toRadians(lat.toDouble())
+            sphereCircle(c, r, sin(a).toFloat(), 0f, 1f, 0f, cos(a).toFloat(), 0f, 0f, 1f, 1f, 0f, 0f, steps)
+        }
+        for (lon in 0 until 180 step 30) {
+            val a = Math.toRadians(lon.toDouble())
+            sphereCircle(c, r, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f, sin(a).toFloat(), 0f, cos(a).toFloat(), steps)
+        }
+        path.addOval(Rect(c, r))
+        drawPath(path2, faint, style = stroke)
+        if (d.fillFaces) drawBody(c, r, body)
+        drawPath(path, lines, style = stroke)
+        if (d.equator) {
+            path2.reset()
+            pen = path2
+            penBack = null
+            sphereCircle(c, r, 0f, 0f, 1f, 0f, 1f, 0f, 0f, 1f, 1f, 0f, 0f, steps)
+            pen = path
+            drawPath(path2, col(GyroDisplayColor.BALL_EQUATOR), style = Stroke(2.5f * density, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+
+    /** A mesh on the sphere with each edge bent onto the ball, cut exactly where it crosses the silhouette. */
+    private fun DrawScope.drawBentMesh(mesh: Mesh, c: Offset, r: Float, d: GyroDisplay, look: BallLook) {
+        val (lines, faint, body, stroke) = look
+        val v = mesh.vertices
+        val e = mesh.edges
+        for (k in 0 until e.size / 2) {
+            val ia = e[k * 2] * 3
+            val ib = e[k * 2 + 1] * 3
+            val n = mesh.edgePieces[k]
+            penUp()
+            for (j in 0..n) {
+                val t = j / n.toFloat()
+                val px = v[ia] + (v[ib] - v[ia]) * t
+                val py = v[ia + 1] + (v[ib + 1] - v[ia + 1]) * t
+                val pz = v[ia + 2] + (v[ib + 2] - v[ia + 2]) * t
+                val l = kotlin.math.sqrt(px * px + py * py + pz * pz)
+                penTo(c, r, px / l, py / l, pz / l, sphere = true)
+            }
+        }
+        path.addOval(Rect(c, r))
+        drawPath(path2, faint, style = stroke)
+        if (d.fillFaces) drawBody(c, r, body)
+        drawPath(path, lines, style = stroke)
+    }
+
+    /** A mesh with straight edges: hidden ones faint, faces filled near over far when on. */
+    private fun DrawScope.drawFlatMesh(mesh: Mesh, c: Offset, r: Float, d: GyroDisplay, look: BallLook) {
+        val (lines, faint, body, stroke) = look
+        mesh.project(m, if (ballPersp) LaserTrace.CAMERA_DISTANCE else 0f)
+        val e = mesh.edges
+        for (k in 0 until e.size / 2) {
+            val ia = e[k * 2]
+            val ib = e[k * 2 + 1]
+            val front = mesh.edgeFront(k)
+            val into = if (front) path else if (d.hiddenEdges) path2 else continue
+            into.moveTo(c.x + mesh.tx[ia] * r, c.y - mesh.ty[ia] * r)
+            into.lineTo(c.x + mesh.tx[ib] * r, c.y - mesh.ty[ib] * r)
+        }
+        drawPath(path2, faint, style = stroke)
+        if (!d.fillFaces) {
+            drawPath(path, lines, style = stroke)
+        } else if (mesh.convex) {
+            drawFrontFaces(mesh, c, r, body)
+            drawPath(path, lines, style = stroke)
+        } else {
+            // Far to near, each face with its own outline, so near ones cover far ones.
+            mesh.sortFarToNear()
+            for (f in mesh.order) {
+                if (!mesh.faceFront[f]) continue
+                drawFace(mesh, f, c, r, body)
+                drawPath(facePath, lines, style = stroke)
+            }
+        }
     }
 
     /** A smooth ball's fill: one disk, lit from the top left (its gradient made again only when its colour or place changes). */

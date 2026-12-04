@@ -71,6 +71,9 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
    cover `HostEngine.Handle`, `FlushLocked` and `OnTick` line by line; small tests add the few cases
    they missed (bad handshakes, an unknown log switch, which overlay data the gyro gate sees). All three
    are split into named steps, their markers removed.
+   Pad screen done: play-mode finger routing moved out of `PadScreen` into `core` `PadTouches` (tested by
+   `PadTouchesTest` with recording fakes); the pad's edit menu, add chips, gyro display frame step, pointer,
+   ball and Snake drawing, and value bars are split into named pieces. `ControlMappingScreen` is next.
 5. **Split the huge files** by responsibility while doing step 4 (no file over ~1,500 lines).
 6. **Style pass** per area, alongside step 4: named constants for bare numbers, `when`/`match` for
    nested ifs, early returns, `isEmpty()`. Don't churn code you aren't otherwise touching.

@@ -264,7 +264,7 @@ private class ValueBarsReader(private val vb: ValueBars, private val engine: Map
             val plainLines = ArrayList<OverlayLine>()
             val label = buildAnnotatedString {
                 var any = false
-                val line = { s: String, c: Color? ->
+                val line: (String, Color?) -> Unit = { s, c ->
                     if (any) append(if (vb.row[k]) ROW else "\n")
                     any = true
                     if (c == null) append(s) else withStyle(SpanStyle(color = c)) { append(s) }
