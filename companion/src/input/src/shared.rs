@@ -170,13 +170,13 @@ unsafe impl Sync for Part {}
 
 impl Part {
     fn i32(&self, off: usize) -> &AtomicI32 {
-        debug_assert!(off % 4 == 0);
+        debug_assert!(off.is_multiple_of(4));
         // SAFETY: callers pass offsets inside their part, aligned (parts start 64- or page-aligned).
         unsafe { &*(self.p.add(off) as *const AtomicI32) }
     }
 
     fn i64(&self, off: usize) -> &AtomicI64 {
-        debug_assert!(off % 8 == 0);
+        debug_assert!(off.is_multiple_of(8));
         // SAFETY: as above.
         unsafe { &*(self.p.add(off) as *const AtomicI64) }
     }

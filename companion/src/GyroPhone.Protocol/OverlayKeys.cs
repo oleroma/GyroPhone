@@ -201,6 +201,7 @@ public sealed class OverlayKeysReader
     /// with the controls of <paramref name="shown"/> (<see cref="OverlayControls.Mask"/>) always on top; the same instance
     /// while nothing changed.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public OverlayKeysView? Read(OverlayKeys? table, OverlayFrame f, long now, int shown = 1 << OverlayControls.LeftStick | 1 << OverlayControls.RightStick)
     {
         if (table == null)

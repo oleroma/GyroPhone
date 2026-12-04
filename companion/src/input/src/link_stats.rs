@@ -133,7 +133,7 @@ impl LinkStats {
     pub fn roll(&mut self) {
         self.rx_per_sec = self.rx_states.min(u16::MAX as u32) as u16;
         let total = self.rx_sealed as u64 + self.lost as u64;
-        self.loss_permille = if total == 0 { 0 } else { (self.lost as u64 * 1000 / total).min(1000) as u16 };
+        self.loss_permille = (self.lost as u64 * 1000).checked_div(total).map_or(0, |p| p.min(1000) as u16);
         if self.hist_count > 0 {
             self.lat_p50_us = self.percentile(0.50);
             self.lat_p99_us = self.percentile(0.99);

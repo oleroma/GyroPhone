@@ -129,11 +129,7 @@ impl UsbNode {
 
     /// The accessory interface: 18D1:2D00 itself, or interface 0 of 18D1:2D01 (accessory + adb).
     pub fn is_accessory(&self) -> bool {
-        match (self.vid_pid(), self.interface()) {
-            (Some((0x18D1, 0x2D00)), None) => true,
-            (Some((0x18D1, 0x2D01)), Some(0)) => true,
-            _ => false,
-        }
+        matches!((self.vid_pid(), self.interface()), (Some((0x18D1, 0x2D00)), None) | (Some((0x18D1, 0x2D01)), Some(0)))
     }
 
     /// An adb interface (class FF, subclass 42, protocol 1) of a phone not in accessory mode.
@@ -375,10 +371,13 @@ impl Inner {
     }
 }
 
+/// The link thread, and the device watch it keeps alive.
+type RunningLink = (std::thread::JoinHandle<()>, Option<Box<dyn Send + Sync>>);
+
 /// The direct USB link, as `host::Platform` takes it.
 pub struct AoaUsbLink {
     inner: Arc<Inner>,
-    running: Mutex<Option<(std::thread::JoinHandle<()>, Option<Box<dyn Send + Sync>>)>>,
+    running: Mutex<Option<RunningLink>>,
 }
 
 impl AoaUsbLink {

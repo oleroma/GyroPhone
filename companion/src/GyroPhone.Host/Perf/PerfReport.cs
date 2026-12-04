@@ -23,6 +23,7 @@ public static class PerfReport
         return path;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public static string Html(IReadOnlyList<PerfRun> runs)
     {
         var ci = CultureInfo.InvariantCulture;

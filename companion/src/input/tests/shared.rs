@@ -64,12 +64,7 @@ fn a_view_of_another_layout_is_refused_and_a_zeroed_one_is_taken() {
 fn the_held_mirror_writes_the_csharp_offsets() {
     let r = SharedRegion::in_process();
     let held = r.held();
-    let mut s = StateFrame::default();
-    s.buttons = 0xA1B2;
-    s.hat = 3;
-    s.mouse_buttons = 5;
-    s.lt = 0x1234;
-    s.rt = 0x5678;
+    let mut s = StateFrame { buttons: 0xA1B2, hat: 3, mouse_buttons: 5, lt: 0x1234, rt: 0x5678, ..Default::default() };
     for (i, k) in s.keys.iter_mut().enumerate() {
         *k = i as u8 + 1;
     }
@@ -225,6 +220,7 @@ fn key(usage: u8) -> InjectEvent {
 }
 
 #[test]
+#[allow(clippy::cognitive_complexity)] // split in the code cleanup (docs/cleanup-plan.md)
 fn debug_events_are_the_csharp_struct() {
     let r = SharedRegion::in_process();
     let q = r.debug();
@@ -289,7 +285,7 @@ fn a_full_debug_queue_drops_the_newest_and_counts() {
     q.skip_all();
     assert_eq!(q.try_take(), None);
     // The last slot ends inside the queue's part.
-    assert!(192 + 16_384 * DebugQueue::SLOT_BYTES <= MOVES_OFF - DEBUG_OFF);
+    const { assert!(192 + 16_384 * DebugQueue::SLOT_BYTES <= MOVES_OFF - DEBUG_OFF) };
 }
 
 #[test]

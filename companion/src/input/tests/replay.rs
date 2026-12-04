@@ -23,11 +23,14 @@ use gp_input::settings::HostSettings;
 use gp_input::wire::output_mode;
 
 /// Everything the engine does, as lines in the order it did it.
+/// Receives rumble (left, right).
+type Rumble = Arc<dyn Fn(u8, u8) + Send + Sync>;
+
 #[derive(Default)]
 struct Lines {
     out: Mutex<Vec<String>>,
     plugged: Mutex<u8>,
-    rumble: Mutex<Option<Arc<dyn Fn(u8, u8) + Send + Sync>>>,
+    rumble: Mutex<Option<Rumble>>,
 }
 
 impl Lines {
@@ -124,6 +127,7 @@ fn flag(s: &str) -> bool {
     s == "1"
 }
 
+#[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
 fn replay(name: &str) {
     let path = format!("{}/../../tests/replay/v1/{name}.txt", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")).replace('\r', "");

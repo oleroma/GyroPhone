@@ -19,6 +19,11 @@ use crate::sys::{self, Priority};
 use crate::udp::Log;
 use crate::wire;
 
+/// Whether the PC is a Wi-Fi client toward the phone at that address; None when it can't tell.
+pub type WifiClientProbe = Box<dyn Fn(Option<IpAddr>) -> Option<bool> + Send + Sync>;
+/// A watchdog thread, the channel that says it ended, and how long to wait for it (ms).
+type WatchThread = (std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<()>, u64);
+
 const PROBE_INTERVAL_US: i64 = 1_000_000;
 /// A failed settings write is tried again after this long.
 const SAVE_RETRY_US: i64 = 1_000_000;
@@ -54,7 +59,7 @@ pub struct Probes {
     pub key_labels: Option<Box<dyn Fn() -> Option<KeyLabels> + Send + Sync>>,
     /// Whether the PC is a Wi-Fi client toward the phone at that address (only then is KEEP_AWAKE needed); None
     /// when it can't tell.
-    pub pc_wifi_client: Option<Box<dyn Fn(Option<IpAddr>) -> Option<bool> + Send + Sync>>,
+    pub pc_wifi_client: Option<WifiClientProbe>,
     /// The PC setup bits for the phone at that address.
     pub pc_setup: Option<Box<dyn Fn(Option<IpAddr>) -> u8 + Send + Sync>>,
 }
@@ -99,7 +104,7 @@ struct Inner {
 
 pub struct Watchdog {
     inner: Arc<Inner>,
-    threads: Mutex<Vec<(std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<()>, u64)>>,
+    threads: Mutex<Vec<WatchThread>>,
 }
 
 impl Watchdog {

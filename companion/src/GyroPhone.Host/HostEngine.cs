@@ -709,6 +709,7 @@ public sealed class HostEngine
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void Handle(ReadOnlySpan<byte> d, SocketAddress from, long nowUs)
     {
         if (d.Length < Wire.Header || d[0] != Wire.Magic0 || d[1] != Wire.Magic1)
@@ -1215,6 +1216,7 @@ public sealed class HostEngine
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void FlushLocked(long nowUs, bool edge)
     {
         SendPendingRumble(nowUs);
@@ -1480,6 +1482,7 @@ public sealed class HostEngine
     // =====================================================================================
 
     /// <summary>Watchdog tick (every WATCHDOG_TICK_MS): silence release, session drop, pending expiry, pairing timers, 1 Hz HOST_STATUS.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public void OnTick(long nowUs)
     {
         using (Lock(ByWatchdog))

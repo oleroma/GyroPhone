@@ -51,6 +51,7 @@ public sealed class ControllerRig
     /// <summary>Face buttons by place (south, east, west, north) and the D-pad's directions.</summary>
     private static readonly uint[] DpadButtons = [OverlayFrame.PadUp, OverlayFrame.PadDown, OverlayFrame.PadLeft, OverlayFrame.PadRight];
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public ControllerRig(Model3D model)
     {
         Model = model;
@@ -295,6 +296,7 @@ public sealed class RigState
     /// while any still moves (keep drawing). After a gap of more than a fifth of a second (the first picture, or the
     /// window idle) everything jumps to where it should be.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public bool Step(OverlayFrame? f, double now)
     {
         float dt = _last < 0 ? 1f : (float)Math.Max(0.0, now - _last);

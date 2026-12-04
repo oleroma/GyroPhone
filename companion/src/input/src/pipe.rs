@@ -322,6 +322,7 @@ pub enum Payload {
 }
 
 /// Appends an event's payload as JSON.
+#[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
 pub fn push_payload(b: &mut Vec<u8>, p: &Payload) {
     fn field_i64(b: &mut Vec<u8>, name: &str, v: i64) {
         b.push(b'"');
@@ -337,7 +338,7 @@ pub fn push_payload(b: &mut Vec<u8>, p: &Payload) {
         push_f32(b, v);
         b.push(b',');
     }
-    fn end(b: &mut Vec<u8>) {
+    fn end(b: &mut [u8]) {
         // The last field's comma becomes the closing brace.
         if let Some(last) = b.last_mut() {
             *last = b'}';

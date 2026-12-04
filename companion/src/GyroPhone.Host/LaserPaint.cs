@@ -285,6 +285,7 @@ public sealed class LaserPaint
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void Piece((float X, float Y, float Z) a, (float X, float Y, float Z) b, Brush brush, int kind, int? wayRgb, int along)
     {
         float abx = b.X - a.X, aby = b.Y - a.Y, abz = b.Z - a.Z;

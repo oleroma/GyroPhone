@@ -1,0 +1,7 @@
+# The Rust version for the input program (companion/src/input), the same on the PC, in the cloud and in CI.
+# Bump it on its own branch and fix any new clippy warnings there (the full checks fail on warnings).
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"

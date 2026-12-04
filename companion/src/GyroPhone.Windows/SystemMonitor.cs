@@ -131,6 +131,7 @@ public sealed class SystemMonitor : IDisposable
             if (_engines == IntPtr.Zero || _dedicated == IntPtr.Zero) log("system overlay: GPU counters unavailable (Windows 10 1709 or later has them)");
         }
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
         public SystemSample? Sample(ref IReadOnlyList<GpuInfo> cards, ref long cardsAt, long now, Func<IReadOnlyList<GpuInfo>> list, Action<string> log, bool top)
         {
             if (_query == IntPtr.Zero) return null;

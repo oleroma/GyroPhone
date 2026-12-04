@@ -593,7 +593,7 @@ fn deframer_takes_any_bytes() {
     let mut frames = 0usize;
     for _ in 0..3000 {
         let len = (next() % 700) as usize;
-        let chunk: Vec<u8> = (0..len).map(|_| if next() % 4 == 0 { usb_framing::MAGIC } else { next() as u8 }).collect();
+        let chunk: Vec<u8> = (0..len).map(|_| if next().is_multiple_of(4) { usb_framing::MAGIC } else { next() as u8 }).collect();
         d.feed(&chunk, |f| {
             assert!((1..=wire::MAX_DATAGRAM).contains(&f.len()));
             frames += 1;

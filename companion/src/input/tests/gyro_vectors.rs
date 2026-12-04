@@ -95,6 +95,7 @@ fn every_space_case_matches_the_kotlin_math() {
 }
 
 #[test]
+#[allow(clippy::cognitive_complexity)] // split in the code cleanup (docs/cleanup-plan.md)
 fn tail_vector_decodes_and_encodes_the_same() {
     let root = vectors("gyro-math-v1.json");
     let tail = &root["tail"];

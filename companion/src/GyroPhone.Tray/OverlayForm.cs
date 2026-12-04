@@ -683,6 +683,7 @@ internal sealed class OverlayForm : Form
     private static readonly int[] PaintWidths = [512, 1024, 2048];
     private readonly uint[] _moveColors = new uint[6];
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void TickCore()
     {
         // A new OVERLAY that shows something new, a new layout, or now and then for the status: draw again.
@@ -1008,6 +1009,7 @@ internal sealed class OverlayForm : Form
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void RenderCore()
     {
         // The window's size as Windows has it now (no message to the UI thread): drawing at exactly

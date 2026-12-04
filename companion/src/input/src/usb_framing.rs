@@ -18,7 +18,7 @@ pub const fn max_size(len: usize) -> usize {
 /// or longer than a datagram may be, or `dst` is shorter than `max_size`.
 pub fn encode(datagram: &[u8], dst: &mut [u8]) -> Option<usize> {
     let len = datagram.len();
-    if len < 1 || len > wire::MAX_DATAGRAM || dst.len() < max_size(len) {
+    if !(1..=wire::MAX_DATAGRAM).contains(&len) || dst.len() < max_size(len) {
         return None;
     }
     dst[0] = MAGIC;
@@ -26,7 +26,7 @@ pub fn encode(datagram: &[u8], dst: &mut [u8]) -> Option<usize> {
     dst[2] = (len >> 8) as u8;
     dst[HEADER..HEADER + len].copy_from_slice(datagram);
     let mut n = HEADER + len;
-    if n % 64 == 0 {
+    if n.is_multiple_of(64) {
         dst[n] = 0;
         n += 1;
     }

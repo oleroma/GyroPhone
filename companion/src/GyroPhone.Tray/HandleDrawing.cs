@@ -81,6 +81,7 @@ internal static class HandleDrawing
     public static bool InFront(View v, int side, float phoneWidth) => v.Faces((side * phoneWidth / 2, 0, 0), (side, 0, 0));
 
     /// <summary>Draws the handle on side <paramref name="side"/> (−1 left, 1 right) of a phone <paramref name="phoneWidth"/> wide.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public static void Draw(ICanvas g, View v, int side, float phoneWidth, float w, float h, float thickness, OverlayFrame? f,
         Color body, Color lit, Color idle, float penWidth)
     {

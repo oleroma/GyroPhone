@@ -21,6 +21,7 @@ internal static class CurveDrawing
     /// Draws <paramref name="c"/> over its control's <paramref name="box"/> (pad pixels); <paramref name="speeds"/> and
     /// <paramref name="peaks"/> the turning speeds now and the highest (yaw, pitch, roll, the whole phone; negative: none).
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public static void Draw(ICanvas g, OverlayCurve c, RectangleF box, float dp, float pxW, float pxH,
         Func<float, float, PointF> project, float[] speeds, float[] peaks, float opacity)
     {

@@ -44,6 +44,12 @@ const FAST_BIND: Duration = Duration::from_millis(5000);
 const RETRY_MS: u64 = 5000;
 
 type Action = Arc<dyn Fn() + Send + Sync>;
+/// Opens the pad output: the sink, and why it failed when it did.
+pub type PadsFactory = Arc<dyn Fn() -> (Arc<dyn PadSink>, Option<String>) + Send + Sync>;
+/// Watches a folder, calling the action on each change, while the returned guard lives.
+pub type FolderWatcher = Arc<dyn Fn(&Path, Action) -> Option<Box<dyn Send + Sync>> + Send + Sync>;
+/// Starts the companion again (its pid, the delay in ms, and whether it is still wanted).
+pub type CompanionRelauncher = Arc<dyn Fn(i32, u64, Box<dyn Fn() -> bool + Send>) + Send + Sync>;
 
 // =====================================================================================
 // what Windows provides
@@ -121,7 +127,7 @@ pub trait DeliveryProbe: Send + Sync {
     /// The last second's numbers for the input log's second line (handed over once).
     fn second_text(&self) -> Option<String>;
     /// Who takes one line per slow move (None: none made).
-    fn set_slow_line(&self, to: Option<Arc<dyn Fn(&str) + Send + Sync>>);
+    fn set_slow_line(&self, to: Option<Log>);
     fn start_test(&self, counting: bool);
     fn count_test(&self, counting: bool);
     fn stop_test(&self);
@@ -156,7 +162,7 @@ pub struct Platform {
     pub send_input: Arc<dyn SendInput>,
     pub input_driver: Arc<dyn InputDriver>,
     /// Makes the pad sink; the text says why ViGEmBus can't be used (None when it can).
-    pub pads: Arc<dyn Fn() -> (Arc<dyn PadSink>, Option<String>) + Send + Sync>,
+    pub pads: PadsFactory,
     pub protector: Arc<dyn KeyProtector>,
     pub region: SharedRegion,
     pub region_name: String,
@@ -167,7 +173,7 @@ pub struct Platform {
     pub key_listener: Option<Arc<dyn KeyMouseListener>>,
     pub delivery_probe: Arc<dyn Fn() -> Option<Arc<dyn DeliveryProbe>> + Send + Sync>,
     /// Watches a folder: calls the action on any change until what it returns is dropped. None: can't watch.
-    pub watch_folder: Arc<dyn Fn(&Path, Action) -> Option<Box<dyn Send + Sync>> + Send + Sync>,
+    pub watch_folder: FolderWatcher,
     pub rx_thread_start: Option<Action>,
     pub catch_up_wait: Option<CatchUpWaitFactory>,
     pub tick_sleep: Option<TickSleepFactory>,
@@ -176,7 +182,7 @@ pub struct Platform {
     pub pipes: Arc<dyn PipeListener>,
     /// The companion (pid) went away without Exit: once it is surely gone and the wait (ms) is over, start it
     /// again if the check still says so and none runs. Returns at once (its own thread).
-    pub relaunch_companion: Arc<dyn Fn(i32, u64, Box<dyn Fn() -> bool + Send>) + Send + Sync>,
+    pub relaunch_companion: CompanionRelauncher,
     /// Where the UDP server binds; None: every address, port 47800.
     pub bind: Option<SocketAddr>,
     /// How often the host key (while its file is held) and the input driver (while it isn't plugged) are tried
@@ -370,7 +376,7 @@ impl Core {
         }
         if let Some(p) = &st.probe {
             let me = self.me.clone();
-            let slow: Option<Arc<dyn Fn(&str) + Send + Sync>> = if st.diag_on {
+            let slow: Option<Log> = if st.diag_on {
                 Some(Arc::new(move |text: &str| {
                     if let Some(me) = me.upgrade() {
                         me.trace(TraceKind::Note, text);
@@ -707,6 +713,7 @@ fn error_text(e: &std::io::Error) -> String {
 
 impl InputHost {
     /// Starts the input process. Err: settings.json stayed locked (the companion says so).
+    #[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
     pub fn start(p: Platform, long_wait: bool) -> Result<Arc<InputHost>, LoadError> {
         let log = p.log.clone();
         log(&format!("input {} starting, elevated {}, pid {}", p.version, p.elevated, p.pid));

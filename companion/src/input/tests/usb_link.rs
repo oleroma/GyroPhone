@@ -94,6 +94,9 @@ impl UsbPipe for Pipe {
     }
 }
 
+/// A control request: request type, request, index, data.
+type Request = (u8, u8, u16, Vec<u8>);
+
 #[derive(Default)]
 struct System {
     nodes: Mutex<Vec<UsbNode>>,
@@ -101,7 +104,7 @@ struct System {
     open_error: AtomicU32,
     aoa_version: AtomicU32,
     no_driver: AtomicBool,
-    requests: Mutex<Vec<(u8, u8, u16, Vec<u8>)>>,
+    requests: Mutex<Vec<Request>>,
     adb_stops: AtomicU32,
     changed: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     pipe: Mutex<Option<Arc<Pipe>>>,

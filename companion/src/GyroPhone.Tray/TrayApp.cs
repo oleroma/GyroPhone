@@ -361,6 +361,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     // UI thread
     // =====================================================================================
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void Refresh()
     {
         Volatile.Write(ref _refreshQueued, 0);
@@ -514,6 +515,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     }
 
     /// <summary>What stops the phone or the gamepad from working, each with its fix, for Home's warning bars.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private List<Problem> Problems(HostSnapshot s)
     {
         var list = new List<Problem>();
@@ -550,6 +552,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     // ICompanion: what the WPF windows read and ask for
     // =====================================================================================
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public CompanionView View()
     {
         var st = St;
@@ -1683,6 +1686,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private string StatusText()
     {
         var st = St;

@@ -236,6 +236,7 @@ internal static class OverlayRenderer
             11f, false, Color.FromArgb(230, 255, 255, 255), new RectangleF(0, size.Height - 17, size.Width, 16), TextAlign.Center, TextAlign.Near);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private static void DrawContent(ICanvas g, Size size, OverlayScene scene, OverlaySettings settings)
     {
         if (settings.Kind == OverlayKind.Fps)
@@ -345,6 +346,8 @@ internal static class OverlayRenderer
         g.DrawText(text, px, true, Color.FromArgb(230, 255, 255, 255), r, TextAlign.Center, TextAlign.Far);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1505:Avoid unmaintainable code", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private static void DrawPhone(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m, float fit = 1f)
     {
         var BodyColor = Opaque(settings.Color("body"));

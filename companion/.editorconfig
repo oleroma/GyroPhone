@@ -1,0 +1,8 @@
+# Code-metrics rules for the companion's C# (the code cleanup, docs/cleanup-plan.md). The build treats
+# warnings as errors, so code over a limit fails it. Limits are in CodeMetricsConfig.txt; today's
+# offenders are listed by name in each project's CodeMetricsSuppressions.cs, removed as each is split.
+[*.cs]
+# Cyclomatic complexity of a method (limit CA1502 in CodeMetricsConfig.txt).
+dotnet_diagnostic.CA1502.severity = warning
+# Maintainability index of a method or type.
+dotnet_diagnostic.CA1505.severity = warning

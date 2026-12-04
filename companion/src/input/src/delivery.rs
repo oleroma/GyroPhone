@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::control::DeliveryNumbers;
+use crate::udp::Log;
 
 /// GyroPhone's mouse moves as the input path handed them off, in this process only (the Delivery test window's
 /// ring is the shared region's). One writer (the input path, under the engine lock: no lock, nothing made), one
@@ -182,7 +183,7 @@ impl DeliveryMatcher {
                     out(Matched::Missed(first - tail));
                 }
                 let last_ticks = self.ring.ticks(last);
-                let prev = if last - 1 >= safe { self.ring.ticks(last - 1) } else { self.prev_ticks };
+                let prev = if last > safe { self.ring.ticks(last - 1) } else { self.prev_ticks };
                 out(Matched::Delivered(Delivery {
                     ticks: p.ticks.wrapping_sub(last_ticks),
                     merged: last - first,
@@ -332,7 +333,7 @@ pub struct ProbeShared {
     text: Mutex<Option<String>>,
     test: Mutex<Option<DeliveryTally>>,
     test_counting: AtomicBool,
-    slow_line: RwLock<Option<Arc<dyn Fn(&str) + Send + Sync>>>,
+    slow_line: RwLock<Option<Log>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -357,7 +358,7 @@ impl ProbeShared {
         lock(&self.text).take()
     }
 
-    pub fn set_slow_line(&self, to: Option<Arc<dyn Fn(&str) + Send + Sync>>) {
+    pub fn set_slow_line(&self, to: Option<Log>) {
         *self.slow_line.write().unwrap_or_else(|e| e.into_inner()) = to;
     }
 

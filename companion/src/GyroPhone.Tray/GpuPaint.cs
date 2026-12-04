@@ -161,6 +161,7 @@ internal static class GpuPaint
     /// <paramref name="trace"/> on its <paramref name="front"/> or far half into <paramref name="dest"/>, through the
     /// card. False when the card can't (the CPU draws it then).
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     public static bool Draw(D2DCanvas g, LaserTrace trace, LaserPaint? lp, bool snake, OverlaySettings s, bool front, RectangleF dest, int size,
         float r, float e, float[]? turned, uint[] moves,
         (float X, float Y, float Z) colX, (float X, float Y, float Z) colY, (float X, float Y, float Z) colZ,

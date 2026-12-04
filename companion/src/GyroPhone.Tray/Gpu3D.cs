@@ -404,6 +404,7 @@ internal static class Gpu3D
         public ID3D11Buffer Cb = null!;
         public readonly Dictionary<string, Geo> Geos = [];
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
         public void Dispose()
         {
             foreach (var g in Geos.Values) g.Dispose();
