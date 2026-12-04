@@ -64,6 +64,9 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
    canvas that records every call and compares them with golden hashes (they run on Linux too, see
    `docs/agents/cloud-checks.md`); `LaserDrawing.Draw`, `OverlayRenderer.DrawPhone`/`DrawContent`
    and `OverlayForm.TickCore` are split into named steps, their markers removed.
+   Diagnostics record done: `PerfGoldenTests` finishes three fixed records and compares their text
+   and results page with `tests/GyroPhone.Tests/golden/`; `PerfRecording.Finish` and `PerfReport.Html`
+   are split, their markers removed.
 5. **Split the huge files** by responsibility while doing step 4 (no file over ~1,500 lines).
 6. **Style pass** per area, alongside step 4: named constants for bare numbers, `when`/`match` for
    nested ifs, early returns, `isEmpty()`. Don't churn code you aren't otherwise touching.
