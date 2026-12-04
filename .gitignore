@@ -13,3 +13,6 @@ obj/
 *.jks
 *.keystore
 __pycache__/
+
+# Rust build output (real builds go to build/)
+target/
