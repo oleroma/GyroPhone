@@ -13,5 +13,6 @@ if grep -qw apk <<<"$parts"; then
 fi
 
 if grep -qw companion <<<"$parts"; then
+  rustup toolchain install  # the version in rust-toolchain.toml, once per machine
   cargo clippy --all-targets --manifest-path companion/src/input/Cargo.toml -- -D warnings
 fi

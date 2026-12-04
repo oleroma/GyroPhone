@@ -53,6 +53,8 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
    10 offenders marked `#[allow(..)] // split in the code cleanup`. C#: CA1502 25 and CA1505 10 run in
    every build (warnings are errors), with 36 offenders marked `[SuppressMessage(..)]`. Remove a
    marker when its function is split.
+   Rust is pinned in `rust-toolchain.toml` (1.100.1), so a new clippy can't fail the checks by
+   surprise: bump it on its own branch.
 4. **Split the worst functions,** one area per branch, worst first: the overlay drawing
    (`LaserDrawing`, `OverlayRenderer`, `OverlayForm`), then `PerfRecording`, `HostEngine`, then
    the Kotlin UI (`PadScreen`, `ControlMappingScreen`, `GyroVisuals`, `ValueBars`), then
