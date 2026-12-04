@@ -1,5 +1,5 @@
 //! Sessions, pairing, link statistics and the rate limiter on their own. The same behaviour seen
-//! through the engine (SessionManagerTests, PairingManagerTests) is in `engine.rs`.
+//! through the engine (SessionManagerTests, PairingManagerTests) is in `engine_*.rs`.
 
 mod common;
 
