@@ -1,0 +1,85 @@
+GyroPhone link test 'Router evening', 2026-11-28 21:30:15, 12 s
+path: Router Wi-Fi → Phone hotspot
+link: lost 2, late 25 (worst 44 ms), phone pauses 1, let go 1, trouble bursts 2
+play tags: game Game (a guess: in front most while the input moved; the FPS overlay names it for sure)
+  playing (game in front, input moving) 9 s: lost 0, late 18 (worst 44 ms), phone pauses 1, let go 0; over the floor 0.83 / 3.98 / 9.61 ms, 3-15 ms over 10 of 7600 packets; held up on the way 3, inside the PC 2, phone paused 0, PC busy 3; round trip typical 3.30 ms; PC CPU 70%
+  game in front, input still 1 s: lost 0, late 0 (worst 0 ms), phone pauses 0, let go 0; over the floor 0.83 / 3.99 / 9.69 ms, 3-15 ms over 3 of 830 packets; round trip typical 3.34 ms; PC CPU 75%
+  everything else 2 s: lost 2, late 7 (worst 29 ms), phone pauses 0, let go 1; over the floor 0.83 / 3.97 / 9.52 ms, 3-15 ms over 5 of 1710 packets; held up on the way 3, inside the PC 1, phone paused 2; round trip typical 3.32 ms; PC CPU 63%
+link split: floor (half the best round trip) 1.15 ms, round trip typical 3.32 ms; over the floor, every packet: 0.83 / 3.98 / 9.61 ms (middle / slowest 1% / 0.1%), slowest 1% moving 3.98 ms, still 3.99 ms; 3-15 ms over: 18 of 10140 packets
+latency (one way, needs the clock guess): typical 3.0 ms, slowest 1% 12.0 ms, jitter 1.1 ms, 1 below zero (the clock guess was off)
+hand-off to Windows: slowest 2.5 ms, over 2 ms 2 (2.0 per 10k packets), longest engine lock wait 0.6 ms
+late packets held up: on the way 6, inside the PC 3, phone paused 2, PC busy (CPU 95%+, most likely waited in the PC) 3
+PC stall watch: latest wake 2.1 ms, 3 wakes 2 ms or more late
+game , in front 4 s: avg 123.8 fps, 1% low 59.5 fps, jumps 1 (14.9/min), worst frame 48.0 ms
+phone: longest send 2.6 ms (12 took 2 ms or more), failed sends 1, send thread woke up to 1.0 ms late, longest gap between its STATEs 40 ms
+PC: CPU 69%, driver time 2.6%, busiest core driver time 11.5%
+PC memory: 60% on average; Radeon 780M: load 26% (most 31%), memory 0.9 / 3.7 GB at most; RTX 4070 Laptop: load 66% (most 71%), memory 4.7 / 7.5 GB at most
+WARNING: the PC was busy with other programs (together 20% of the PC or more) for 4 s, mostly Game. A build, scan or update can cause hitches: see the busy column.
+
+Link trouble (at = clock time, :ss = second of the minute, to spot a repeating pattern):
+  at        :ss  from_s  secs  lost  late maxlate_ms pauses let_go game_jumps ph_gap_ms ph_wake_ms ph_send_ms  pc_busy
+  21:30:17  :17       2     2     2    13         29      0      1          0        40        0.6        1.8  Game 30%
+  21:30:23  :23       8     1     0    12         44      1      0          0         8        0.8        2.3  -
+
+Per second. fps: while the game was in front, with the FPS overlay on (a second it was in front only partly has few frames).
+phone: STATEs and packets it sent, failed and slow (2 ms+) sends, longest send, how late its send thread woke, longest gap between STATEs, packets the whole phone sent.
+tag: play = the game in front and the input moving, game = in front and still, move = moving with another program in front.
+over: over the floor, middle / slowest 1%, ms. l3: packets 3-15 ms over. hand: slowest hand-off, ms; slow: over 2 ms. stall: the PC stall watch's latest wake, ms.
+ram: memory in use, %. Then each graphics card: load % / memory in use, % of its own.
+Every column of a row is the same whole second of the PC's clock (the overlays' 60 s graphs show the same seconds).
+  s  :ss  tag |   rx lost late maxlate_ms gaps rel  lat_ms p99_ms jitter  floor over50 over99  l3  hand slow stall | states  pkts fail slow send_ms wake_ms gap_ms  ph_tx |  frames   fps  worst_ms jumps |  cpu  dpc  int core_drv | ram Radeon_780M RTX_4070_Laptop | busy
+  0  :15 play |  900    0    0          0    0   0     2.5    6.0    0.8   1.10    0.4    2.0   0   0.3    0   1.0 |   1000   900    0    0     1.5     0.4      8 120000 |      50   125       9.0     0 |   40  1.5  0.5      6.0 |  56       20/25           60/63
+  1  :16 play |  890    0    0          0    0   0     2.6    7.0    0.9   1.15    0.4    2.3   1   0.5    0   1.1 |   1000   890    0    1     1.6     0.5      8 121000 |      50   125       9.0     0 |   45  1.5  0.6      7.0 |  57       21/25           61/63
+  2  :17 play |  880    0    6         26    0   0     2.7    8.0    0.9   1.20    0.4    2.6   2   0.7    0   1.2 |   1000   880    0    2     1.7     0.5      8 122000 |      50   125       9.0     0 |   50  1.5  0.7      8.0 |  58       22/25           62/63
+  3  :18 move |  870    2    7         29    0   1     2.8    9.0    1.0   1.10    0.4    2.9   3   0.9    0   1.3 |   1000   870    1    0     1.8     0.6     40 123000 |       -     -         -     - |   55  1.5  0.8      9.0 |  58       23/25           63/63 | Game 30%
+  4  :19 play |  860    0    0          0    0   0     2.9   10.0    1.0   1.15    0.4    3.2   0   1.1    0   1.4 |   1000   860    0    1     1.9     0.6      8 124000 |      50   114      48.0     1 |   60  1.5  0.9     10.0 |  59       24/25           64/63 | java 35%, dotnet 8%
+  5  :20 play |  850    0    0          0    0   0     3.0   11.0    1.1   1.20    0.4    3.5   1   1.3    0   1.5 |   1000   850    0    2     2.0     0.7      8 125000 |      50   125       9.0     0 |   65  1.5  1.0     11.0 |  59       25/25           65/63 | java 35%, dotnet 8%
+  6  :21    - |  840    0    0          0    0   0     3.1   12.0    1.1   1.10    0.4    3.8   2   1.5    0   1.6 |   1000   840    0    0     2.1     0.7      8 126000 |       -     -         -     - |   70  1.5  1.1     12.0 |  60       26/25           66/63 | Game 30%, chrome 3%
+  7  :22 game |  830    0    0          0    0   0     3.2   13.0    1.2   1.15    0.4    4.1   3   1.7    0   1.7 |   1000   830    0    1     2.2     0.8      8 127000 |      50   125       9.0     0 |   75  1.5  1.2     13.0 |  61       27/25           67/63
+  8  :23 play |  820    0   12         44    1   0     3.3   14.0    1.2   1.20    0.4    4.4   0   1.9    0   1.8 |   1000   820    0    2     2.3     0.8      8 128000 |      50   125       9.0     0 |  100  1.5  1.3     14.0 |  61       28/25           68/63
+  9  :24 play |  810    0    0          0    0   0     3.4   15.0    1.3   1.10    0.4    4.7   1   2.1    2   1.9 |   1000   810    0    0     2.4     0.9      8 129000 |      50   125       9.0     0 |   85  1.5  1.4     15.0 |  62       29/25           69/63
+ 10  :25 play |  800    0    0          0    0   0     3.5   16.0    1.3   1.15    0.4    5.0   2   2.3    0   2.0 |   1000   800    0    1     2.5     0.9      8 130000 |      50   125       9.0     0 |   90  1.5  1.5     16.0 |  63       30/25           70/63
+ 11  :26 play |  790    0    0          0    0   0     3.6   17.0    1.4   1.20    0.4    5.3   3   2.5    0   2.1 |   1000   790    0    2     2.6     1.0      8 131000 |      50   125       9.0     0 |   95  1.5  1.6     17.0 |  63       31/25           71/63
+
+=====
+GyroPhone link test 'Cable', 2026-11-28 21:50:15, 2 s
+path: USB
+link: lost 1, late 34 (worst 40 ms), phone pauses 2, let go 0, trouble bursts 1
+play tags: game RealGame (the FPS overlay's)
+  playing (game in front, input moving) 1 s: lost 0, late 30 (worst 40 ms), phone pauses 0, let go 0; held up on the way 0, inside the PC 0, phone paused 0, PC busy 30; PC CPU 98%
+  game in front, input still 1 s: lost 1, late 4 (worst 20 ms), phone pauses 2, let go 0; held up on the way 3, inside the PC 0, phone paused 1; PC CPU 30%
+late packets held up: on the way 3, inside the PC 0, phone paused 1, PC busy (CPU 95%+, most likely waited in the PC) 30
+game frames: not watched (the FPS overlay was off)
+phone: no numbers (a phone app without PHONE_STATS, or no session)
+PC: CPU 64%, driver time 2.0%, busiest core driver time 5.0%
+PC memory and graphics cards: not recorded (Diagnostics' PC load was off)
+
+Link trouble (at = clock time, :ss = second of the minute, to spot a repeating pattern):
+  at        :ss  from_s  secs  lost  late maxlate_ms pauses let_go game_jumps ph_gap_ms ph_wake_ms ph_send_ms  pc_busy
+  21:50:15  :15       0     2     1    34         40      2      0          -         -          -          -  -
+
+Per second. fps: while the game was in front, with the FPS overlay on (a second it was in front only partly has few frames).
+tag: play = the game in front and the input moving, game = in front and still, move = moving with another program in front.
+over: over the floor, middle / slowest 1%, ms. l3: packets 3-15 ms over. hand: slowest hand-off, ms; slow: over 2 ms. stall: the PC stall watch's latest wake, ms.
+Every column of a row is the same whole second of the PC's clock (the overlays' 60 s graphs show the same seconds).
+  s  :ss  tag |   rx lost late maxlate_ms gaps rel  lat_ms p99_ms jitter  floor over50 over99  l3  hand slow stall |  frames   fps  worst_ms jumps |  cpu  dpc  int core_drv | busy
+  0  :15 play |  400    0   30         40    0   0       -      -    0.0      -      -      -   0   0.0    0     - |       -     -         -     - |   98  1.0  1.0      5.0
+  1  :16 game |  400    1    4         20    2   0       -      -    0.0      -      -      -   0   0.0    0     - |       -     -         -     - |   30  1.0  1.0      5.0
+
+=====
+GyroPhone link test 'Nothing', 2026-11-28 22:30:15, 1 s
+path: Wi-Fi
+link: lost 0, late 0 (worst 0 ms), phone pauses 0, let go 0, trouble bursts 0
+play tags: no game found (no program other than the desktop and GyroPhone was in front while the input moved)
+game frames: not watched (the FPS overlay was off)
+phone: no numbers (a phone app without PHONE_STATS, or no session)
+PC: CPU 0%, driver time 0.0%, busiest core driver time 0.0%
+PC memory and graphics cards: not recorded (Diagnostics' PC load was off)
+
+Link trouble: none.
+
+Per second. fps: while the game was in front, with the FPS overlay on (a second it was in front only partly has few frames).
+tag: play = the game in front and the input moving, game = in front and still, move = moving with another program in front.
+over: over the floor, middle / slowest 1%, ms. l3: packets 3-15 ms over. hand: slowest hand-off, ms; slow: over 2 ms. stall: the PC stall watch's latest wake, ms.
+Every column of a row is the same whole second of the PC's clock (the overlays' 60 s graphs show the same seconds).
+  s  :ss  tag |   rx lost late maxlate_ms gaps rel  lat_ms p99_ms jitter  floor over50 over99  l3  hand slow stall |  frames   fps  worst_ms jumps |  cpu  dpc  int core_drv | busy
