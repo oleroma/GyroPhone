@@ -43,22 +43,6 @@ pub trait Duplex: Send + Sync {
     fn close(&self);
 }
 
-impl Duplex for std::net::TcpStream {
-    fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        let mut s = self;
-        io::Read::read(&mut s, buf)
-    }
-
-    fn write_all(&self, buf: &[u8]) -> io::Result<()> {
-        let mut s = self;
-        io::Write::write_all(&mut s, buf)
-    }
-
-    fn close(&self) {
-        let _ = self.shutdown(std::net::Shutdown::Both);
-    }
-}
-
 /// Answers a call (its method name and arguments): the result, or why it failed.
 pub type CallHandler = Box<dyn Fn(&str, &[Value]) -> Result<Value, String> + Send + Sync>;
 

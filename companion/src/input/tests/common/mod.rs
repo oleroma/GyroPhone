@@ -1035,7 +1035,7 @@ pub mod harness {
 /// come.
 pub mod companion {
     use std::collections::HashMap;
-    use std::io::Read;
+    use std::io::{ErrorKind, Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
@@ -1177,6 +1177,48 @@ pub mod companion {
         }
     }
 
+    /// How often a waiting read checks whether the stream was closed.
+    const CLOSE_POLL: Duration = Duration::from_millis(20);
+
+    /// The input program's end of the loopback "pipe". On Windows, shutting a socket down doesn't
+    /// wake a read already waiting on it (a named pipe's close does), so reads wait in short slices
+    /// and end once `close` was called.
+    pub struct LoopbackStream {
+        stream: TcpStream,
+        closed: AtomicBool,
+    }
+
+    impl LoopbackStream {
+        pub fn new(stream: TcpStream) -> LoopbackStream {
+            stream.set_read_timeout(Some(CLOSE_POLL)).unwrap();
+            LoopbackStream { stream, closed: AtomicBool::new(false) }
+        }
+    }
+
+    impl Duplex for LoopbackStream {
+        fn read(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+            loop {
+                if self.closed.load(Ordering::Acquire) {
+                    return Ok(0);
+                }
+                match (&self.stream).read(buf) {
+                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => continue,
+                    Err(_) if self.closed.load(Ordering::Acquire) => return Ok(0),
+                    other => return other,
+                }
+            }
+        }
+
+        fn write_all(&self, buf: &[u8]) -> std::io::Result<()> {
+            (&self.stream).write_all(buf)
+        }
+
+        fn close(&self) {
+            self.closed.store(true, Ordering::Release);
+            let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
     /// The "named pipe": a loopback listener.
     pub struct LoopbackPipes {
         listener: TcpListener,
@@ -1207,7 +1249,7 @@ pub mod companion {
             if self.cancelled.load(Ordering::SeqCst) {
                 return Err(std::io::Error::other("cancelled"));
             }
-            Ok(Arc::new(s))
+            Ok(Arc::new(LoopbackStream::new(s)))
         }
 
         fn cancel(&self) {

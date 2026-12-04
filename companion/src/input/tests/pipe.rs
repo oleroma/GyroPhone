@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use common::companion::{frame, Companion};
+use common::companion::{frame, Companion, LoopbackStream};
 use common::rng;
 use gp_input::codec::LinkInfo;
 use gp_input::control::{self, DeliveryNumbers, InputControl, InputHello, InputSettingsView, InputStatus};
@@ -49,7 +49,7 @@ fn logger() -> (Log, Lines) {
 fn pair(on_call: pipe::CallHandler) -> (Arc<Channel>, Companion, Lines) {
     let (server, client) = socket_pair();
     let (log, lines) = logger();
-    let channel = Channel::serve(Arc::new(server), on_call, log, "test-pipe").unwrap();
+    let channel = Channel::serve(Arc::new(LoopbackStream::new(server)), on_call, log, "test-pipe").unwrap();
     (channel, Companion::over(client), lines)
 }
 
@@ -206,7 +206,7 @@ fn hammering_the_reader_with_broken_messages() {
                 Err("panic".to_string())
             })
         });
-        let channel = Channel::serve(Arc::new(server), on_call, Arc::new(|_| {}), "hammer").unwrap();
+        let channel = Channel::serve(Arc::new(LoopbackStream::new(server)), on_call, Arc::new(|_| {}), "hammer").unwrap();
         let c = Companion::over(client);
         let mut bytes = Vec::new();
         for _ in 0..(1 + next() % 6) {
@@ -824,4 +824,20 @@ fn a_missing_argument_takes_its_default_and_a_wrong_one_fails_the_call() {
     assert_eq!(Err("MissingMethodException: Method 'IInputControl.Format' not found.".to_string()), r);
     // The method's name is exact, as the companion's proxy sends it.
     assert!(one(&c, "setpaused", json!([true])).0.is_err());
+}
+
+#[test]
+fn closing_the_input_end_wakes_a_read_that_waits() {
+    // On Windows, shutting a socket down left this read waiting forever, so Exit hung in the host tests.
+    let (server, _client) = socket_pair();
+    let stream = Arc::new(LoopbackStream::new(server));
+    let reader = stream.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 16];
+        let _ = tx.send(reader.read(&mut buf).ok());
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    stream.close();
+    assert_eq!(Some(Some(0)), rx.recv_timeout(Duration::from_secs(5)).ok(), "the read still waits after close");
 }
