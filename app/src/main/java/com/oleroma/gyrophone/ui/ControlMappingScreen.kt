@@ -3046,53 +3046,53 @@ private fun ActionCardTitle(title: String, main: CardLine, buttons: CardButtons,
 @Composable
 private fun CardLines(lines: List<CardLine>, ctx: ChipContext, hover: Boolean) {
     val colors = MaterialTheme.colorScheme
-        if (lines.isEmpty()) Text(
-            if (hover) "Release to map" else "Drop here",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-        )
-        for (ln in lines) key(ln.key) {
-            Column(
-                Modifier.onGloballyPositioned { ln.onBounds(it.boundsInRoot()) },
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+    if (lines.isEmpty()) Text(
+        if (hover) "Release to map" else "Drop here",
+        style = MaterialTheme.typography.bodySmall,
+        color = colors.onSurfaceVariant,
+    )
+    for (ln in lines) key(ln.key) {
+        Column(
+            Modifier.onGloballyPositioned { ln.onBounds(it.boundsInRoot()) },
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = ln.onClick).padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = ln.onClick).padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ln.onGear?.let { g ->
-                        Box(
-                            Modifier.padding(end = 4.dp).size(28.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = g),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text("⚙", style = MaterialTheme.typography.titleSmall, color = colors.primary)
-                        }
+                ln.onGear?.let { g ->
+                    Box(
+                        Modifier.padding(end = 4.dp).size(28.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = g),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("⚙", style = MaterialTheme.typography.titleSmall, color = colors.primary)
                     }
-                    if (ln.label.isEmpty()) Text(
-                        "New",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.tertiary,
-                    ) else DirectionLabel(
-                        ln.label,
-                        color = if (ln.selected) colors.primary else colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge,
-                        bold = ln.selected,
-                    )
-                    if (ln.landingZone >= 0) Text(
-                        "  → Zone " + (ln.landingZone + 1) + if (ln.landingZone >= ln.others.size) " (new)" else "",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.tertiary,
-                    )
                 }
-                if (ln.row.isEmpty() && ln.inherited.isEmpty()) Text(
-                    "Drop here",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
-                ) else ChipRow(ln, ctx)
+                if (ln.label.isEmpty()) Text(
+                    "New",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.tertiary,
+                ) else DirectionLabel(
+                    ln.label,
+                    color = if (ln.selected) colors.primary else colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge,
+                    bold = ln.selected,
+                )
+                if (ln.landingZone >= 0) Text(
+                    "  → Zone " + (ln.landingZone + 1) + if (ln.landingZone >= ln.others.size) " (new)" else "",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.tertiary,
+                )
             }
+            if (ln.row.isEmpty() && ln.inherited.isEmpty()) Text(
+                "Drop here",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
+            ) else ChipRow(ln, ctx)
         }
+    }
 }
 
 /** The library chip that stands for link [l]: the one that, dropped on a Sensitivity line, makes it. */
