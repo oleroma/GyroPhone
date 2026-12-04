@@ -26,8 +26,20 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
 ## Plan
 1. ✅ **Stray files.** `git rm -r --cached companion/src/input/target`, add `target/` to `.gitignore`.
    Check `git ls-files` for any other build output, logs or scratch files.
-2. **Baseline.** Run every test on the PC (quick-test and full-check, both parts) on main and note
+2. ✅ **Baseline.** Run every test on the PC (quick-test and full-check, both parts) on main and note
    the result, so later steps can show nothing broke.
+   Result on main 08433f42 (PC, 2026-12-04):
+   - Kotlin `:core:test` (fresh run): 1,052 passed, 0 failed.
+   - Companion `GyroPhone.Tests` (full `.sln`): 549 passed, 0 failed.
+   - Android lint (`:app:lintRelease`): passes.
+   - Rust `cargo test --release --no-fail-fast`: 402 passed, 1 failed. The failure is
+     `host::exit_releases_saves_and_stops_everything` ("shutdown hangs", `tests/host.rs:569`): on
+     Windows `host.shutdown()` never returns after Exit with a phone connected and W held (3 of 3
+     runs, exactly at the 15 s limit). It passes in the cloud on Linux. `host` and `pipe` each take
+     about 120 s on Windows even when passing. This is a real bug in existing code, not part of the
+     cleanup: it waits for Olex.
+   - Rust clippy: 0 errors, 72 warnings on Windows (22 unit value passed, 16 very complex type,
+     10 manual is_multiple_of, 5 manual RangeInclusive::contains, a few one-offs).
 3. **Checks in full-check** (a hook change: Olex tests it himself):
    - Rust: `cargo clippy --all-targets -- -D warnings` for `companion/src/input`, with
      `cognitive_complexity` and `too_many_lines` on in Cargo.toml `[lints.clippy]` and limits in
