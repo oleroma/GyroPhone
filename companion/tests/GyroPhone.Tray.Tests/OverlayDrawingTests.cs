@@ -12,7 +12,9 @@ namespace GyroPhone.Tray.Tests;
 /// <summary>
 /// The overlays draw the same as before a change: each scene below is drawn through <see cref="RecordingCanvas"/>
 /// (the CPU path, as with no graphics card) and its calls' hash compared with golden/overlay-drawing.txt.
-/// Every transcript is written to build/overlay-drawing/ for diffing. With GP_RECORD_GOLDEN=1 the hashes are
+/// A scene may have more than one golden hash: the Snake's picture differs in its last bits between Linux and Windows
+/// (their maths libraries round differently), so it keeps one for each. Every transcript is written to
+/// build/overlay-drawing/ for diffing. With GP_RECORD_GOLDEN=1 the hashes are
 /// written to build/overlay-drawing/golden.txt instead of compared: copy it over the golden file only when
 /// a drawing was meant to change.
 /// </summary>
@@ -43,9 +45,9 @@ public sealed class OverlayDrawingTests
             return;
         }
         var golden = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "golden", "overlay-drawing.txt"))
-            .Select(l => l.Split(' ')).Where(p => p.Length == 2).ToDictionary(p => p[0], p => p[1]);
+            .Select(l => l.Split(' ')).Where(p => p.Length >= 2).ToDictionary(p => p[0], p => p[1..]);
         Assert.True(golden.ContainsKey(name), $"{name} has no golden hash yet");
-        Assert.True(golden[name] == hash, $"{name} draws differently than before: see build/overlay-drawing/{name}.txt");
+        Assert.True(golden[name].Contains(hash), $"{name} draws differently than before: see build/overlay-drawing/{name}.txt");
     }
 
     [Fact]
