@@ -1947,21 +1947,13 @@ internal fun ControlMappingScreen(
                     // The new line goes last, under the mapped ones.
                     val lines = if (!swipe) null else cardLines.mapIndexedNotNull { i, line -> key(line.sources.first()) { swipeLine(i, line) } }
                         .sortedBy { it.key == newLine?.sources?.first() }
-                    ActionCard(
-                        lines = lines,
-                        title = when {
-                            src is InputSource.Finger && isAxisCard(src) -> "Position"
-                            isAxisCard(src) -> "Move"
-                            isSurface(input) && (src as InputSource.Surface).input == SurfaceInput.HOLD -> "Touch"
-                            isSurface(input) -> input.label
-                            src is InputSource.Gyro -> gyroCardTitle(input, src)
-                            else -> actionLabel(control, input)
-                        },
-                        row = row,
+                    val cardSelected = cardLines.any { it == selected } && hovered.let { h ->
+                        // Only one card stands out: while a target is over another card, that one does.
+                        h == null || h == input || hoverHere || dragTarget == null || !allows(allowedTargets(h), dragTarget)
+                    }
+                    val main = CardLine(
+                        key = "", label = "", selected = cardSelected, row = row,
                         inherited = if (swipe) emptyList() else parent,
-                        parentName = parentName,
-                        onClear = if (parent.isNotEmpty()) ({ clear(input) }) else null,
-                        onFollow = if (own.isNotEmpty() && editSet == MappingSet.BASE && cardLines.flatMap(::withOuter).any { parentOfInput(it, emptyList()).isNotEmpty() }) ({ follow(input) }) else null,
                         // Each set shows only its own chips: other sets' would clutter it.
                         others = zoneInputs.map { emptyList() },
                         optionsOf = { chip -> chipOptions(view, input, chip) },
@@ -1971,35 +1963,14 @@ internal fun ControlMappingScreen(
                             if (w == 0 || wi == null) Triggers.badge(src, tr)
                             else listOf(wi.label, Triggers.badge(wi.sources.first(), tr)).filter { it.isNotEmpty() }.joinToString(" · ")
                         },
-                        timing = timingLine(input),
-                        setOrder = sets.map { it.id },
-                        setId = editSet,
-                        onOther = onEditSet,
-                        // Only one card stands out: while a target is over another card, that one does.
-                        selected = cardLines.any { it == selected } && hovered.let { h ->
-                            h == null || h == input || hoverHere || dragTarget == null || !allows(allowedTargets(h), dragTarget)
-                        },
-                        hover = (dragTarget != null || dragCard != null) && fits && (hovered == input || hoverHere),
-                        landingLabel = when (d) {
-                            is Dragged.Target -> Describe.shortTarget(d.target)
-                            else -> null
-                        },
                         landingZone = if (!swipe && landsHere && (zoneCount > 1 || row.any { it == RowItem.End })) zoneIn(row, row.indexOf(RowItem.Landing)) else -1,
-                        blocked = !fits,
-                        lifted = cardDrag?.input == input,
                         addZone = addsZone(input),
-                        note = if (zoneCount > 1 && !zonesWork) {
-                            if (zoneSettings == null) null else "Drag start point is on, so only zone 1 works."
-                        } else null,
-                        onBounds = { b -> if (cardBounds[src] != b) cardBounds[src] = b },
                         rowScroll = rowScroll,
+                        onBounds = {},
                         onRowBounds = { b -> rowBounds[src] = b },
                         onItemBounds = { item, b -> itemBounds[src to item] = b },
                         onDivider = { k -> if (onZoneSettings != null || stickDir(input)) zoneDialog = input to k - 1 },
-                        onGear = if (lineGears) null else gearOf(input),
                         onDividerDrag = { k, at -> selectedSrc = src; startDrag(Dragged.Divider(input, k), at) },
-                        // The Swipe card: a tap picks its ↑ line, where library taps then add.
-                        onClick = { selectedSrc = cardLines.getOrNull(1)?.sources?.first() ?: src },
                         onChipDrag = { chip, at ->
                             selectedSrc = src
                             val from = trig(chipInput(input, chip), chip.trigger)
@@ -2014,11 +1985,14 @@ internal fun ControlMappingScreen(
                             selectedSrc = src
                             fadedAsk = trig(zin(wheresOf(input).getOrNull(f.where) ?: input, f.zone), f.trigger) to f.target
                         },
-                        onHandleDrag = { at -> startCardDrag(input, at) },
-                        sens = sensLine,
+                        // The Swipe card: a tap picks its ↑ line, where library taps then add.
+                        onClick = { selectedSrc = cardLines.getOrNull(1)?.sources?.first() ?: src },
                         stickOuter = stickDir(input),
-                        buzz = if (own.any { !it.nothing && !Describe.isHaptic(it) }) Bindings.buzzes(view, all) else null,
-                        onBuzz = { toggleBuzz(input) },
+                    )
+                    val buttons = CardButtons(
+                        onGear = if (lineGears) null else gearOf(input),
+                        onClear = if (parent.isNotEmpty()) ({ clear(input) }) else null,
+                        onFollow = if (own.isNotEmpty() && editSet == MappingSet.BASE && cardLines.flatMap(::withOuter).any { parentOfInput(it, emptyList()).isNotEmpty() }) ({ follow(input) }) else null,
                         onSavePreset = if (own.any { it != OutputTarget.NoOutput }) ({
                             val title = actionTitle(control, input)
                             askName("Save card preset", title) { name ->
@@ -2032,7 +2006,43 @@ internal fun ControlMappingScreen(
                                 scope.launch { snackbar.showSnackbar("Saved card preset " + name + " (Presets)") }
                             }
                         }) else null,
+                        buzz = if (own.any { !it.nothing && !Describe.isHaptic(it) }) Bindings.buzzes(view, all) else null,
+                        onBuzz = { toggleBuzz(input) },
+                        onHandleDrag = { at -> startCardDrag(input, at) },
+                    )
+                    val ctx = ChipContext(
+                        parentName = parentName,
+                        setOrder = sets.map { it.id },
+                        setId = editSet,
+                        onOther = onEditSet,
+                        landingLabel = when (d) {
+                            is Dragged.Target -> Describe.shortTarget(d.target)
+                            else -> null
+                        },
+                    )
+                    ActionCard(
+                        title = when {
+                            src is InputSource.Finger && isAxisCard(src) -> "Position"
+                            isAxisCard(src) -> "Move"
+                            isSurface(input) && (src as InputSource.Surface).input == SurfaceInput.HOLD -> "Touch"
+                            isSurface(input) -> input.label
+                            src is InputSource.Gyro -> gyroCardTitle(input, src)
+                            else -> actionLabel(control, input)
+                        },
+                        main = main,
+                        ctx = ctx,
+                        buttons = buttons,
+                        timing = timingLine(input),
+                        hover = (dragTarget != null || dragCard != null) && fits && (hovered == input || hoverHere),
+                        blocked = !fits,
+                        lifted = cardDrag?.input == input,
+                        note = if (zoneCount > 1 && !zonesWork) {
+                            if (zoneSettings == null) null else "Drag start point is on, so only zone 1 works."
+                        } else null,
+                        onBounds = { b -> if (cardBounds[src] != b) cardBounds[src] = b },
                         modifier = Modifier.animateItem(),
+                        lines = lines,
+                        sens = sensLine,
                     )
                 }
             }
@@ -2837,94 +2847,70 @@ internal fun ControlMappingScreen(
     }
 }
 
+/** What every chip row of a card shares: the level above's name, the layers and the edited one, and what a drag shows. */
+private class ChipContext(
+    val parentName: String,
+    /** The layers in their order (Base comes first): the row keeps every set's mappings in it. */
+    val setOrder: List<Int>,
+    /** The set the targets are in (0 = Base: plain chips, else its colour and number). */
+    val setId: Int,
+    val onOther: (Int) -> Unit,
+    /** What the drag landing in a row ([RowItem.Landing]) shows: a target, else a divider. */
+    val landingLabel: String?,
+)
+
+/** A card's title-row buttons; a null one is not shown. */
+private class CardButtons(
+    /** The action's own settings, opened by a ⚙ before its title. */
+    val onGear: (() -> Unit)?,
+    /** ✕: it maps nothing, overriding the level above. */
+    val onClear: (() -> Unit)?,
+    /** ↺: it follows the level above again. */
+    val onFollow: (() -> Unit)?,
+    /** Saves the card as a card preset (its icon with a +, before ✕ and ↺). */
+    val onSavePreset: (() -> Unit)?,
+    /** The Buzz switch: every chip of the card ticks the phone as it presses (nothing of its own to buzz: none). */
+    val buzz: Boolean?,
+    val onBuzz: () -> Unit,
+    /** The ⠿ handle starts moving the card. */
+    val onHandleDrag: (Offset) -> Unit,
+)
+
 /**
- * One action of the control: its title and mapped targets; [hover] a fitting drag over it, [blocked] one it can't take.
- * Its [row] lays out the edited set's chips; a held direction's is split into length zones by ┃
+ * One action of the control: its title and mapped targets ([main]: its chips, what the level above maps
+ * there, other sets' targets and what a tap or drag on them does); [hover] a fitting drag over it, [blocked]
+ * one it can't take. Its row lays out the edited set's chips; a held direction's is split into length zones by ┃
  * dividers, each closing the zone before it, and ends in a divider while anything is mapped.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActionCard(
     title: String,
-    row: List<RowItem>,
-    /** What the level above maps this action to (with their triggers), while it maps nothing itself: faded chips. */
-    inherited: List<Faded>,
-    parentName: String,
-    /** ✕: it maps nothing, overriding the level above; null = no ✕. */
-    onClear: (() -> Unit)?,
-    /** ↺: it follows the level above again; null = no ↺. */
-    onFollow: (() -> Unit)?,
-    /** Per zone, other sets' targets (set, target, trigger): greyed at the end of that zone. */
-    others: List<List<Triple<Int, OutputTarget, Trigger>>>,
-    /** A chip's options (How, cycle...), marked on it. */
-    optionsOf: (RowItem.Chip) -> MapOptions?,
-    /** An axis chip's range as text, marked on it; null = none. */
-    rangeOf: (RowItem.Chip) -> String? = { null },
-    /** A trigger's badge on this card's chips, by Where ([RowItem.Chip.where]). */
-    badge: (Trigger, Int) -> String,
+    main: CardLine,
+    ctx: ChipContext,
+    buttons: CardButtons,
     /** When its triggers fire (a line under the chips); null = none. */
     timing: String?,
-    /** The layers in their order (Base comes first): the row keeps every set's mappings in it. */
-    setOrder: List<Int>,
-    /** The set the targets are in (0 = Base: plain chips, else its colour and number). */
-    setId: Int,
-    onOther: (Int) -> Unit,
-    selected: Boolean,
     hover: Boolean,
-    /** What the drag landing in [row] ([RowItem.Landing]) shows: a target, else a divider. */
-    landingLabel: String?,
-    /** The zone the drag lands in, shown by the title (-1 = none, or no zones). */
-    landingZone: Int,
     blocked: Boolean,
     /** This card is being moved by its handle: it is raised and outlined where it will land. */
     lifted: Boolean,
-    /** A held direction with room for another zone: its end divider takes drops after it. */
-    addZone: Boolean,
     /** A line under the chips (zones that don't work now). */
     note: String?,
     onBounds: (Rect) -> Unit,
-    /** Where each row item is, for placing drags. */
-    onItemBounds: (RowItem, Rect) -> Unit,
-    /** The row scrolls sideways instead of wrapping. */
-    rowScroll: ScrollState,
-    onRowBounds: (Rect) -> Unit,
-    /** A tap on the divider ending zone k - 1 (k from 1): its settings. */
-    onDivider: (Int) -> Unit,
-    /** The action's own settings, opened by a ⚙ before its title; null = none. */
-    onGear: (() -> Unit)?,
-    /** A long press on a divider (not the end one) starts moving it. */
-    onDividerDrag: (Int, Offset) -> Unit,
-    onClick: () -> Unit,
-    /** A long press on a chip starts dragging it (back onto the library to remove it). */
-    onChipDrag: (RowItem.Chip, Offset) -> Unit,
-    /** A tap on a chip opens its settings (when it fires, its options). */
-    onChipClick: (RowItem.Chip) -> Unit,
-    /** A long press on a faded chip starts dragging it: onto a card it is mapped there; onto the library it asks (Override or Replace). */
-    onInheritedDrag: (Faded, Offset) -> Unit,
-    /** A tap on a faded chip asks: Override (stop it here) or Replace (make it its own). */
-    onInheritedClick: (Faded) -> Unit,
-    /** The ⠿ handle starts moving the card. */
-    onHandleDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
-    /** Saves the card as a card preset (its icon with a +, before ✕ and ↺); null = nothing to save. */
-    onSavePreset: (() -> Unit)? = null,
-    /** The Buzz switch: every chip of the card ticks the phone as it presses; null = no switch (nothing of its own to buzz). */
-    buzz: Boolean? = null,
-    onBuzz: () -> Unit = {},
-    /** A card of several labelled lines (the Swipe card's directions), each its own row; null = the one [row]. */
+    /** A card of several labelled lines (the Swipe card's directions), each its own row; null = the one main row. */
     lines: List<CardLine>? = null,
     /** A gyro axis card's Sensitivity line under its chips; null = none. */
     sens: SensLine? = null,
-    /** A stick direction: its one separator starts its outer zone ([RowItem.Divider] 1). */
-    stickOuter: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
-    val handleCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val handleDrag by rememberUpdatedState(onHandleDrag)
+    val selected = main.selected
+    val row = main.row
     val empty = if (lines != null) lines.none { l -> l.row.any { it is RowItem.Chip } } else row.none { it is RowItem.Chip }
-    val nothing = row.isEmpty() && others.all { it.isEmpty() } && inherited.isEmpty()
+    val nothing = row.isEmpty() && main.others.all { it.isEmpty() } && main.inherited.isEmpty()
     Surface(
-        onClick = onClick,
+        onClick = main.onClick,
         modifier = modifier
             .fillMaxWidth()
             .alpha(
@@ -2953,154 +2939,160 @@ private fun ActionCard(
             Modifier.animateContentSize().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onGear != null) {
-                    Box(
-                        Modifier.padding(end = 6.dp).size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onGear),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("⚙", style = MaterialTheme.typography.titleMedium, color = colors.primary)
-                    }
-                }
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (selected && !hover) colors.onPrimaryContainer else colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (buzz != null) {
-                    Box(
-                        Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (buzz) colors.primary else Color.Transparent)
-                            .border(1.dp, if (buzz) colors.primary else colors.outlineVariant, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onBuzz)
-                            .padding(horizontal = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "Buzz",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (buzz) colors.onPrimary else colors.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (onSavePreset != null) {
-                    Row(
-                        Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onSavePreset).padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("+", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-                        PresetIcon(PresetLevel.CARD, colors.onSurfaceVariant)
-                    }
-                }
-                for ((label, action) in listOf("✕" to onClear, "↺" to onFollow)) if (action != null) {
-                    Box(
-                        Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = action),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(label, style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
-                    }
-                }
-                if (landingZone >= 0) {
-                    Text(
-                        if (stickOuter) (if (landingZone == 0) "→ Regular" else "→ Outer")
-                        else "→ Zone " + (landingZone + 1) + if (landingZone >= others.size) " (new)" else "",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.tertiary,
-                        modifier = Modifier.padding(horizontal = 6.dp),
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .dragSource("handle", handleCoords, longPress = false) { handleDrag(it) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "⠿",
-                        color = if (lifted) colors.primary else colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                }
-            }
-            if (lines != null) {
-                if (lines.isEmpty()) Text(
+            ActionCardTitle(title, main, buttons, hover, lifted)
+            when {
+                lines != null -> CardLines(lines, ctx, hover)
+                nothing -> Text(
                     if (hover) "Release to map" else "Drop here",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
-                for (ln in lines) key(ln.key) {
-                    Column(
-                        Modifier.onGloballyPositioned { ln.onBounds(it.boundsInRoot()) },
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = ln.onClick).padding(horizontal = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ln.onGear?.let { g ->
-                                Box(
-                                    Modifier.padding(end = 4.dp).size(28.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = g),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("⚙", style = MaterialTheme.typography.titleSmall, color = colors.primary)
-                                }
-                            }
-                            if (ln.label.isEmpty()) Text(
-                                "New",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.tertiary,
-                            ) else DirectionLabel(
-                                ln.label,
-                                color = if (ln.selected) colors.primary else colors.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelLarge,
-                                bold = ln.selected,
-                            )
-                            if (ln.landingZone >= 0) Text(
-                                "  → Zone " + (ln.landingZone + 1) + if (ln.landingZone >= ln.others.size) " (new)" else "",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.tertiary,
-                            )
-                        }
-                        if (ln.row.isEmpty() && ln.inherited.isEmpty()) Text(
-                            "Drop here",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
-                        ) else ChipRow(ln, parentName, setOrder, setId, onOther, landingLabel)
-                    }
-                }
-            } else if (nothing) {
-                Text(
-                    if (hover) "Release to map" else "Drop here",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            } else {
-                ChipRow(
-                    CardLine(
-                        key = "", label = "", selected = selected, row = row, inherited = inherited, others = others,
-                        optionsOf = optionsOf, rangeOf = rangeOf, badge = badge, landingZone = landingZone, addZone = addZone,
-                        rowScroll = rowScroll, onBounds = {}, onRowBounds = onRowBounds, onItemBounds = onItemBounds,
-                        onDivider = onDivider, onDividerDrag = onDividerDrag, onChipDrag = onChipDrag, onChipClick = onChipClick,
-                        onInheritedDrag = onInheritedDrag, onInheritedClick = onInheritedClick, onClick = onClick,
-                        stickOuter = stickOuter,
-                    ),
-                    parentName, setOrder, setId, onOther, landingLabel,
-                )
+                else -> ChipRow(main, ctx)
             }
-            if (sens != null) SensLineRow(sens, parentName, setId, landingLabel)
+            if (sens != null) SensLineRow(sens, ctx)
             if (timing != null) Text(timing, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = colors.error)
         }
     }
+}
+
+/** A card's title row: ⚙, the title, Buzz, save as preset, ✕ and ↺, the zone a drag lands in, and the ⠿ handle. */
+@Composable
+private fun ActionCardTitle(title: String, main: CardLine, buttons: CardButtons, hover: Boolean, lifted: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    val handleCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val handleDrag by rememberUpdatedState(buttons.onHandleDrag)
+    val buzz = buttons.buzz
+    val landingZone = main.landingZone
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        buttons.onGear?.let { onGear ->
+            Box(
+                Modifier.padding(end = 6.dp).size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onGear),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("⚙", style = MaterialTheme.typography.titleMedium, color = colors.primary)
+            }
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (main.selected && !hover) colors.onPrimaryContainer else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (buzz != null) {
+            Box(
+                Modifier
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (buzz) colors.primary else Color.Transparent)
+                    .border(1.dp, if (buzz) colors.primary else colors.outlineVariant, RoundedCornerShape(14.dp))
+                    .clickable(onClick = buttons.onBuzz)
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Buzz",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (buzz) colors.onPrimary else colors.onSurfaceVariant,
+                )
+            }
+        }
+        buttons.onSavePreset?.let { onSavePreset ->
+            Row(
+                Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onSavePreset).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("+", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+                PresetIcon(PresetLevel.CARD, colors.onSurfaceVariant)
+            }
+        }
+        for ((label, action) in listOf("✕" to buttons.onClear, "↺" to buttons.onFollow)) if (action != null) {
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = action),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        if (landingZone >= 0) {
+            Text(
+                if (main.stickOuter) (if (landingZone == 0) "→ Regular" else "→ Outer")
+                else "→ Zone " + (landingZone + 1) + if (landingZone >= main.others.size) " (new)" else "",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.tertiary,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+        }
+        Box(
+            Modifier
+                .size(40.dp)
+                .dragSource("handle", handleCoords, longPress = false) { handleDrag(it) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "⠿",
+                color = if (lifted) colors.primary else colors.onSurfaceVariant,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        }
+    }
+}
+
+/** A card's labelled lines (the Swipe card's directions), each with its label, ⚙ and chip row. */
+@Composable
+private fun CardLines(lines: List<CardLine>, ctx: ChipContext, hover: Boolean) {
+    val colors = MaterialTheme.colorScheme
+        if (lines.isEmpty()) Text(
+            if (hover) "Release to map" else "Drop here",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        for (ln in lines) key(ln.key) {
+            Column(
+                Modifier.onGloballyPositioned { ln.onBounds(it.boundsInRoot()) },
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = ln.onClick).padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ln.onGear?.let { g ->
+                        Box(
+                            Modifier.padding(end = 4.dp).size(28.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = g),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("⚙", style = MaterialTheme.typography.titleSmall, color = colors.primary)
+                        }
+                    }
+                    if (ln.label.isEmpty()) Text(
+                        "New",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.tertiary,
+                    ) else DirectionLabel(
+                        ln.label,
+                        color = if (ln.selected) colors.primary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                        bold = ln.selected,
+                    )
+                    if (ln.landingZone >= 0) Text(
+                        "  → Zone " + (ln.landingZone + 1) + if (ln.landingZone >= ln.others.size) " (new)" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.tertiary,
+                    )
+                }
+                if (ln.row.isEmpty() && ln.inherited.isEmpty()) Text(
+                    "Drop here",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
+                ) else ChipRow(ln, ctx)
+            }
+        }
 }
 
 /** The library chip that stands for link [l]: the one that, dropped on a Sensitivity line, makes it. */
@@ -3136,8 +3128,11 @@ private class SensLine(
 )
 
 @Composable
-private fun SensLineRow(line: SensLine, parentName: String, setId: Int, landingLabel: String?) {
+private fun SensLineRow(line: SensLine, ctx: ChipContext) {
     val colors = MaterialTheme.colorScheme
+    val parentName = ctx.parentName
+    val setId = ctx.setId
+    val landingLabel = ctx.landingLabel
     // Laid out like a Swipe card's line: its label, then a framed row with one chip (own or faded).
     val ownCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     Column(
@@ -3258,15 +3253,13 @@ private class CardLine(
 
 /** [line]'s framed, sideways scrolling row of chips and zone dividers (see [ActionCard]). */
 @Composable
-private fun ChipRow(
-    line: CardLine,
-    parentName: String,
-    setOrder: List<Int>,
-    setId: Int,
-    onOther: (Int) -> Unit,
-    landingLabel: String?,
-) {
+private fun ChipRow(line: CardLine, ctx: ChipContext) {
     val colors = MaterialTheme.colorScheme
+    val parentName = ctx.parentName
+    val setOrder = ctx.setOrder
+    val setId = ctx.setId
+    val onOther = ctx.onOther
+    val landingLabel = ctx.landingLabel
     val chipDrag by rememberUpdatedState(line.onChipDrag)
     val chipClick by rememberUpdatedState(line.onChipClick)
     val inheritedDrag by rememberUpdatedState(line.onInheritedDrag)

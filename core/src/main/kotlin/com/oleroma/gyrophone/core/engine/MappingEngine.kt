@@ -363,10 +363,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     private fun refreshSens() {
         if (!sensMapped && sensOrder.isEmpty()) return
         sensSeen.clear()
-        val best = sensBest
-        val bestSeq = sensBestSeq
-        val vals = sensVals
-        best.fill(null); bestSeq.fill(-1L); vals.fill(0f)
+        sensBest.fill(null); sensBestSeq.fill(-1L); sensVals.fill(0f)
         touchBest.fill(null); touchBestSeq.fill(-1L); touchVals.fill(0f)
         tapBestSeq = -1L; tapVal = 0f
         gyroValSeq.fill(-1L); gyroValVals.fill(0f)
@@ -375,53 +372,77 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         forEachGroup { ms, dev ->
             for (i in ms.indices) {
                 val m = ms[i]
-                val t = m.target
-                if (!t.settingTarget) continue
-                if (m.range == null) continue
+                if (!m.target.settingTarget || m.range == null) continue
                 val v = abs(chipValue(m, dev, now))
                 if (v.isNaN()) continue
                 sensSeen.add(m)
-                val seq = sensOrder.getOrPut(m) { ++sensSeq }
-                if (t is OutputTarget.GyroSens && t.named > 0) {
-                    val n = t.named
-                    if (n < namedGyroSeq.size && seq > namedGyroSeq[n]) {
-                        namedGyroSeq[n] = seq; namedGyroVals[n] = v
-                    }
-                } else if (t is OutputTarget.TouchSens && t.named > 0) {
-                    val n = t.named
-                    if (n < namedTouchSeq.size && seq > namedTouchSeq[n]) {
-                        namedTouchSeq[n] = seq; namedTouchVals[n] = v
-                    }
-                } else if (t is OutputTarget.GyroSens) {
-                    val a = t.axis.ordinal
-                    if (seq > bestSeq[a]) {
-                        bestSeq[a] = seq; best[a] = m; vals[a] = v
-                    }
-                } else if (t is OutputTarget.TouchSens) {
-                    val a = touchSlot(t)
-                    if (seq > touchBestSeq[a]) {
-                        touchBestSeq[a] = seq; touchBest[a] = m; touchVals[a] = v
-                    }
-                } else if (t == OutputTarget.TapTime) {
-                    if (seq > tapBestSeq) {
-                        tapBestSeq = seq; tapVal = v
-                    }
-                } else {
-                    val a = gyroValueSlot(t)
-                    if (a >= 0 && seq > gyroValSeq[a]) {
-                        gyroValSeq[a] = seq; gyroValVals[a] = v
-                    }
-                }
+                noteSetting(m, v, sensOrder.getOrPut(m) { ++sensSeq })
             }
         }
         if (sensOrder.size != sensSeen.size) sensOrder.keys.retainAll(sensSeen)
-        // An axis's own chip counts only if it came after the every-axis one.
-        val allSeq = bestSeq[MotionAxis.NONE.ordinal]
+        if (settleGyro()) gyroNow = gyroNowOf()
+        val namedTouchChanged = settleNamedTouch()
+        if (namedTouchChanged) applyTouch()
+        if (settleTouch() && !namedTouchChanged) {
+            val t = withTouchSens(touchBase).resolved(namedTouch)
+            if (t != touchpad.settings) touchpad.settings = t
+        }
+        val tap = if (tapBestSeq < 0L) -1 else SliderOverrides.tapMs(tapVal)
+        if (tap != tapNow) {
+            tapNow = tap
+            applyTapTimes()
+        }
+    }
+
+    /** Setting chip [m] is active at [v], activated [seq]th: it wins its slot if it came last. */
+    private fun noteSetting(m: Mapping, v: Float, seq: Long) {
+        when (val t = m.target) {
+            is OutputTarget.GyroSens -> if (t.named > 0) {
+                val n = t.named
+                if (n < namedGyroSeq.size && seq > namedGyroSeq[n]) {
+                    namedGyroSeq[n] = seq; namedGyroVals[n] = v
+                }
+            } else {
+                val a = t.axis.ordinal
+                if (seq > sensBestSeq[a]) {
+                    sensBestSeq[a] = seq; sensBest[a] = m; sensVals[a] = v
+                }
+            }
+
+            is OutputTarget.TouchSens -> if (t.named > 0) {
+                val n = t.named
+                if (n < namedTouchSeq.size && seq > namedTouchSeq[n]) {
+                    namedTouchSeq[n] = seq; namedTouchVals[n] = v
+                }
+            } else {
+                val a = touchSlot(t)
+                if (seq > touchBestSeq[a]) {
+                    touchBestSeq[a] = seq; touchBest[a] = m; touchVals[a] = v
+                }
+            }
+
+            OutputTarget.TapTime -> if (seq > tapBestSeq) {
+                tapBestSeq = seq; tapVal = v
+            }
+
+            else -> {
+                val a = gyroValueSlot(t)
+                if (a >= 0 && seq > gyroValSeq[a]) {
+                    gyroValSeq[a] = seq; gyroValVals[a] = v
+                }
+            }
+        }
+    }
+
+    /** The gyro's sensitivity, Glide and Tilt range chips and named sensitivities in effect; true when any changed. */
+    private fun settleGyro(): Boolean {
         var changed = false
+        // An axis's own chip counts only if it came after the every-axis one.
+        val allSeq = sensBestSeq[MotionAxis.NONE.ordinal]
         for (a in MotionAxis.entries) {
             val i = a.ordinal
-            val v = if (best[i] == null || (a != MotionAxis.NONE && bestSeq[i] < allSeq)) Float.NaN
-            else vals[i].coerceIn(MIN_SENS_CHIP, MAX_SENS_CHIP)
+            val v = if (sensBest[i] == null || (a != MotionAxis.NONE && sensBestSeq[i] < allSeq)) Float.NaN
+            else sensVals[i].coerceIn(MIN_SENS_CHIP, MAX_SENS_CHIP)
             if (v.toBits() != sensNow[i].toBits()) {
                 sensNow[i] = v; changed = true
             }
@@ -440,32 +461,32 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 namedGyroNow[n] = v; changed = true
             }
         }
-        if (changed) gyroNow = gyroNowOf()
-        var namedTouchChanged = false
+        return changed
+    }
+
+    /** The named touch sensitivities in effect; true when any changed. */
+    private fun settleNamedTouch(): Boolean {
+        var changed = false
         for (n in 1 until namedTouchNow.size) {
             val v = if (namedTouchSeq[n] < 0L) Float.NaN else namedTouchVals[n].coerceIn(MIN_TOUCH_SENS_CHIP, MAX_TOUCH_SENS_CHIP)
             if (v.toBits() != namedTouchNow[n].toBits()) {
-                namedTouchNow[n] = v; namedTouchChanged = true
+                namedTouchNow[n] = v; changed = true
             }
         }
-        if (namedTouchChanged) applyTouch()
-        var touchChanged = false
+        return changed
+    }
+
+    /** The touchpad's sensitivity chips in effect (an axis's own only after the both-axes one); true when any changed. */
+    private fun settleTouch(): Boolean {
+        var changed = false
         for (i in 0 until 3) {
             val v = if (touchBest[i] == null || (i != 0 && touchBestSeq[i] < touchBestSeq[0])) Float.NaN
             else touchVals[i].coerceIn(MIN_TOUCH_SENS_CHIP, MAX_TOUCH_SENS_CHIP)
             if (v.toBits() != touchSensNow[i].toBits()) {
-                touchSensNow[i] = v; touchChanged = true
+                touchSensNow[i] = v; changed = true
             }
         }
-        if (touchChanged && !namedTouchChanged) {
-            val t = withTouchSens(touchBase).resolved(namedTouch)
-            if (t != touchpad.settings) touchpad.settings = t
-        }
-        val tap = if (tapBestSeq < 0L) -1 else SliderOverrides.tapMs(tapVal)
-        if (tap != tapNow) {
-            tapNow = tap
-            applyTapTimes()
-        }
+        return changed
     }
 
     /** The last activated Tap time chip in effect ([OutputTarget.TapTime], ms); -1 = none. Set by [refreshSens]. */
@@ -678,20 +699,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         val src = m.source
         var live = Float.NaN
         if (slideChip(m)) {
-            src as InputSource.Surface
-            val pad = if (src.id.isEmpty()) touchpad else surfaces[src.id]
-            val d = pad?.slideDp(src.fingers, src.input == SurfaceInput.MOTION_X) ?: Float.NaN
-            val r = m.range ?: if (m.target is OutputTarget.PadAxis) UNIT_RANGE else null
-            if (d.isNaN() || r == null) slideBase.remove(m) else {
-                val lo = min(r.from, r.to)
-                val hi = max(r.from, r.to)
-                val base = slideBase.getOrPut(m) {
-                    val k = if (m.setValue != null) kept[m]?.value else null
-                    (k ?: if (m.setValue != null && m.target !is OutputTarget.PadAxis) settingOf(m) else r.from).coerceIn(lo, hi)
-                }
-                val per = m.perDp ?: SetValue.defaultPerDp(m.target, m.range)
-                live = (base + d * per * if (r.to >= r.from) 1f else -1f).coerceIn(lo, hi)
-            }
+            live = slideValue(m, src as InputSource.Surface)
         } else if (dev != null || touchBlocked.isEmpty() || m !in touchBlocked) {
             val raw = axisOf(m, value(src, dev))
             if (activeOf(src, dev, raw)) live = if (m.range == null) raw else ranged(m, dev, raw)
@@ -712,31 +720,55 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         }
         val k = kept[m]
         if (k == null) {
-            // A Toggle sensitivity shows the one in effect (its override, once saved) while nothing holds it.
-            val t = m.target
-            val r = m.range
-            if (r != null && t.settingTarget) {
-                val v = settingOf(m)
-                val sh = shown.getOrPut(m) { FloatArray(2) }
-                sh[0] = if (src is InputSource.Finger && r.to != r.from) ((v - r.from) / (r.to - r.from)).coerceIn(0f, 1f) else Float.NaN
-                sh[1] = v
-            } else shown.remove(m)
+            showSetting(m)
             return Float.NaN
         }
-        if (k.down) {
-            // Just let go: a sensitivity with no end becomes the workspace's slider override.
-            k.down = false; k.liftNs = now; k.armed = false
-            val t = m.target
-            if (!sv.ends && t.settingTarget) {
-                k.committed = true
-                onSetValue?.invoke(SetCommit(m, k.value, workspaceIndex))
-            }
-        }
+        if (k.down) letGoKept(m, sv, k, now)
         if (!k.committed && timedOut(m, sv, k, now)) {
             kept.remove(m); shown.remove(m); return Float.NaN
         }
         shown[m]?.set(1, k.value)
         return k.value
+    }
+
+    /** Move slide chip [m] on [src]: from where its slide started, by its per-dp change, held to its range; NaN when not sliding. */
+    private fun slideValue(m: Mapping, src: InputSource.Surface): Float {
+        val pad = if (src.id.isEmpty()) touchpad else surfaces[src.id]
+        val d = pad?.slideDp(src.fingers, src.input == SurfaceInput.MOTION_X) ?: Float.NaN
+        val r = m.range ?: if (m.target is OutputTarget.PadAxis) UNIT_RANGE else null
+        if (d.isNaN() || r == null) {
+            slideBase.remove(m)
+            return Float.NaN
+        }
+        val lo = min(r.from, r.to)
+        val hi = max(r.from, r.to)
+        val base = slideBase.getOrPut(m) {
+            val k = if (m.setValue != null) kept[m]?.value else null
+            (k ?: if (m.setValue != null && m.target !is OutputTarget.PadAxis) settingOf(m) else r.from).coerceIn(lo, hi)
+        }
+        val per = m.perDp ?: SetValue.defaultPerDp(m.target, m.range)
+        return (base + d * per * if (r.to >= r.from) 1f else -1f).coerceIn(lo, hi)
+    }
+
+    /** A Toggle sensitivity shows the one in effect (its override, once saved) while nothing holds it. */
+    private fun showSetting(m: Mapping) {
+        val r = m.range
+        if (r == null || !m.target.settingTarget) {
+            shown.remove(m); return
+        }
+        val v = settingOf(m)
+        val sh = shown.getOrPut(m) { FloatArray(2) }
+        sh[0] = if (m.source is InputSource.Finger && r.to != r.from) ((v - r.from) / (r.to - r.from)).coerceIn(0f, 1f) else Float.NaN
+        sh[1] = v
+    }
+
+    /** Kept value [k] was just let go: a sensitivity with no end becomes the workspace's slider override. */
+    private fun letGoKept(m: Mapping, sv: SetValue, k: Kept, now: Long) {
+        k.down = false; k.liftNs = now; k.armed = false
+        if (!sv.ends && m.target.settingTarget) {
+            k.committed = true
+            onSetValue?.invoke(SetCommit(m, k.value, workspaceIndex))
+        }
     }
 
     /** Kept value [k] of [m] ends now by its timer or a tap on its Move button. */
@@ -2893,39 +2925,56 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
      */
     private fun collectHaptics() {
         hapticTicks.clear()
-        var held: HapticFeel? = null
-        var level = 0f
-        for ((m, v) in hapticNow) {
-            when (val t = m.target) {
-                is OutputTarget.Haptic -> {
-                    val feel = t.feel ?: feelOf(m)
-                    if (t.held) {
-                        if (held == null || feel.strength * v > held.strength * level) {
-                            held = feel; level = v
-                        }
-                    } else if (v >= PRESS_THRESHOLD && (hapticWas[m] ?: 0f) < PRESS_THRESHOLD &&
-                        (t.edge ?: edgeOf(m)) != HapticEdge.RELEASE
-                    ) {
-                        hapticTicks.add(feel)
+        strongestHeld = null
+        strongestLevel = 0f
+        for ((m, v) in hapticNow) pressTick(m, v)
+        releaseTicks()
+        stepsBackToZero()
+        val held = strongestHeld
+        hapticDue = hapticTicks.isNotEmpty() || held != null || hapticHeld != null
+        hapticHeld = held
+        hapticLevel = strongestLevel
+        val w = hapticWas; hapticWas = hapticNow; hapticNow = w
+    }
+
+    /** The held haptic pushed furthest so far in [collectHaptics] (by strength × level), and its level. */
+    private var strongestHeld: HapticFeel? = null
+    private var strongestLevel = 0f
+
+    /** Mapping [m]'s haptic at [v]: a held one competes for [strongestHeld]; a tick that crossed half up, a step that moved. */
+    private fun pressTick(m: Mapping, v: Float) {
+        when (val t = m.target) {
+            is OutputTarget.Haptic -> {
+                val feel = t.feel ?: feelOf(m)
+                if (t.held) {
+                    val held = strongestHeld
+                    if (held == null || feel.strength * v > held.strength * strongestLevel) {
+                        strongestHeld = feel; strongestLevel = v
                     }
-                }
-
-                is OutputTarget.HapticStep -> {
-                    val pct = t.percent.coerceIn(
-                        OutputTarget.HapticStep.MIN_STEP_PERCENT,
-                        OutputTarget.HapticStep.MAX_STEP_PERCENT
-                    )
-                    val step = (v * 100f / pct + 1e-3f).toInt()
-                    if (step != (hapticSteps.put(m, step) ?: 0)) hapticTicks.add(t.feel ?: feelOf(m))
-                }
-
-                // A Buzz chip ([Mapping.buzz]): a tick as it presses, like a haptic tick of its own.
-                else -> if (v >= PRESS_THRESHOLD && (hapticWas[m] ?: 0f) < PRESS_THRESHOLD && edgeOf(m) != HapticEdge.RELEASE) {
-                    hapticTicks.add(feelOf(m))
+                } else if (crossedUp(m, v) && (t.edge ?: edgeOf(m)) != HapticEdge.RELEASE) {
+                    hapticTicks.add(feel)
                 }
             }
+
+            is OutputTarget.HapticStep -> {
+                val pct = t.percent.coerceIn(
+                    OutputTarget.HapticStep.MIN_STEP_PERCENT,
+                    OutputTarget.HapticStep.MAX_STEP_PERCENT
+                )
+                val step = (v * 100f / pct + 1e-3f).toInt()
+                if (step != (hapticSteps.put(m, step) ?: 0)) hapticTicks.add(t.feel ?: feelOf(m))
+            }
+
+            // A Buzz chip ([Mapping.buzz]): a tick as it presses, like a haptic tick of its own.
+            else -> if (crossedUp(m, v) && edgeOf(m) != HapticEdge.RELEASE) hapticTicks.add(feelOf(m))
         }
-        // Ticks on release that dropped under half since the last snapshot (gone from hapticNow when at rest).
+    }
+
+    /** Mapping [m] at [v] crossed half on the way up since the last snapshot. */
+    private fun crossedUp(m: Mapping, v: Float) = v >= PRESS_THRESHOLD && (hapticWas[m] ?: 0f) < PRESS_THRESHOLD
+
+    /** Ticks on release that dropped under half since the last snapshot (gone from hapticNow when at rest). */
+    private fun releaseTicks() {
         for ((m, was) in hapticWas) {
             val t = m.target
             if (was < PRESS_THRESHOLD || (hapticNow[m] ?: 0f) >= PRESS_THRESHOLD) continue
@@ -2935,21 +2984,19 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 hapticTicks.add(feelOf(m))
             }
         }
-        // Per-step ones back at 0 since the last snapshot tick on the way down too.
-        if (hapticSteps.isNotEmpty()) {
-            val it = hapticSteps.entries.iterator()
-            while (it.hasNext()) {
-                val e = it.next()
-                if (e.key !in hapticNow) {
-                    if (e.value != 0) hapticTicks.add((e.key.target as OutputTarget.HapticStep).feel ?: feelOf(e.key))
-                    it.remove()
-                }
+    }
+
+    /** Per-step ones back at 0 since the last snapshot tick on the way down too. */
+    private fun stepsBackToZero() {
+        if (hapticSteps.isEmpty()) return
+        val it = hapticSteps.entries.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (e.key !in hapticNow) {
+                if (e.value != 0) hapticTicks.add((e.key.target as OutputTarget.HapticStep).feel ?: feelOf(e.key))
+                it.remove()
             }
         }
-        hapticDue = hapticTicks.isNotEmpty() || held != null || hapticHeld != null
-        hapticHeld = held
-        hapticLevel = level
-        val w = hapticWas; hapticWas = hapticNow; hapticNow = w
     }
 
     /** The haptic feel of [m]'s touch control ([TouchControl.haptics]), else the workspace's. */
@@ -2974,74 +3021,92 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         dev?.modeSeen = true
         for (i in ms.indices) {
             val m = ms[i]
-            val v = if (valueChip(m)) {
-                if (m.target is OutputTarget.PadAxis) chipValue(m, dev, now).let { if (it.isNaN()) 0f else it } else 0f
-            } else {
-                val raw = axisOf(m, out(m, dev, now, output = true))
-                if (m.range == null) raw else ranged(m, dev, raw)
-            }
-            if (v >= PRESS_THRESHOLD) {
-                if (firing) noteFired(m, dev)
-                if (m.options?.endsOnNextInput == true) {
-                    val sh = shaperOf(m, dev)
-                    if (sh.options.mode == How.TOGGLE && sh.toggledOn(now)) stickies.add(sh, m.target)
-                }
-                // A swipe direction's own outputs are not another input for its latch.
-                if (latchChip(m.source)) stickies.add(null, m.target)
-                sameSeen(m, dev, now)
-            }
+            val v = mappingValue(m, dev, now)
+            if (v >= PRESS_THRESHOLD) notePressed(m, dev, now)
             // A Buzz chip ticks as it presses: watched like a haptic tick ([collectHaptics]).
-            if (m.buzz) {
-                val a = min(1f, abs(v))
-                if (a > HAPTIC_MIN_LEVEL) hapticNow[m] = max(a, hapticNow[m] ?: 0f)
-            }
-            when (val t = m.target) {
-                is OutputTarget.Pad -> if (v >= PRESS_THRESHOLD) when (t.button) {
-                    GamepadButton.DPAD_UP -> accUp = true
-                    GamepadButton.DPAD_DOWN -> accDown = true
-                    GamepadButton.DPAD_LEFT -> accLeft = true
-                    GamepadButton.DPAD_RIGHT -> accRight = true
-                    else -> accButtons = accButtons or (1 shl t.button.bit)
-                }
-
-                is OutputTarget.PadAxis -> {
-                    val scaled = v * t.scale
-                    val src = m.source
-                    val dup = src is InputSource.Key &&
-                            ((dupL2 && src.keyCode == AndroidKey.BUTTON_L2) || (dupR2 && src.keyCode == AndroidKey.BUTTON_R2))
-                    when (t.axis) {
-                        GamepadAxis.LT -> if (!dup) trigger[0] = max(trigger[0], abs(scaled))
-                        GamepadAxis.RT -> if (!dup) trigger[1] = max(trigger[1], abs(scaled))
-                        else -> groupStick[t.axis.ordinal] += scaled
-                    }
-                }
-
-                is OutputTarget.Key -> if (t.usage in 0..255) {
-                    if (t.mode == KeyMode.HOLD) {
-                        if (v >= PRESS_THRESHOLD) heldKeys[t.usage] = true
-                    } else keyModePress(m, t, v >= PRESS_THRESHOLD, dev?.modeHeld ?: keyModeHeld)
-                }
-                is OutputTarget.Mouse -> if (v >= PRESS_THRESHOLD) accMouse = accMouse or (1 shl t.button.bit)
-                // Mouse motion follows swipe steps as they come (swipeMove).
-                // Surface motion, switching apps and zoom run in the touchpad (Touchpad.route).
-                is OutputTarget.Wheel, is OutputTarget.MouseAxis,
-                OutputTarget.GyroHold, OutputTarget.GyroToggle, OutputTarget.GyroPause, is OutputTarget.GyroPauseAxis,
-                OutputTarget.SwitchApps, OutputTarget.Zoom, is OutputTarget.Layer, OutputTarget.LayerBack,
-                OutputTarget.LetGo, OutputTarget.BlackScreen, is OutputTarget.SetOrientation, OutputTarget.ClearDisplays,
-                is OutputTarget.Calibrate, OutputTarget.PreviousWorkspace, OutputTarget.NextWorkspace, OutputTarget.Fullscreen,
-                OutputTarget.NoOutput, is OutputTarget.Off -> Unit
-
-                // The gyro reads it on every sample ([refreshSens]); the touchpad when it changes.
-                is OutputTarget.GyroSens, is OutputTarget.TouchSens, OutputTarget.TapTime,
-                is OutputTarget.GyroGlide, is OutputTarget.TiltRange -> Unit
-
-                is OutputTarget.Haptic, is OutputTarget.HapticStep -> {
-                    val a = min(1f, abs(v))
-                    if (a > HAPTIC_MIN_LEVEL) hapticNow[m] = max(a, hapticNow[m] ?: 0f)
-                }
-            }
+            if (m.buzz) tick(m, v)
+            addOutput(m, v, dev, dupL2, dupR2)
         }
         for (a in 0 until 4) if (abs(groupStick[a]) > abs(stick[a])) stick[a] = groupStick[a]
+    }
+
+    /** What mapping [m] sends now: a value chip's value (pad axes only), else its source's, shaped and ranged. */
+    private fun mappingValue(m: Mapping, dev: Dev?, now: Long): Float {
+        if (valueChip(m)) {
+            return if (m.target is OutputTarget.PadAxis) chipValue(m, dev, now).let { if (it.isNaN()) 0f else it } else 0f
+        }
+        val raw = axisOf(m, out(m, dev, now, output = true))
+        return if (m.range == null) raw else ranged(m, dev, raw)
+    }
+
+    /** Mapping [m] is pressed: noted for fired stats, toggles and latches ending on the next input, and End on same. */
+    private fun notePressed(m: Mapping, dev: Dev?, now: Long) {
+        if (firing) noteFired(m, dev)
+        if (m.options?.endsOnNextInput == true) {
+            val sh = shaperOf(m, dev)
+            if (sh.options.mode == How.TOGGLE && sh.toggledOn(now)) stickies.add(sh, m.target)
+        }
+        // A swipe direction's own outputs are not another input for its latch.
+        if (latchChip(m.source)) stickies.add(null, m.target)
+        sameSeen(m, dev, now)
+    }
+
+    /** A haptic tick (or Buzz) of mapping [m] at level [v], watched by [collectHaptics]. */
+    private fun tick(m: Mapping, v: Float) {
+        val a = min(1f, abs(v))
+        if (a > HAPTIC_MIN_LEVEL) hapticNow[m] = max(a, hapticNow[m] ?: 0f)
+    }
+
+    private fun pressPad(button: GamepadButton) {
+        when (button) {
+            GamepadButton.DPAD_UP -> accUp = true
+            GamepadButton.DPAD_DOWN -> accDown = true
+            GamepadButton.DPAD_LEFT -> accLeft = true
+            GamepadButton.DPAD_RIGHT -> accRight = true
+            else -> accButtons = accButtons or (1 shl button.bit)
+        }
+    }
+
+    /** Pad axis [t] at [v] from [src]: triggers take the largest, stick axes sum ([dupL2], [dupR2]: see [accumulate]). */
+    private fun addPadAxis(src: InputSource, t: OutputTarget.PadAxis, v: Float, dupL2: Boolean, dupR2: Boolean) {
+        val scaled = v * t.scale
+        val dup = src is InputSource.Key &&
+                ((dupL2 && src.keyCode == AndroidKey.BUTTON_L2) || (dupR2 && src.keyCode == AndroidKey.BUTTON_R2))
+        when (t.axis) {
+            GamepadAxis.LT -> if (!dup) trigger[0] = max(trigger[0], abs(scaled))
+            GamepadAxis.RT -> if (!dup) trigger[1] = max(trigger[1], abs(scaled))
+            else -> groupStick[t.axis.ordinal] += scaled
+        }
+    }
+
+    /** Mapping [m]'s output at [v] into this snapshot's buttons, axes, keys and ticks. */
+    private fun addOutput(m: Mapping, v: Float, dev: Dev?, dupL2: Boolean, dupR2: Boolean) {
+        when (val t = m.target) {
+            is OutputTarget.Pad -> if (v >= PRESS_THRESHOLD) pressPad(t.button)
+
+            is OutputTarget.PadAxis -> addPadAxis(m.source, t, v, dupL2, dupR2)
+
+            is OutputTarget.Key -> if (t.usage in 0..255) {
+                if (t.mode == KeyMode.HOLD) {
+                    if (v >= PRESS_THRESHOLD) heldKeys[t.usage] = true
+                } else keyModePress(m, t, v >= PRESS_THRESHOLD, dev?.modeHeld ?: keyModeHeld)
+            }
+            is OutputTarget.Mouse -> if (v >= PRESS_THRESHOLD) accMouse = accMouse or (1 shl t.button.bit)
+            // Mouse motion follows swipe steps as they come (swipeMove).
+            // Surface motion, switching apps and zoom run in the touchpad (Touchpad.route).
+            is OutputTarget.Wheel, is OutputTarget.MouseAxis,
+            OutputTarget.GyroHold, OutputTarget.GyroToggle, OutputTarget.GyroPause, is OutputTarget.GyroPauseAxis,
+            OutputTarget.SwitchApps, OutputTarget.Zoom, is OutputTarget.Layer, OutputTarget.LayerBack,
+            OutputTarget.LetGo, OutputTarget.BlackScreen, is OutputTarget.SetOrientation, OutputTarget.ClearDisplays,
+            is OutputTarget.Calibrate, OutputTarget.PreviousWorkspace, OutputTarget.NextWorkspace, OutputTarget.Fullscreen,
+            OutputTarget.NoOutput, is OutputTarget.Off -> Unit
+
+            // The gyro reads it on every sample ([refreshSens]); the touchpad when it changes.
+            is OutputTarget.GyroSens, is OutputTarget.TouchSens, OutputTarget.TapTime,
+            is OutputTarget.GyroGlide, is OutputTarget.TiltRange -> Unit
+
+            is OutputTarget.Haptic, is OutputTarget.HapticStep -> tick(m, v)
+        }
     }
 
     /**
@@ -3127,65 +3192,88 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         if (!anyToggle && !latch && !buttons) {
             latchNextUsed = false; stickies.clear(); return
         }
-        val keys = stickyKeys
-        keys.fill(false)
-        var pad = 0
-        var mouse = 0
-        for (i in 0 until stickies.size) when (val t = stickies.targets[i]) {
-            is OutputTarget.Key -> if (t.usage in 0..255) keys[t.usage] = true
-            is OutputTarget.Pad -> pad = pad or (1 shl t.button.bit)
-            is OutputTarget.Mouse -> mouse = mouse or (1 shl t.button.bit)
-            else -> Unit
-        }
+        markWatchersOwn(buttons, now)
+        val other = anotherInputPressed()
+        endStickies(other, now)
+        stickies.clear()
+        if (buttons) endToggleButtons(other, now)
+        if (latch) endLatches(other)
+    }
+
+    /** The outputs of the toggles watching for the next input ([stickyKeys], [stickyPad], [stickyMouse]). */
+    private var stickyPad = 0
+    private var stickyMouse = 0
+
+    /** Marks what the watching toggles (and, if [buttons], Toggle buttons) press themselves: not another input for them. */
+    private fun markWatchersOwn(buttons: Boolean, now: Long) {
+        stickyKeys.fill(false)
+        stickyPad = 0
+        stickyMouse = 0
+        for (i in 0 until stickies.size) markOwn(stickies.targets[i])
         // A Toggle button's own outputs are not another input for it.
-        if (buttons) for (t in toggleStates.values) if (nextWatch(t, now)) for (o in t.targets) when (o) {
-            is OutputTarget.Key -> if (o.usage in 0..255) keys[o.usage] = true
-            is OutputTarget.Pad -> pad = pad or (1 shl o.button.bit)
-            is OutputTarget.Mouse -> mouse = mouse or (1 shl o.button.bit)
+        if (buttons) for (t in toggleStates.values) if (nextWatch(t, now)) for (o in t.targets) markOwn(o)
+    }
+
+    private fun markOwn(o: OutputTarget) {
+        when (o) {
+            is OutputTarget.Key -> if (o.usage in 0..255) stickyKeys[o.usage] = true
+            is OutputTarget.Pad -> stickyPad = stickyPad or (1 shl o.button.bit)
+            is OutputTarget.Mouse -> stickyMouse = stickyMouse or (1 shl o.button.bit)
             else -> Unit
         }
-        var other = (accButtons and pad.inv()) != 0 || (accMouse and mouse.inv()) != 0 ||
-                accUp || accDown || accLeft || accRight
-        // Keys only toggles and next-keys hold are not another input either.
-        if (!other) for (u in 0 until 256) if (heldKeys[u] && !keys[u] && !modeOnlyKeys[u] && !HidUsage.isModifier(u)) {
-            other = true; break
+    }
+
+    /** Lets output [o] go in this same report. */
+    private fun releaseNow(o: OutputTarget) {
+        when (o) {
+            is OutputTarget.Key -> if (o.usage in 0..255) heldKeys[o.usage] = false
+            is OutputTarget.Pad -> accButtons = accButtons and (1 shl o.button.bit).inv()
+            is OutputTarget.Mouse -> accMouse = accMouse and (1 shl o.button.bit).inv()
+            else -> Unit
         }
+    }
+
+    /** Something other than the watchers' own outputs is pressed: a key (not a modifier), mouse or pad button, or hat. */
+    private fun anotherInputPressed(): Boolean {
+        if ((accButtons and stickyPad.inv()) != 0 || (accMouse and stickyMouse.inv()) != 0) return true
+        if (accUp || accDown || accLeft || accRight) return true
+        // Keys only toggles and next-keys hold are not another input either.
+        for (u in 0 until 256) if (heldKeys[u] && !stickyKeys[u] && !modeOnlyKeys[u] && !HidUsage.isModifier(u)) return true
+        return false
+    }
+
+    /** Watching toggles: seen another input ([other]) now, or it was let go: they end. */
+    private fun endStickies(other: Boolean, now: Long) {
         for (i in 0 until stickies.size) {
             val sh = stickies.shapers[i] ?: continue
             if (other) sh.nextUsed = true
             else if (sh.nextUsed) {
                 sh.letGo(now)
-                if (!sh.on(now)) when (val t = stickies.targets[i]) {
-                    is OutputTarget.Key -> if (t.usage in 0..255) heldKeys[t.usage] = false
-                    is OutputTarget.Pad -> accButtons = accButtons and (1 shl t.button.bit).inv()
-                    is OutputTarget.Mouse -> accMouse = accMouse and (1 shl t.button.bit).inv()
-                    else -> Unit
-                }
+                if (!sh.on(now)) releaseNow(stickies.targets[i])
             }
         }
-        stickies.clear()
-        if (buttons) for (t in toggleStates.values) {
+    }
+
+    /** Toggle buttons watching for the next input, as [endStickies]; back off, their outputs let go in this report. */
+    private fun endToggleButtons(other: Boolean, now: Long) {
+        for (t in toggleStates.values) {
             if (!nextWatch(t, now)) continue
             val sh = t.shaper
             if (other) sh.nextUsed = true
             else if (sh.nextUsed) {
                 sh.letGo(now)
-                // Back off: its outputs let go in this same report.
-                if (!t.c.initialOn) for (o in t.targets) when (o) {
-                    is OutputTarget.Key -> if (o.usage in 0..255) heldKeys[o.usage] = false
-                    is OutputTarget.Pad -> accButtons = accButtons and (1 shl o.button.bit).inv()
-                    is OutputTarget.Mouse -> accMouse = accMouse and (1 shl o.button.bit).inv()
-                    else -> Unit
-                }
+                if (!t.c.initialOn) for (o in t.targets) releaseNow(o)
             }
         }
-        if (latch) {
-            if (other) latchNextUsed = true
-            else if (latchNextUsed) {
-                latchNextUsed = false
-                touchpad.endLatch(letGo = false)
-                for (sf in surfaceList) sf.endLatch(letGo = false)
-            }
+    }
+
+    /** Swipe latches that end on the next input, as [endStickies]. */
+    private fun endLatches(other: Boolean) {
+        if (other) latchNextUsed = true
+        else if (latchNextUsed) {
+            latchNextUsed = false
+            touchpad.endLatch(letGo = false)
+            for (sf in surfaceList) sf.endLatch(letGo = false)
         }
     }
 
@@ -3559,42 +3647,16 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         if (dev == null && touchBlocked.isNotEmpty() && m in touchBlocked) return 0f
         val src = m.source
         val derived = derivedTrigger(src)
-        // A Toggle button's plain press chip presses while the button is on.
-        val v = if (dev == null && stateChips.isNotEmpty()) stateChips[m]?.let { if (toggleStates[it]?.on(now) == true) 1f else 0f }
-            ?: value(src, dev, output) else value(src, dev, output)
+        val v = sourceValue(m, dev, now, output)
         // Most layouts have no told-apart double taps: no lookup then.
         val split = if (splitInfo.isEmpty()) Shaper.Split.NONE else splitInfo[m] ?: Shaper.Split.NONE
         val o = m.options ?: if (derived == Trigger.HOLD && split == Shaper.Split.NONE) return v else NO_OPTIONS
         var on = abs(v) >= PRESS_THRESHOLD
         val sh = shaperOf(m, dev)
         sh.split = split
-        if (split != Shaper.Split.NONE) {
-            // The second touch: quick (a lift within the Tap time, unmoved) or a hold.
-            val surface = when (val b = Triggers.base(src)) {
-                is InputSource.Surface -> if (b.id.isEmpty()) touchpad else surfaces[b.id]
-                is InputSource.Touch -> surfaces[b.id]
-                else -> null
-            }
-            // Else the button's, area's or key's own gesture timing; the touchpad's only for surfaces.
-            sh.splitNs = surface?.longPressNanos ?: ownLongNs(src, dev) ?: touchpad.longPressNanos
-            sh.moved = surface?.pastTapSlop == true
-        }
-        if (derived == Trigger.RELEASE && src is InputSource.Surface) {
-            // A swipe's Release: the last finger lifted in its zone (not sliding on, not leaving the direction).
-            val s = src
-            val pad = if (s.id.isEmpty()) touchpad else surfaces[s.id]
-            val d = s.input.holdSlot
-            on = false
-            if (pad != null && d >= 0) {
-                if (sh.liftSeq != Long.MIN_VALUE && pad.liftSeq != sh.liftSeq) on = pad.liftedIn(s.fingers, d, s.zone)
-                sh.liftSeq = pad.liftSeq
-            }
-        }
-        if (o.cycle) cycleInfo[m]?.let { c ->
-            val turn = (dev?.cycles ?: touchCycles).getOrPut(c.key) { CycleTurn() }
-            turn.update(on, c.size)
-            on = on && turn.turn == c.index
-        }
+        if (split != Shaper.Split.NONE) timeSplit(sh, src, dev)
+        if (derived == Trigger.RELEASE && src is InputSource.Surface) on = swipeReleased(sh, src)
+        if (o.cycle) cycleInfo[m]?.let { c -> on = cycleTurn(c, on, dev) }
         if (src is InputSource.Surface) {
             val surface = if (src.id.isEmpty()) touchpad else surfaces[src.id]
             if (surface != null) {
@@ -3605,6 +3667,42 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         if (o.endsOnTap && o.mode == How.TOGGLE) sh.touched(touchedNow(src, dev), now)
         sh.update(on, now)
         return if (sh.on(now)) 1f else 0f
+    }
+
+    /** [m]'s source's value; a Toggle button's plain press chip presses while the button is on. */
+    private fun sourceValue(m: Mapping, dev: Dev?, now: Long, output: Boolean): Float {
+        if (dev != null || stateChips.isEmpty()) return value(m.source, dev, output)
+        val toggle = stateChips[m] ?: return value(m.source, dev, output)
+        return if (toggleStates[toggle]?.on(now) == true) 1f else 0f
+    }
+
+    /** A told-apart double tap's second touch: quick (a lift within the Tap time, unmoved) or a hold. */
+    private fun timeSplit(sh: Shaper, src: InputSource, dev: Dev?) {
+        val surface = when (val b = Triggers.base(src)) {
+            is InputSource.Surface -> if (b.id.isEmpty()) touchpad else surfaces[b.id]
+            is InputSource.Touch -> surfaces[b.id]
+            else -> null
+        }
+        // Else the button's, area's or key's own gesture timing; the touchpad's only for surfaces.
+        sh.splitNs = surface?.longPressNanos ?: ownLongNs(src, dev) ?: touchpad.longPressNanos
+        sh.moved = surface?.pastTapSlop == true
+    }
+
+    /** A swipe's Release: the last finger lifted in its zone (not sliding on, not leaving the direction). */
+    private fun swipeReleased(sh: Shaper, s: InputSource.Surface): Boolean {
+        val pad = if (s.id.isEmpty()) touchpad else surfaces[s.id]
+        val d = s.input.holdSlot
+        if (pad == null || d < 0) return false
+        val on = sh.liftSeq != Long.MIN_VALUE && pad.liftSeq != sh.liftSeq && pad.liftedIn(s.fingers, d, s.zone)
+        sh.liftSeq = pad.liftSeq
+        return on
+    }
+
+    /** A cycle's press [on] counts its turn; it presses only on its own turn. */
+    private fun cycleTurn(c: CycleInfo, on: Boolean, dev: Dev?): Boolean {
+        val turn = (dev?.cycles ?: touchCycles).getOrPut(c.key) { CycleTurn() }
+        turn.update(on, c.size)
+        return on && turn.turn == c.index
     }
 
     /** The long-press time the gestures of [src]'s touch button, touch area or key ([dev]'s) run on; null for others. */
@@ -4099,39 +4197,20 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
      * for a snapshot's HID output, where every key edge since the last snapshot shows.
      */
     private fun value(source: InputSource, dev: Dev?, output: Boolean = false): Float = when (source) {
-        is InputSource.Key -> if (dev != null && (if (output) dev.keyForOutput(source.keyCode) else dev.key(source.keyCode))) 1f else 0f
-        is InputSource.KeyGesture -> if (dev?.gestures?.get(source.keyCode)?.on(source.gesture) == true) 1f else 0f
+        is InputSource.Key -> oneIf(dev != null && (if (output) dev.keyForOutput(source.keyCode) else dev.key(source.keyCode)))
+        is InputSource.KeyGesture -> oneIf(dev?.gestures?.get(source.keyCode)?.on(source.gesture) == true)
         is InputSource.Axis -> if (dev == null) 0f else axisValue(dev, source)
-        is InputSource.Touch -> if (touches.containsKey(source.id)) 1f else 0f
-        is InputSource.TouchTap -> if (tapStates[source.id]?.on(ButtonGesture.TAP) == true) 1f else 0f
-        is InputSource.TouchLongPress -> if (tapStates[source.id]?.on(ButtonGesture.LONG_PRESS) == true) 1f else 0f
-        is InputSource.TouchRelease -> if (tapStates[source.id]?.on(ButtonGesture.RELEASE) == true) 1f else 0f
-        is InputSource.TouchDoubleTap -> if (tapStates[source.id]?.on(ButtonGesture.DOUBLE_TAP) == true) 1f else 0f
-        is InputSource.TouchArea -> if (source.on == Trigger.HOLD) {
-            if (areas[source.kind.ordinal].held(source.id)) 1f else 0f
-        } else if (Triggers.gesture(source.on)?.let { areaGestures[areaKey(source.id, source.kind)]?.on(it) } == true) 1f else 0f
+        is InputSource.Touch -> oneIf(touches.containsKey(source.id))
+        is InputSource.TouchTap -> tapValue(source.id, ButtonGesture.TAP)
+        is InputSource.TouchLongPress -> tapValue(source.id, ButtonGesture.LONG_PRESS)
+        is InputSource.TouchRelease -> tapValue(source.id, ButtonGesture.RELEASE)
+        is InputSource.TouchDoubleTap -> tapValue(source.id, ButtonGesture.DOUBLE_TAP)
+        is InputSource.TouchArea -> touchAreaValue(source)
         is InputSource.Surface ->
             if (source.id.isEmpty()) touchpad.level(source.fingers, source.input, source.zone)
             else surfaces[source.id]?.level(source.fingers, source.input, source.zone) ?: 0f
 
-        is InputSource.TouchStick -> {
-            val v = touchSticks[source.id]
-            val plain = when {
-                v == null -> 0f
-                v.zoned && source.half != AxisHalf.FULL -> {
-                    val bit = when (source.axis) {
-                        StickAxis.X -> if (source.half == AxisHalf.POSITIVE) DIR_RIGHT else DIR_LEFT
-                        StickAxis.Y -> if (source.half == AxisHalf.POSITIVE) DIR_DOWN else DIR_UP
-                    }
-                    if (v.dirs and bit != 0) v.mag else 0f
-                }
-
-                else -> half(if (source.axis == StickAxis.X) v.x else v.y, source.half)
-            }
-            // A direction's outer zone: that direction pressed, the stick past its outer ring.
-            if (!source.outer) plain
-            else if (v != null && v.outer && source.half != AxisHalf.FULL && plain >= PRESS_THRESHOLD) 1f else 0f
-        }
+        is InputSource.TouchStick -> touchStickValue(source)
         // Upgraded to surface inputs when the workspace loads (Bindings.upgradeSwipes).
         is InputSource.TouchSwipe -> 0f
         // Gyro motion goes out through gyroRoutes, not the snapshot's sources.
@@ -4140,20 +4219,46 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
             if (source.id.isNotEmpty() && !touches.containsKey(source.id)) 0f
             else half(if (source.axis == StickAxis.X) tiltX else tiltY, source.half)
 
-        is InputSource.Shake ->
-            if (source.id.isNotEmpty() && !touches.containsKey(source.id)) 0f
-            else if (shakeOn) 1f else 0f
-
+        is InputSource.Shake -> oneIf((source.id.isEmpty() || touches.containsKey(source.id)) && shakeOn)
         is InputSource.Finger -> fingerValue(source)
-        is InputSource.TouchStickDiagonal -> {
-            val v = touchSticks[source.id]
-            val on = v != null && v.dirs and (DIR_DIAGONAL shl source.diagonal.ordinal) != 0
-            when {
-                !on -> 0f
-                !source.outer -> v!!.mag
-                v!!.outer && v.mag >= PRESS_THRESHOLD -> 1f
-                else -> 0f
+        is InputSource.TouchStickDiagonal -> touchStickDiagonalValue(source)
+    }
+
+    private fun oneIf(pressed: Boolean): Float = if (pressed) 1f else 0f
+
+    /** Touch control [id]'s tap state shows [gesture]. */
+    private fun tapValue(id: String, gesture: ButtonGesture): Float = oneIf(tapStates[id]?.on(gesture) == true)
+
+    private fun touchAreaValue(source: InputSource.TouchArea): Float =
+        if (source.on == Trigger.HOLD) oneIf(areas[source.kind.ordinal].held(source.id))
+        else oneIf(Triggers.gesture(source.on)?.let { areaGestures[areaKey(source.id, source.kind)]?.on(it) } == true)
+
+    private fun touchStickValue(source: InputSource.TouchStick): Float {
+        val v = touchSticks[source.id]
+        val plain = when {
+            v == null -> 0f
+            v.zoned && source.half != AxisHalf.FULL -> {
+                val bit = when (source.axis) {
+                    StickAxis.X -> if (source.half == AxisHalf.POSITIVE) DIR_RIGHT else DIR_LEFT
+                    StickAxis.Y -> if (source.half == AxisHalf.POSITIVE) DIR_DOWN else DIR_UP
+                }
+                if (v.dirs and bit != 0) v.mag else 0f
             }
+
+            else -> half(if (source.axis == StickAxis.X) v.x else v.y, source.half)
+        }
+        // A direction's outer zone: that direction pressed, the stick past its outer ring.
+        return if (!source.outer) plain
+        else oneIf(v != null && v.outer && source.half != AxisHalf.FULL && plain >= PRESS_THRESHOLD)
+    }
+
+    private fun touchStickDiagonalValue(source: InputSource.TouchStickDiagonal): Float {
+        val v = touchSticks[source.id] ?: return 0f
+        return when {
+            v.dirs and (DIR_DIAGONAL shl source.diagonal.ordinal) == 0 -> 0f
+            !source.outer -> v.mag
+            v.outer && v.mag >= PRESS_THRESHOLD -> 1f
+            else -> 0f
         }
     }
 
