@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.oleroma.gyrophone.core.engine.GyroDisplayFeed
 import com.oleroma.gyrophone.core.engine.LaserPaint
 import com.oleroma.gyrophone.core.engine.CrosshairKick
+import com.oleroma.gyrophone.core.engine.Ease
 import com.oleroma.gyrophone.core.engine.LaserTrace
 import com.oleroma.gyrophone.core.engine.MuzzleFlash
 import com.oleroma.gyrophone.core.engine.Guns
@@ -233,9 +234,31 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
     private fun step(t: Long): Boolean {
         val inp = input
         val shown = inp.boxes
-        val inEdit = inp.editing
         val dt = if (lastT == 0L) 0f else (t - lastT).coerceIn(0L, 100L).toFloat()
         lastT = t
+        stepFades(shown, inp.editing, dt, t)
+        val sig = signature(shown)
+        val moved = stepPoses(shown)
+        stepEdge(inp.edge, t)
+        if (moved || sig != last || frame == 0L) {
+            last = sig
+            until = t + (GHOSTS + 2) * GHOST_MS
+        }
+        stepAims(shown, dt, t)
+        // A Snake zipping back (or about to, the beam just stopped) runs on a still phone too.
+        for (b in shown) if (runtime.gyroFeed(b.control.id)?.laser?.zipWants == true) until = maxOf(until, t + 20)
+        for (b in shown) stepGun(b.control, dt, t)
+        if (t <= until || dirty) {
+            frame = t
+            dirty = false
+            draw(inp)
+            return true
+        }
+        return false
+    }
+
+    /** Displays at rest fade out (never in edit mode), and back in when they move. */
+    private fun stepFades(shown: List<DisplayBox>, inEdit: Boolean, dt: Float, t: Long) {
         val rf = runtime.touchVisuals.value.restFade
         val nowNs = System.nanoTime()
         for (b in shown) {
@@ -247,8 +270,14 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
                 until = maxOf(until, t)
             }
         }
+    }
+
+    /**
+     * What the displays show besides their pose: which feeds, their trace and paint versions, held, firing and
+     * aiming (they change what a pointer paints even on a still phone), a trackball's spin. A change redraws.
+     */
+    private fun signature(shown: List<DisplayBox>): Long {
         var sig = runtime.gyroLiveAxes.toLong()
-        var moved = false
         for (b in shown) {
             val f = runtime.gyroFeed(b.control.id)
             sig = sig * 31 + System.identityHashCode(f)
@@ -256,12 +285,18 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
             sig = sig * 31 + (f?.laser?.version ?: 0L)
             sig = sig * 31 + (f?.laser?.clearRequests ?: 0)
             if (f == null) continue
-            // Held, firing or aiming change what a pointer paints even on a still phone.
             sig = sig * 31 + (if (f.ratchetHeld) 1 else 0) + (if (f.firing) 2 else 0) + (if (f.aiming) 4 else 0)
-            val d = f.display
-            if (d.isTrackball) sig = sig * 31 + f.trackballActive()
-            if (!d.kind.pose) continue
-            // The pose as shown: redrawn once it moved by a visible amount since it last did.
+            if (f.display.isTrackball) sig = sig * 31 + f.trackballActive()
+        }
+        return sig
+    }
+
+    /** The pose as shown: true when one moved by a visible amount since it was last drawn. */
+    private fun stepPoses(shown: List<DisplayBox>): Boolean {
+        var moved = false
+        for (b in shown) {
+            val f = runtime.gyroFeed(b.control.id) ?: continue
+            if (!f.display.kind.pose) continue
             f.shown(pose)
             val was = seen[b.control.id]
             if (was == null || movedVisibly(was, pose)) {
@@ -269,70 +304,61 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
                 moved = true
             }
         }
-        // The parallax edge: redrawn once where it is drawn moved by a visible amount (or its tint changed).
-        val edge = inp.edge
-        if (edge != null) {
-            st.edgeState(runtime, edge, density.density, edgeNow)
-            for (i in 0 until EDGE_STATE) if (kotlin.math.abs(edgeNow[i] - edgeDrawn[i]) > EDGE_STEP[i]) {
-                edgeNow.copyInto(edgeDrawn)
-                until = maxOf(until, t)
-                break
-            }
+        return moved
+    }
+
+    /** The parallax edge: redrawn once where it is drawn moved by a visible amount (or its tint changed). */
+    private fun stepEdge(edge: TouchVisuals?, t: Long) {
+        if (edge == null) return
+        st.edgeState(runtime, edge, density.density, edgeNow)
+        for (i in 0 until EDGE_STATE) if (kotlin.math.abs(edgeNow[i] - edgeDrawn[i]) > EDGE_STEP[i]) {
+            edgeNow.copyInto(edgeDrawn)
+            until = maxOf(until, t)
+            return
         }
-        if (moved || sig != last || frame == 0L) {
-            last = sig
-            until = t + (GHOSTS + 2) * GHOST_MS
-        }
-        // Aiming eases in and out over AIM_EASE_MS.
+    }
+
+    /** Aiming eases in and out over [AIM_EASE_MS]. */
+    private fun stepAims(shown: List<DisplayBox>, dt: Float, t: Long) {
         for (b in shown) {
             val id = b.control.id
             val was = aims[id] ?: 0f
             val goal = if (runtime.gyroFeed(id)?.aiming == true) 1f else 0f
             if (was == goal) continue
-            val step = if (dt <= 0f) 1f else dt / AIM_EASE_MS
-            aims[id] = if (goal > was) minOf(goal, was + step) else maxOf(goal, was - step)
+            aims[id] = Ease.toward(was, goal, dt, AIM_EASE_MS, AIM_EASE_MS)
             until = maxOf(until, t + 20)
         }
-        // A Snake zipping back (or about to, the beam just stopped) runs on a still phone too.
-        for (b in shown) if (runtime.gyroFeed(b.control.id)?.laser?.zipWants == true) until = maxOf(until, t + 20)
-        // A crosshair or rifle kicks on each shot and bounces back, its muzzle flash in time.
-        for (b in shown) {
-            val d = b.control.display ?: continue
-            // Draw each shot counts the shots on the Sphere look too.
-            if (d.kind != GyroDisplayKind.LASER || !(d.laserCrosshair || d.laserRifle || (d.laserShotDraw && d.laserDraw))) continue
-            val k = kicks.getOrPut(b.control.id) { CrosshairKick.State() }
-            val firing = runtime.gyroFeed(b.control.id)?.firing == true
-            val gun = d.gun()
-            if (k.step(t, firing, d.crosshairKick, CrosshairKick.periodMs(d.rpmOf(gun)), d.countsShots, gun.recoil, gun.pellets)) until = maxOf(until, t + 20)
-            // A gun lowered when idle comes up while aiming or firing.
-            val up = if (!d.laserRifle || !d.gunLowered) 1f
-            else if (firing || runtime.gyroFeed(b.control.id)?.aiming == true) 1f else 0f
-            val was = raises[b.control.id] ?: up
-            if (was != up) {
-                // Up quickly; down (straight from hip fire, as you let go) over Hip fire recovery, in step with it.
-                val ms = if (up > was) AIM_EASE_MS else d.gunHipRecoverMs.coerceIn(0, 2000).toFloat()
-                val step = if (dt <= 0f || ms <= 0f) 1f else dt / ms
-                raises[b.control.id] = if (up > was) minOf(up, was + step) else maxOf(up, was - step)
-                until = maxOf(until, t + 20)
-            } else raises[b.control.id] = up
-            // Hip fire: firing without aiming; letting go starts the recovery at once (the last kick plays out on top).
-            val hipGoal = if (d.laserRifle && firing && runtime.gyroFeed(b.control.id)?.aiming != true) 1f else 0f
-            val hipWas = hips[b.control.id] ?: hipGoal
-            if (hipWas != hipGoal) {
-                // Into hip fire quickly; back out over Hip fire recovery.
-                val ms = if (hipGoal > hipWas) AIM_EASE_MS else d.gunHipRecoverMs.coerceIn(0, 2000).toFloat()
-                val step = if (dt <= 0f || ms <= 0f) 1f else dt / ms
-                hips[b.control.id] = if (hipGoal > hipWas) minOf(hipGoal, hipWas + step) else maxOf(hipGoal, hipWas - step)
-                until = maxOf(until, t + 20)
-            } else hips[b.control.id] = hipGoal
-        }
-        if (t <= until || dirty) {
-            frame = t
-            dirty = false
-            draw(inp)
-            return true
-        }
-        return false
+    }
+
+    /**
+     * A crosshair or rifle kicks on each shot and bounces back, its muzzle flash in time. A gun lowered when idle
+     * comes up while aiming or firing; firing without aiming pulls it back to the hip.
+     */
+    private fun stepGun(c: TouchControl, dt: Float, t: Long) {
+        val d = c.display ?: return
+        // Draw each shot counts the shots on the Sphere look too.
+        if (d.kind != GyroDisplayKind.LASER || !(d.laserCrosshair || d.laserRifle || (d.laserShotDraw && d.laserDraw))) return
+        val id = c.id
+        val k = kicks.getOrPut(id) { CrosshairKick.State() }
+        val feed = runtime.gyroFeed(id)
+        val firing = feed?.firing == true
+        val aiming = feed?.aiming == true
+        val gun = d.gun()
+        if (k.step(t, firing, d.crosshairKick, CrosshairKick.periodMs(d.rpmOf(gun)), d.countsShots, gun.recoil, gun.pellets)) until = maxOf(until, t + 20)
+        // Up quickly; down (straight from hip fire, as you let go) over Hip fire recovery, in step with it.
+        val recoverMs = d.gunHipRecoverMs.coerceIn(0, 2000).toFloat()
+        val up = if (!d.laserRifle || !d.gunLowered || firing || aiming) 1f else 0f
+        if (easeTo(raises, id, up, dt, recoverMs)) until = maxOf(until, t + 20)
+        // Hip fire: firing without aiming; letting go starts the recovery at once (the last kick plays out on top).
+        val hip = if (d.laserRifle && firing && !aiming) 1f else 0f
+        if (easeTo(hips, id, hip, dt, recoverMs)) until = maxOf(until, t + 20)
+    }
+
+    /** [amounts]' [id] eased toward [goal] (rising over [AIM_EASE_MS], falling over [downMs]); true while it moves. */
+    private fun easeTo(amounts: HashMap<String, Float>, id: String, goal: Float, dt: Float, downMs: Float): Boolean {
+        val was = amounts[id] ?: goal
+        amounts[id] = Ease.toward(was, goal, dt, AIM_EASE_MS, downMs)
+        return was != goal
     }
 
     private fun draw(inp: Input) {

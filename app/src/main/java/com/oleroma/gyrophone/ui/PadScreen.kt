@@ -96,6 +96,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.Layout
@@ -126,6 +127,9 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oleroma.gyrophone.core.engine.MappingEngine
+import com.oleroma.gyrophone.core.engine.PadTouchUi
+import com.oleroma.gyrophone.core.engine.PadTouches
+import com.oleroma.gyrophone.core.engine.touchTarget
 import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.CurveFrame
 import com.oleroma.gyrophone.core.model.SliderOverrides
@@ -155,12 +159,10 @@ import com.oleroma.gyrophone.core.model.NavCorners
 import com.oleroma.gyrophone.core.model.OutputTarget
 import com.oleroma.gyrophone.core.model.Placement
 import com.oleroma.gyrophone.core.model.Profile
-import com.oleroma.gyrophone.core.model.TouchAreaKind
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
 import com.oleroma.gyrophone.core.model.TouchLayer
 import com.oleroma.gyrophone.core.model.TouchShape
-import com.oleroma.gyrophone.core.model.Trigger
 import com.oleroma.gyrophone.core.model.Workspace
 import com.oleroma.gyrophone.core.model.WorkspaceDefaults
 import com.oleroma.gyrophone.core.model.WorkspaceMappings
@@ -177,7 +179,6 @@ import com.oleroma.gyrophone.core.model.placeX
 import com.oleroma.gyrophone.core.model.placeY
 import com.oleroma.gyrophone.core.model.placement
 import com.oleroma.gyrophone.core.model.surfaceSettings
-import com.oleroma.gyrophone.core.model.touchedControls
 import com.oleroma.gyrophone.core.model.withPlacement
 import com.oleroma.gyrophone.core.model.withSets
 import com.oleroma.gyrophone.core.net.OverlayControl
@@ -391,21 +392,6 @@ private class EditPages {
         menu = value
         over = false
     }
-}
-
-/** What a play-mode finger was doing before an interrupting zone stopped it. */
-private enum class FingerJob { NONE, PAD, BUTTON, STICK }
-
-/**
- * A play-mode finger's place relative to the controls' areas: the zones it is in, the control it
- * took on touch-down ([origin], for Outside) and whether it is outside it, and a job an
- * interrupting zone stopped ([stopped]), resumed on leaving when [resume].
- */
-private class FingerAreas(var origin: TouchControl?) {
-    val zones = HashSet<String>()
-    var outside = false
-    var stopped = FingerJob.NONE
-    var resume = false
 }
 
 /**
@@ -949,6 +935,121 @@ fun PadScreen(
         fun halfH(c: TouchControl) = half(c) * c.heightRatio
         fun hit(controls: List<TouchControl>, p: Offset): TouchControl? =
             controls.lastOrNull { it.contains(p.x, p.y, w, h, inPortrait = portrait) }
+
+        /** Quick taps in a row show auto-hidden corners again. */
+        fun countRevealTap(at: Long) {
+            tapRun[1] = if (at - tapRun[0] <= REVEAL_GAP_NS) tapRun[1] + 1 else 1
+            tapRun[0] = at
+            if (tapRun[1] >= REVEAL_TAPS) {
+                tapRun[1] = 0
+                revealTick++
+            }
+        }
+
+        /** The PC's phone overlay shows the fingers on the screen: [buf] holds them as fractions of the pad. */
+        fun showFingers(changes: List<PointerInputChange>, buf: FloatArray) {
+            val overlay = runtime.wifi.overlay
+            if (!overlay.wanted) return
+            var n = 0
+            for (ch in changes) {
+                if (!ch.pressed || n >= OverlayFeed.MAX_FINGERS) continue
+                buf[n * 2] = ch.position.x / w
+                buf[n * 2 + 1] = ch.position.y / h
+                n++
+            }
+            overlay.setFingers(buf, n)
+        }
+
+        /** A finger landed or lifted: the corners held (both: the fullscreen chord), the finger counts, the highlights. */
+        fun afterDownsAndLifts(touches: PadTouches, changes: List<PointerInputChange>) {
+            val held = touches.cornersHeld()
+            if (held != cornersHeld) {
+                if (held.isNotEmpty()) revealTick++
+                cornersHeld = held
+            }
+            if (NavCorners.PREV in held && NavCorners.NEXT in held) {
+                if (!chordFired[0]) {
+                    chordFired[0] = true
+                    setFullscreen(!isFullscreen)
+                }
+            } else if (changes.none { it.pressed }) {
+                chordFired[0] = false
+            }
+            if (fingersOnButtons != buttonFingers.size) fingersOnButtons = buttonFingers.size
+            if (fingersOnPad != touches.padFingerCount) fingersOnPad = touches.padFingerCount
+            watchLive()
+            refreshHighlights()
+        }
+
+        /** What the pad shows of its play fingers ([PadTouches]); [slop] is the system's touch slop. */
+        fun padUi(slop: Float) = object : PadTouchUi {
+            override fun swipeDown(pointer: Long, control: TouchControl, x: Float, y: Float) {
+                if (swipeLineOn) runtime.engine.swipeGuide(control.id)?.let { g ->
+                    swipeLines.down(pointer, g, Offset(x, y), pxPerDp) { out -> runtime.engine.swipeOffset(control.id, out) }
+                }
+                if (moveRulersOn) moveRulers.down(pointer, control.id, Offset(x, y))
+            }
+
+            override fun swipeMove(pointer: Long, x: Float, y: Float) {
+                swipeLines.move(pointer, Offset(x, y), pxPerDp)
+                moveRulers.move(pointer, Offset(x, y))
+            }
+
+            override fun swipeUp(pointer: Long) {
+                swipeLines.up(pointer)
+                moveRulers.up(pointer)
+            }
+
+            override fun swipesClear() {
+                swipeLines.clear()
+                moveRulers.clear()
+            }
+
+            override fun stickHeld(id: String) {
+                heldSticks = heldSticks + id
+            }
+
+            override fun stickMoved(id: String, x: Float, y: Float) {
+                stickPos[id] = Offset(x, y)
+                runtime.wifi.overlay.setStick(id, x, y)
+            }
+
+            override fun stickReleased(id: String) {
+                stickPos.remove(id)
+                runtime.wifi.overlay.setStick(id, 0f, 0f)
+                heldSticks = heldSticks - id
+            }
+
+            override fun curveDown(pointer: Long, control: TouchControl, left: Float, top: Float, right: Float, bottom: Float, x: Float, y: Float, at: Long) =
+                curveTouches.down(pointer, control, androidx.compose.ui.geometry.Rect(left, top, right, bottom), Offset(x, y), at, pxPerDp)
+
+            override fun curveMove(pointer: Long, x: Float, y: Float) = curveTouches.move(pointer, Offset(x, y), slop)
+
+            override fun curveUp(pointer: Long, at: Long, cancelled: Boolean) = curveTouches.up(pointer, at, cancelled)
+
+            override fun curvesCancelAll() = curveTouches.cancelAll()
+
+            override fun padFingers(count: Int) {
+                fingersOnPad = count
+            }
+
+            override fun systemTookTouch() {
+                systemTookTouch++
+            }
+
+            override fun zonesChanged() = refreshHighlights()
+
+            /** A corner tapped on its own: previous / next workspace (nothing at an end). */
+            override fun cornerTapped(id: String) {
+                val i = runtime.workspaceIndex.value
+                val to = when (id) {
+                    NavCorners.PREV -> profile.previousWorkspace(i)
+                    NavCorners.NEXT -> profile.nextWorkspace(i)
+                    else -> null
+                }
+                if (to != null && to != i) runtime.switchWorkspace(to)
+            }
+        }
 
         /**
          * Sets the current orientation's centre. A control may be larger than the screen and
@@ -1523,220 +1624,12 @@ fun PadScreen(
                 // handler starts afresh, with no finger of before, when the pad shows again).
                 if (hidden) return@pointerInput
                 val gen = ++playGen[0]
-                val workspace = profile.workspace(wsIndex)
-                // Gyro displays are only drawn: they take no touches.
-                val controls = workspace.touchControls.filterNot { it.kind == TouchKind.DISPLAY }
-                val corners = profile.shownCorners
                 runtime.engine.touchpadPxPerDp = pxPerDp
-                val stickOwner = HashMap<PointerId, String>()
-                val stickCenters = HashMap<String, Offset>()
-                val padOwner = HashSet<PointerId>()
-                val cornerOwner = HashMap<PointerId, String>()
-                // Fingers on a curve frame: its own, nothing else sees them.
-                val curveOwner = HashSet<PointerId>()
-
-                // On touch, Outside and Zone mappings (TouchArea sources).
-                // Any trigger of one (Long press, Tap...) needs its on / off: kept by its plain source.
-                val areaMapped = workspace.mappings.mapNotNullTo(HashSet()) { (it.source as? InputSource.TouchArea)?.copy(on = Trigger.HOLD) }
-                fun mapped(id: String, kind: TouchAreaKind) = InputSource.TouchArea(id, kind) in areaMapped
-                val zoneControls = controls.filter { mapped(it.id, TouchAreaKind.ZONE) }
-                // A button with only a Zone mapping holds nothing itself: a finger landing on it acts as
-                // if it landed on what is under it (the touchpad or another control).
-                val zoneOnly = zoneControls.filter { c ->
-                    c.kind == TouchKind.BUTTON && workspace.mappings.all { m ->
-                        MappingProfiles.touchId(m.source) != c.id ||
-                                (m.source as? InputSource.TouchArea)?.let { it.id == c.id && it.kind == TouchAreaKind.ZONE } == true
-                    }
-                }.mapTo(HashSet()) { it.id }
-                // Front first, as touches see them (size, layer); see hitOrder.
-                val landControls = hitOrder(controls.filter { it.id !in zoneOnly }, portrait)
-
-                /** Controls behind the front one that a finger also works (TouchControl.sharesTouches). */
-                class Extra(val control: TouchControl, val pointer: Long)
-
-                val extras = HashMap<PointerId, List<Extra>>()
+                val touches = PadTouches(
+                    profile.workspace(wsIndex), profile.shownCorners, w, h, viewConfiguration.touchSlop,
+                    runtime.engine.touchTarget(), padUi(viewConfiguration.touchSlop), buttonFingers,
+                ) { chordFired[0] }
                 val overlayFingers = FloatArray(OverlayFeed.MAX_FINGERS * 2)
-                val extraSticks = HashSet<String>()
-                val fingers = HashMap<PointerId, FingerAreas>()
-                val zoneCount = HashMap<String, Int>()
-                val outsideCount = HashMap<String, Int>()
-
-                /** Counts fingers in a zone / outside their control; the area is held while there is one. */
-                fun count(counts: HashMap<String, Int>, id: String, kind: TouchAreaKind, by: Int) {
-                    val n = (counts[id] ?: 0) + by
-                    if (n <= 0) counts.remove(id) else counts[id] = n
-                    if (n == 1 && by > 0) runtime.engine.setTouchArea(id, kind, true)
-                    if (n <= 0) runtime.engine.setTouchArea(id, kind, false)
-                    // A finger sliding in or out changes no ownership, so the zone's highlight follows here.
-                    if (kind == TouchAreaKind.ZONE && (n <= 0 || (n == 1 && by > 0))) refreshHighlights()
-                }
-
-                /** A corner tapped on its own: previous / next workspace (nothing at an end). */
-                fun stepFrom(cornerId: String) {
-                    val i = runtime.workspaceIndex.value
-                    val to = when (cornerId) {
-                        NavCorners.PREV -> profile.previousWorkspace(i)
-                        NavCorners.NEXT -> profile.nextWorkspace(i)
-                        else -> null
-                    }
-                    if (to != null && to != i) runtime.switchWorkspace(to)
-                }
-
-                /** Still on corner [id]: its hit area plus the touch slop, so a slight drift still counts as a tap. */
-                fun onCorner(id: String, p: Offset): Boolean {
-                    val c = corners.firstOrNull { it.id == id } ?: return false
-                    return c.contains(
-                        p.x,
-                        p.y,
-                        w,
-                        h,
-                        slop = 1.15f + viewConfiguration.touchSlop / half(c),
-                        inPortrait = portrait
-                    )
-                }
-
-                /** Sends and shows the deflection of a finger at [p] on stick [c] (clamped to the unit circle). */
-                fun deflect(c: TouchControl, p: Offset) {
-                    var d = (p - stickCenters.getValue(c.id)) / half(c)
-                    val len = hypot(d.x, d.y)
-                    if (len > 1f) d /= len
-                    runtime.engine.setTouchStick(c.id, d.x, d.y)
-                    stickPos[c.id] = d
-                    runtime.wifi.overlay.setStick(c.id, d.x, d.y)
-                }
-
-                /** Finger [pointer] takes stick [c] at [p]: its On touch is held until [dropStick]. */
-                fun grabStick(pointer: PointerId, c: TouchControl, p: Offset) {
-                    stickOwner[pointer] = c.id
-                    stickCenters[c.id] = center(c)
-                    heldSticks = heldSticks + c.id
-                    if (mapped(c.id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(c.id, TouchAreaKind.HELD, true)
-                    // Deflect at once: a still thumb sends no MOVE.
-                    deflect(c, p)
-                }
-
-                fun dropStick(pointer: PointerId) {
-                    val id = stickOwner.remove(pointer) ?: return
-                    runtime.engine.setTouchStick(id, 0f, 0f)
-                    stickPos.remove(id)
-                    runtime.wifi.overlay.setStick(id, 0f, 0f)
-                    heldSticks = heldSticks - id
-                    if (mapped(id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(id, TouchAreaKind.HELD, false)
-                }
-
-                /**
-                 * Finger [pointer] landed on swipe button [c] at [p]: its swipe line, when it has swipes or
-                 * holds mapped, and its Move rulers, when it has a Move mapped.
-                 */
-                fun swipeLine(pointer: Long, c: TouchControl, p: Offset) {
-                    if (swipeLineOn && c.swipes) runtime.engine.swipeGuide(c.id)?.let { g ->
-                        swipeLines.down(pointer, g, p, pxPerDp) { out -> runtime.engine.swipeOffset(c.id, out) }
-                    }
-                    if (moveRulersOn && c.swipes) moveRulers.down(pointer, c.id, p)
-                }
-
-                /** Stops what finger [pointer] does (an interrupting zone). False if it does nothing to stop. */
-                fun stopJob(pointer: PointerId, f: FingerAreas): Boolean {
-                    val pid = pointer.value
-                    f.stopped = when {
-                        pointer in padOwner -> {
-                            padOwner.remove(pointer)
-                            runtime.engine.touchpadCancel(pid)
-                            // A zone takes or gives back the finger on a move, not a touch-down or lift.
-                            fingersOnPad = padOwner.size
-                            FingerJob.PAD
-                        }
-
-                        pid in buttonFingers -> {
-                            buttonFingers.remove(pid)
-                            swipeLines.up(pid)
-                            moveRulers.up(pid)
-                            runtime.engine.buttonCancel(pid)
-                            FingerJob.BUTTON
-                        }
-
-                        pointer in stickOwner -> {
-                            dropStick(pointer)
-                            FingerJob.STICK
-                        }
-
-                        else -> return false
-                    }
-                    if (f.outside) {
-                        f.outside = false
-                        count(outsideCount, f.origin!!.id, TouchAreaKind.OUTSIDE, -1)
-                    }
-                    return true
-                }
-
-                /** Restarts the job a zone stopped, at [p], as a new touch-down there. */
-                fun resumeJob(pointer: PointerId, f: FingerAreas, p: Offset, at: Long) {
-                    val pid = pointer.value
-                    val origin = f.origin
-                    when (f.stopped) {
-                        FingerJob.PAD -> {
-                            padOwner.add(pointer)
-                            runtime.engine.touchpadDown(pid, p.x, p.y, at)
-                            fingersOnPad = padOwner.size
-                        }
-
-                        FingerJob.BUTTON -> if (origin != null) {
-                            buttonFingers.add(pid)
-                            runtime.engine.buttonDown(pid, origin.id, p.x, p.y, at)
-                            swipeLine(pid, origin, p)
-                        }
-                        // Another finger took the stick meanwhile: this one stays stopped.
-                        FingerJob.STICK -> if (origin == null || origin.id in stickOwner.values || origin.id in extraSticks) return else grabStick(
-                            pointer,
-                            origin,
-                            p
-                        )
-
-                        FingerJob.NONE -> return
-                    }
-                    f.stopped = FingerJob.NONE
-                }
-
-                /**
-                 * Finger [pointer] is at [p]: updates its zones, the Outside of the control it took, and
-                 * interrupting zones. At touch-down ([landing]) a zone stops only a cursor finger, so a
-                 * button or stick under a zone still works.
-                 */
-                fun track(pointer: PointerId, f: FingerAreas, p: Offset, at: Long, landing: Boolean) {
-                    var interrupt = false
-                    var resume = true
-                    for (z in zoneControls) {
-                        if (z.contains(p.x, p.y, w, h, inPortrait = portrait)) {
-                            if (f.zones.add(z.id)) count(zoneCount, z.id, TouchAreaKind.ZONE, 1)
-                            if (z.zoneInterrupt && z.id != f.origin?.id) {
-                                interrupt = true
-                                resume = resume && z.zoneResume
-                            }
-                        } else if (f.zones.remove(z.id)) {
-                            count(zoneCount, z.id, TouchAreaKind.ZONE, -1)
-                        }
-                    }
-                    if (interrupt) {
-                        if (f.stopped != FingerJob.NONE) f.resume = f.resume && resume
-                        else if ((!landing || pointer in padOwner) && stopJob(pointer, f)) f.resume = resume
-                    } else if (f.stopped != FingerJob.NONE && f.resume) {
-                        resumeJob(pointer, f, p, at)
-                    }
-                    val o = f.origin ?: return
-                    if (f.stopped != FingerJob.NONE || !mapped(o.id, TouchAreaKind.OUTSIDE)) return
-                    val out = !o.contains(p.x, p.y, w, h, inPortrait = portrait)
-                    if (out != f.outside) {
-                        f.outside = out
-                        count(outsideCount, o.id, TouchAreaKind.OUTSIDE, if (out) 1 else -1)
-                    }
-                }
-
-                /** Finger [pointer] lifted: it leaves its zones and its control's outside. */
-                fun untrack(pointer: PointerId) {
-                    val f = fingers.remove(pointer) ?: return
-                    for (z in f.zones) count(zoneCount, z, TouchAreaKind.ZONE, -1)
-                    if (f.outside) count(outsideCount, f.origin!!.id, TouchAreaKind.OUTSIDE, -1)
-                }
 
                 try { awaitPointerEventScope {
                     while (true) {
@@ -1749,222 +1642,23 @@ fun PadScreen(
                             TouchStream.cancelled && event.changes.any { !it.pressed && it.previousPressed }
                         // Android judged the one pointer that lifted unintended (e.g. a palm): not a tap either.
                         val pointerCancel = !systemCancel && TouchStream.pointerCancelled
-                        if (systemCancel) {
-                            if (padOwner.isNotEmpty()) {
-                                if (padOwner.size >= 2) systemTookTouch++
-                                padOwner.clear()
-                                runtime.engine.touchpadCancel()
-                            }
-                            for (p in buttonFingers) runtime.engine.buttonCancel(p)
-                            buttonFingers.clear()
-                            swipeLines.clear()
-                            moveRulers.clear()
-                            cornerOwner.clear()
-                            curveOwner.clear()
-                            curveTouches.cancelAll()
-                        }
+                        if (systemCancel) touches.systemCancel()
                         for (ch in event.changes) {
-                            val pid = ch.id.value
+                            val x = ch.position.x
+                            val y = ch.position.y
                             if (ch.pressed && !ch.previousPressed) {
-                                tapRun[1] = if (at - tapRun[0] <= REVEAL_GAP_NS) tapRun[1] + 1 else 1
-                                tapRun[0] = at
-                                if (tapRun[1] >= REVEAL_TAPS) {
-                                    tapRun[1] = 0
-                                    revealTick++
-                                }
-                                val corner = hit(corners, ch.position)
-                                val touched = if (corner == null) touchedControls(
-                                    landControls,
-                                    ch.position.x,
-                                    ch.position.y,
-                                    w,
-                                    h,
-                                    portrait
-                                ) else emptyList()
-                                val c = touched.firstOrNull()
-                                var origin: TouchControl? = null
-                                if (c != null && c.kind == TouchKind.CURVE) {
-                                    // A curve frame keeps its fingers: no control behind it, no zones.
-                                    curveOwner.add(ch.id)
-                                    val o = center(c)
-                                    curveTouches.down(
-                                        pid, c, androidx.compose.ui.geometry.Rect(o.x - half(c), o.y - halfH(c), o.x + half(c), o.y + halfH(c)),
-                                        ch.position, at, pxPerDp,
-                                    )
-                                    ch.consume()
-                                    continue
-                                }
-                                // Sharing controls behind it: each with an engine finger of its own.
-                                if (touched.size > 1) {
-                                    val list = ArrayList<Extra>()
-                                    for ((k, x) in touched.drop(1).withIndex()) {
-                                        val sp = pid + ((k + 1).toLong() shl 40)
-                                        if (x.kind == TouchKind.BUTTON) {
-                                            buttonFingers.add(sp)
-                                            runtime.engine.buttonDown(sp, x.id, ch.position.x, ch.position.y, at)
-                                            list.add(Extra(x, sp))
-                                        } else if (x.kind == TouchKind.STICK && x.id !in stickOwner.values && x.id !in extraSticks) {
-                                            extraSticks.add(x.id)
-                                            stickCenters[x.id] = center(x)
-                                            heldSticks = heldSticks + x.id
-                                            if (mapped(x.id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(
-                                                x.id,
-                                                TouchAreaKind.HELD,
-                                                true
-                                            )
-                                            deflect(x, ch.position)
-                                            list.add(Extra(x, sp))
-                                        }
-                                    }
-                                    if (list.isNotEmpty()) extras[ch.id] = list
-                                }
-                                if (corner != null) {
-                                    // A corner belongs to the first finger on it until that finger lifts.
-                                    if (corner.id !in cornerOwner.values) cornerOwner[ch.id] = corner.id
-                                } else if (c == null) {
-                                    // A finger that lands on empty background is a touchpad finger until it lifts
-                                    // (with the touchpad off it moves nothing, but can still be a gyro ratchet).
-                                    padOwner.add(ch.id)
-                                    runtime.engine.touchpadDown(pid, ch.position.x, ch.position.y, at)
-                                } else if (c.kind == TouchKind.STICK) {
-                                    if (c.id !in stickOwner.values && c.id !in extraSticks) {
-                                        origin = c
-                                        grabStick(ch.id, c, ch.position)
-                                    }
-                                } else if (c.kind == TouchKind.BUTTON) {
-                                    // Every finger on a button goes to the engine (touchpad over buttons, sticky modifiers).
-                                    origin = c
-                                    buttonFingers.add(pid)
-                                    runtime.engine.buttonDown(pid, c.id, ch.position.x, ch.position.y, at)
-                                    swipeLine(pid, c, ch.position)
-                                }
-                                val f = FingerAreas(origin)
-                                fingers[ch.id] = f
-                                track(ch.id, f, ch.position, at, landing = true)
-                                ch.consume()
-                                continue
-                            }
-                            extras[ch.id]?.let { list ->
-                                for (x in list) {
-                                    if (x.control.kind == TouchKind.BUTTON) {
-                                        if (x.pointer !in buttonFingers) continue
-                                        if (!ch.pressed) {
-                                            buttonFingers.remove(x.pointer)
-                                            if (pointerCancel) runtime.engine.buttonCancel(x.pointer) else runtime.engine.buttonUp(
-                                                x.pointer
-                                            )
-                                        } else if (ch.position != ch.previousPosition) {
-                                            runtime.engine.buttonMove(x.pointer, ch.position.x, ch.position.y, at)
-                                        }
-                                    } else if (!ch.pressed) {
-                                        val id = x.control.id
-                                        extraSticks.remove(id)
-                                        runtime.engine.setTouchStick(id, 0f, 0f)
-                                        stickPos.remove(id)
-                                        runtime.wifi.overlay.setStick(id, 0f, 0f)
-                                        heldSticks = heldSticks - id
-                                        if (mapped(id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(
-                                            id,
-                                            TouchAreaKind.HELD,
-                                            false
-                                        )
-                                    } else if (ch.position != ch.previousPosition) {
-                                        deflect(x.control, ch.position)
-                                    }
-                                }
-                                if (!ch.pressed) extras.remove(ch.id)
-                            }
-                            if (ch.id in curveOwner) {
-                                if (!ch.pressed) {
-                                    curveOwner.remove(ch.id)
-                                    curveTouches.up(pid, at, systemCancel || pointerCancel)
-                                } else if (ch.position != ch.previousPosition) {
-                                    curveTouches.move(pid, ch.position, viewConfiguration.touchSlop)
-                                }
-                                ch.consume()
-                                continue
-                            }
-                            if (ch.id in padOwner) {
-                                if (!ch.pressed) {
-                                    padOwner.remove(ch.id)
-                                    if (pointerCancel) runtime.engine.touchpadCancel(pid) else runtime.engine.touchpadUp(
-                                        pid
-                                    )
-                                } else if (ch.position != ch.previousPosition) {
-                                    runtime.engine.touchpadMove(pid, ch.position.x, ch.position.y, at)
-                                }
-                            } else if (pid in buttonFingers) {
-                                if (!ch.pressed) {
-                                    buttonFingers.remove(pid)
-                                    swipeLines.up(pid)
-                                    moveRulers.up(pid)
-                                    if (pointerCancel) runtime.engine.buttonCancel(pid) else runtime.engine.buttonUp(pid)
-                                } else if (ch.position != ch.previousPosition) {
-                                    runtime.engine.buttonMove(pid, ch.position.x, ch.position.y, at)
-                                    swipeLines.move(pid, ch.position, pxPerDp)
-                                    moveRulers.move(pid, ch.position)
-                                }
-                            } else if (ch.id in cornerOwner) {
-                                if (!ch.pressed) {
-                                    val id = cornerOwner.remove(ch.id)
-                                    // A tap: pressed and released on the corner without the other corner (no chord).
-                                    if (id != null && !pointerCancel && !chordFired[0] && cornerOwner.isEmpty() &&
-                                        onCorner(id, ch.position)
-                                    ) {
-                                        stepFrom(id)
-                                    }
-                                }
+                                countRevealTap(at)
+                                touches.down(ch.id.value, x, y, at)
                             } else {
-                                val stickId = stickOwner[ch.id]
-                                if (stickId != null) {
-                                    if (!ch.pressed) {
-                                        dropStick(ch.id)
-                                    } else if (ch.position != ch.previousPosition) {
-                                        val c = controls.firstOrNull { it.id == stickId }
-                                        if (c != null) deflect(c, ch.position)
-                                    }
-                                }
-                            }
-                            if (!ch.pressed) {
-                                untrack(ch.id)
-                            } else if (ch.position != ch.previousPosition) {
-                                fingers[ch.id]?.let { track(ch.id, it, ch.position, at, landing = false) }
+                                touches.change(ch.id.value, x, y, ch.position != ch.previousPosition, ch.pressed, at, pointerCancel, systemCancel)
                             }
                             ch.consume()
                         }
                         // The PC's phone overlay shows the fingers on the screen.
-                        val overlay = runtime.wifi.overlay
-                        if (overlay.wanted) {
-                            var n = 0
-                            for (ch in event.changes) {
-                                if (!ch.pressed || n >= OverlayFeed.MAX_FINGERS) continue
-                                overlayFingers[n * 2] = ch.position.x / w
-                                overlayFingers[n * 2 + 1] = ch.position.y / h
-                                n++
-                            }
-                            overlay.setFingers(overlayFingers, n)
-                        }
+                        showFingers(event.changes, overlayFingers)
                         // Only touch-downs and lifts change ownership; holds, pulses and lift commits
                         // between events are kept right by the highlight poll.
-                        if (event.changes.any { it.pressed != it.previousPressed }) {
-                            val held = cornerOwner.values.toSet()
-                            if (held != cornersHeld) {
-                                if (held.isNotEmpty()) revealTick++
-                                cornersHeld = held
-                            }
-                            if (NavCorners.PREV in held && NavCorners.NEXT in held) {
-                                if (!chordFired[0]) {
-                                    chordFired[0] = true
-                                    setFullscreen(!isFullscreen)
-                                }
-                            } else if (event.changes.none { it.pressed }) {
-                                chordFired[0] = false
-                            }
-                            if (fingersOnButtons != buttonFingers.size) fingersOnButtons = buttonFingers.size
-                            if (fingersOnPad != padOwner.size) fingersOnPad = padOwner.size
-                            watchLive()
-                            refreshHighlights()
-                        }
+                        if (event.changes.any { it.pressed != it.previousPressed }) afterDownsAndLifts(touches, event.changes)
                     }
                 } } finally {
                     // Restarted (a workspace switch, a layout change) or gone: what this handler held lets go
