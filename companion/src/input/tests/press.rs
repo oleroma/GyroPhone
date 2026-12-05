@@ -1,5 +1,5 @@
 //! Measure buttons and Press a key. Ports of the C# PressLatencyTests and PressCaptureTests (the engine-level
-//! ones are in tests/engine.rs).
+//! ones are in tests/engine_*.rs).
 
 mod common;
 

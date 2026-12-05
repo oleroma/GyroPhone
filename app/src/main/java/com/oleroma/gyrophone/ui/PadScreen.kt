@@ -93,9 +93,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.Layout
@@ -126,6 +129,9 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oleroma.gyrophone.core.engine.MappingEngine
+import com.oleroma.gyrophone.core.engine.PadTouchUi
+import com.oleroma.gyrophone.core.engine.PadTouches
+import com.oleroma.gyrophone.core.engine.touchTarget
 import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.CurveFrame
 import com.oleroma.gyrophone.core.model.SliderOverrides
@@ -155,12 +161,10 @@ import com.oleroma.gyrophone.core.model.NavCorners
 import com.oleroma.gyrophone.core.model.OutputTarget
 import com.oleroma.gyrophone.core.model.Placement
 import com.oleroma.gyrophone.core.model.Profile
-import com.oleroma.gyrophone.core.model.TouchAreaKind
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
 import com.oleroma.gyrophone.core.model.TouchLayer
 import com.oleroma.gyrophone.core.model.TouchShape
-import com.oleroma.gyrophone.core.model.Trigger
 import com.oleroma.gyrophone.core.model.Workspace
 import com.oleroma.gyrophone.core.model.WorkspaceDefaults
 import com.oleroma.gyrophone.core.model.WorkspaceMappings
@@ -177,7 +181,6 @@ import com.oleroma.gyrophone.core.model.placeX
 import com.oleroma.gyrophone.core.model.placeY
 import com.oleroma.gyrophone.core.model.placement
 import com.oleroma.gyrophone.core.model.surfaceSettings
-import com.oleroma.gyrophone.core.model.touchedControls
 import com.oleroma.gyrophone.core.model.withPlacement
 import com.oleroma.gyrophone.core.model.withSets
 import com.oleroma.gyrophone.core.net.OverlayControl
@@ -391,21 +394,6 @@ private class EditPages {
         menu = value
         over = false
     }
-}
-
-/** What a play-mode finger was doing before an interrupting zone stopped it. */
-private enum class FingerJob { NONE, PAD, BUTTON, STICK }
-
-/**
- * A play-mode finger's place relative to the controls' areas: the zones it is in, the control it
- * took on touch-down ([origin], for Outside) and whether it is outside it, and a job an
- * interrupting zone stopped ([stopped]), resumed on leaving when [resume].
- */
-private class FingerAreas(var origin: TouchControl?) {
-    val zones = HashSet<String>()
-    var outside = false
-    var stopped = FingerJob.NONE
-    var resume = false
 }
 
 /**
@@ -949,6 +937,121 @@ fun PadScreen(
         fun halfH(c: TouchControl) = half(c) * c.heightRatio
         fun hit(controls: List<TouchControl>, p: Offset): TouchControl? =
             controls.lastOrNull { it.contains(p.x, p.y, w, h, inPortrait = portrait) }
+
+        /** Quick taps in a row show auto-hidden corners again. */
+        fun countRevealTap(at: Long) {
+            tapRun[1] = if (at - tapRun[0] <= REVEAL_GAP_NS) tapRun[1] + 1 else 1
+            tapRun[0] = at
+            if (tapRun[1] >= REVEAL_TAPS) {
+                tapRun[1] = 0
+                revealTick++
+            }
+        }
+
+        /** The PC's phone overlay shows the fingers on the screen: [buf] holds them as fractions of the pad. */
+        fun showFingers(changes: List<PointerInputChange>, buf: FloatArray) {
+            val overlay = runtime.wifi.overlay
+            if (!overlay.wanted) return
+            var n = 0
+            for (ch in changes) {
+                if (!ch.pressed || n >= OverlayFeed.MAX_FINGERS) continue
+                buf[n * 2] = ch.position.x / w
+                buf[n * 2 + 1] = ch.position.y / h
+                n++
+            }
+            overlay.setFingers(buf, n)
+        }
+
+        /** A finger landed or lifted: the corners held (both: the fullscreen chord), the finger counts, the highlights. */
+        fun afterDownsAndLifts(touches: PadTouches, changes: List<PointerInputChange>) {
+            val held = touches.cornersHeld()
+            if (held != cornersHeld) {
+                if (held.isNotEmpty()) revealTick++
+                cornersHeld = held
+            }
+            if (NavCorners.PREV in held && NavCorners.NEXT in held) {
+                if (!chordFired[0]) {
+                    chordFired[0] = true
+                    setFullscreen(!isFullscreen)
+                }
+            } else if (changes.none { it.pressed }) {
+                chordFired[0] = false
+            }
+            if (fingersOnButtons != buttonFingers.size) fingersOnButtons = buttonFingers.size
+            if (fingersOnPad != touches.padFingerCount) fingersOnPad = touches.padFingerCount
+            watchLive()
+            refreshHighlights()
+        }
+
+        /** What the pad shows of its play fingers ([PadTouches]); [slop] is the system's touch slop. */
+        fun padUi(slop: Float) = object : PadTouchUi {
+            override fun swipeDown(pointer: Long, control: TouchControl, x: Float, y: Float) {
+                if (swipeLineOn) runtime.engine.swipeGuide(control.id)?.let { g ->
+                    swipeLines.down(pointer, g, Offset(x, y), pxPerDp) { out -> runtime.engine.swipeOffset(control.id, out) }
+                }
+                if (moveRulersOn) moveRulers.down(pointer, control.id, Offset(x, y))
+            }
+
+            override fun swipeMove(pointer: Long, x: Float, y: Float) {
+                swipeLines.move(pointer, Offset(x, y), pxPerDp)
+                moveRulers.move(pointer, Offset(x, y))
+            }
+
+            override fun swipeUp(pointer: Long) {
+                swipeLines.up(pointer)
+                moveRulers.up(pointer)
+            }
+
+            override fun swipesClear() {
+                swipeLines.clear()
+                moveRulers.clear()
+            }
+
+            override fun stickHeld(id: String) {
+                heldSticks = heldSticks + id
+            }
+
+            override fun stickMoved(id: String, x: Float, y: Float) {
+                stickPos[id] = Offset(x, y)
+                runtime.wifi.overlay.setStick(id, x, y)
+            }
+
+            override fun stickReleased(id: String) {
+                stickPos.remove(id)
+                runtime.wifi.overlay.setStick(id, 0f, 0f)
+                heldSticks = heldSticks - id
+            }
+
+            override fun curveDown(pointer: Long, control: TouchControl, left: Float, top: Float, right: Float, bottom: Float, x: Float, y: Float, at: Long) =
+                curveTouches.down(pointer, control, androidx.compose.ui.geometry.Rect(left, top, right, bottom), Offset(x, y), at, pxPerDp)
+
+            override fun curveMove(pointer: Long, x: Float, y: Float) = curveTouches.move(pointer, Offset(x, y), slop)
+
+            override fun curveUp(pointer: Long, at: Long, cancelled: Boolean) = curveTouches.up(pointer, at, cancelled)
+
+            override fun curvesCancelAll() = curveTouches.cancelAll()
+
+            override fun padFingers(count: Int) {
+                fingersOnPad = count
+            }
+
+            override fun systemTookTouch() {
+                systemTookTouch++
+            }
+
+            override fun zonesChanged() = refreshHighlights()
+
+            /** A corner tapped on its own: previous / next workspace (nothing at an end). */
+            override fun cornerTapped(id: String) {
+                val i = runtime.workspaceIndex.value
+                val to = when (id) {
+                    NavCorners.PREV -> profile.previousWorkspace(i)
+                    NavCorners.NEXT -> profile.nextWorkspace(i)
+                    else -> null
+                }
+                if (to != null && to != i) runtime.switchWorkspace(to)
+            }
+        }
 
         /**
          * Sets the current orientation's centre. A control may be larger than the screen and
@@ -1523,220 +1626,12 @@ fun PadScreen(
                 // handler starts afresh, with no finger of before, when the pad shows again).
                 if (hidden) return@pointerInput
                 val gen = ++playGen[0]
-                val workspace = profile.workspace(wsIndex)
-                // Gyro displays are only drawn: they take no touches.
-                val controls = workspace.touchControls.filterNot { it.kind == TouchKind.DISPLAY }
-                val corners = profile.shownCorners
                 runtime.engine.touchpadPxPerDp = pxPerDp
-                val stickOwner = HashMap<PointerId, String>()
-                val stickCenters = HashMap<String, Offset>()
-                val padOwner = HashSet<PointerId>()
-                val cornerOwner = HashMap<PointerId, String>()
-                // Fingers on a curve frame: its own, nothing else sees them.
-                val curveOwner = HashSet<PointerId>()
-
-                // On touch, Outside and Zone mappings (TouchArea sources).
-                // Any trigger of one (Long press, Tap...) needs its on / off: kept by its plain source.
-                val areaMapped = workspace.mappings.mapNotNullTo(HashSet()) { (it.source as? InputSource.TouchArea)?.copy(on = Trigger.HOLD) }
-                fun mapped(id: String, kind: TouchAreaKind) = InputSource.TouchArea(id, kind) in areaMapped
-                val zoneControls = controls.filter { mapped(it.id, TouchAreaKind.ZONE) }
-                // A button with only a Zone mapping holds nothing itself: a finger landing on it acts as
-                // if it landed on what is under it (the touchpad or another control).
-                val zoneOnly = zoneControls.filter { c ->
-                    c.kind == TouchKind.BUTTON && workspace.mappings.all { m ->
-                        MappingProfiles.touchId(m.source) != c.id ||
-                                (m.source as? InputSource.TouchArea)?.let { it.id == c.id && it.kind == TouchAreaKind.ZONE } == true
-                    }
-                }.mapTo(HashSet()) { it.id }
-                // Front first, as touches see them (size, layer); see hitOrder.
-                val landControls = hitOrder(controls.filter { it.id !in zoneOnly }, portrait)
-
-                /** Controls behind the front one that a finger also works (TouchControl.sharesTouches). */
-                class Extra(val control: TouchControl, val pointer: Long)
-
-                val extras = HashMap<PointerId, List<Extra>>()
+                val touches = PadTouches(
+                    profile.workspace(wsIndex), profile.shownCorners, w, h, viewConfiguration.touchSlop,
+                    runtime.engine.touchTarget(), padUi(viewConfiguration.touchSlop), buttonFingers,
+                ) { chordFired[0] }
                 val overlayFingers = FloatArray(OverlayFeed.MAX_FINGERS * 2)
-                val extraSticks = HashSet<String>()
-                val fingers = HashMap<PointerId, FingerAreas>()
-                val zoneCount = HashMap<String, Int>()
-                val outsideCount = HashMap<String, Int>()
-
-                /** Counts fingers in a zone / outside their control; the area is held while there is one. */
-                fun count(counts: HashMap<String, Int>, id: String, kind: TouchAreaKind, by: Int) {
-                    val n = (counts[id] ?: 0) + by
-                    if (n <= 0) counts.remove(id) else counts[id] = n
-                    if (n == 1 && by > 0) runtime.engine.setTouchArea(id, kind, true)
-                    if (n <= 0) runtime.engine.setTouchArea(id, kind, false)
-                    // A finger sliding in or out changes no ownership, so the zone's highlight follows here.
-                    if (kind == TouchAreaKind.ZONE && (n <= 0 || (n == 1 && by > 0))) refreshHighlights()
-                }
-
-                /** A corner tapped on its own: previous / next workspace (nothing at an end). */
-                fun stepFrom(cornerId: String) {
-                    val i = runtime.workspaceIndex.value
-                    val to = when (cornerId) {
-                        NavCorners.PREV -> profile.previousWorkspace(i)
-                        NavCorners.NEXT -> profile.nextWorkspace(i)
-                        else -> null
-                    }
-                    if (to != null && to != i) runtime.switchWorkspace(to)
-                }
-
-                /** Still on corner [id]: its hit area plus the touch slop, so a slight drift still counts as a tap. */
-                fun onCorner(id: String, p: Offset): Boolean {
-                    val c = corners.firstOrNull { it.id == id } ?: return false
-                    return c.contains(
-                        p.x,
-                        p.y,
-                        w,
-                        h,
-                        slop = 1.15f + viewConfiguration.touchSlop / half(c),
-                        inPortrait = portrait
-                    )
-                }
-
-                /** Sends and shows the deflection of a finger at [p] on stick [c] (clamped to the unit circle). */
-                fun deflect(c: TouchControl, p: Offset) {
-                    var d = (p - stickCenters.getValue(c.id)) / half(c)
-                    val len = hypot(d.x, d.y)
-                    if (len > 1f) d /= len
-                    runtime.engine.setTouchStick(c.id, d.x, d.y)
-                    stickPos[c.id] = d
-                    runtime.wifi.overlay.setStick(c.id, d.x, d.y)
-                }
-
-                /** Finger [pointer] takes stick [c] at [p]: its On touch is held until [dropStick]. */
-                fun grabStick(pointer: PointerId, c: TouchControl, p: Offset) {
-                    stickOwner[pointer] = c.id
-                    stickCenters[c.id] = center(c)
-                    heldSticks = heldSticks + c.id
-                    if (mapped(c.id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(c.id, TouchAreaKind.HELD, true)
-                    // Deflect at once: a still thumb sends no MOVE.
-                    deflect(c, p)
-                }
-
-                fun dropStick(pointer: PointerId) {
-                    val id = stickOwner.remove(pointer) ?: return
-                    runtime.engine.setTouchStick(id, 0f, 0f)
-                    stickPos.remove(id)
-                    runtime.wifi.overlay.setStick(id, 0f, 0f)
-                    heldSticks = heldSticks - id
-                    if (mapped(id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(id, TouchAreaKind.HELD, false)
-                }
-
-                /**
-                 * Finger [pointer] landed on swipe button [c] at [p]: its swipe line, when it has swipes or
-                 * holds mapped, and its Move rulers, when it has a Move mapped.
-                 */
-                fun swipeLine(pointer: Long, c: TouchControl, p: Offset) {
-                    if (swipeLineOn && c.swipes) runtime.engine.swipeGuide(c.id)?.let { g ->
-                        swipeLines.down(pointer, g, p, pxPerDp) { out -> runtime.engine.swipeOffset(c.id, out) }
-                    }
-                    if (moveRulersOn && c.swipes) moveRulers.down(pointer, c.id, p)
-                }
-
-                /** Stops what finger [pointer] does (an interrupting zone). False if it does nothing to stop. */
-                fun stopJob(pointer: PointerId, f: FingerAreas): Boolean {
-                    val pid = pointer.value
-                    f.stopped = when {
-                        pointer in padOwner -> {
-                            padOwner.remove(pointer)
-                            runtime.engine.touchpadCancel(pid)
-                            // A zone takes or gives back the finger on a move, not a touch-down or lift.
-                            fingersOnPad = padOwner.size
-                            FingerJob.PAD
-                        }
-
-                        pid in buttonFingers -> {
-                            buttonFingers.remove(pid)
-                            swipeLines.up(pid)
-                            moveRulers.up(pid)
-                            runtime.engine.buttonCancel(pid)
-                            FingerJob.BUTTON
-                        }
-
-                        pointer in stickOwner -> {
-                            dropStick(pointer)
-                            FingerJob.STICK
-                        }
-
-                        else -> return false
-                    }
-                    if (f.outside) {
-                        f.outside = false
-                        count(outsideCount, f.origin!!.id, TouchAreaKind.OUTSIDE, -1)
-                    }
-                    return true
-                }
-
-                /** Restarts the job a zone stopped, at [p], as a new touch-down there. */
-                fun resumeJob(pointer: PointerId, f: FingerAreas, p: Offset, at: Long) {
-                    val pid = pointer.value
-                    val origin = f.origin
-                    when (f.stopped) {
-                        FingerJob.PAD -> {
-                            padOwner.add(pointer)
-                            runtime.engine.touchpadDown(pid, p.x, p.y, at)
-                            fingersOnPad = padOwner.size
-                        }
-
-                        FingerJob.BUTTON -> if (origin != null) {
-                            buttonFingers.add(pid)
-                            runtime.engine.buttonDown(pid, origin.id, p.x, p.y, at)
-                            swipeLine(pid, origin, p)
-                        }
-                        // Another finger took the stick meanwhile: this one stays stopped.
-                        FingerJob.STICK -> if (origin == null || origin.id in stickOwner.values || origin.id in extraSticks) return else grabStick(
-                            pointer,
-                            origin,
-                            p
-                        )
-
-                        FingerJob.NONE -> return
-                    }
-                    f.stopped = FingerJob.NONE
-                }
-
-                /**
-                 * Finger [pointer] is at [p]: updates its zones, the Outside of the control it took, and
-                 * interrupting zones. At touch-down ([landing]) a zone stops only a cursor finger, so a
-                 * button or stick under a zone still works.
-                 */
-                fun track(pointer: PointerId, f: FingerAreas, p: Offset, at: Long, landing: Boolean) {
-                    var interrupt = false
-                    var resume = true
-                    for (z in zoneControls) {
-                        if (z.contains(p.x, p.y, w, h, inPortrait = portrait)) {
-                            if (f.zones.add(z.id)) count(zoneCount, z.id, TouchAreaKind.ZONE, 1)
-                            if (z.zoneInterrupt && z.id != f.origin?.id) {
-                                interrupt = true
-                                resume = resume && z.zoneResume
-                            }
-                        } else if (f.zones.remove(z.id)) {
-                            count(zoneCount, z.id, TouchAreaKind.ZONE, -1)
-                        }
-                    }
-                    if (interrupt) {
-                        if (f.stopped != FingerJob.NONE) f.resume = f.resume && resume
-                        else if ((!landing || pointer in padOwner) && stopJob(pointer, f)) f.resume = resume
-                    } else if (f.stopped != FingerJob.NONE && f.resume) {
-                        resumeJob(pointer, f, p, at)
-                    }
-                    val o = f.origin ?: return
-                    if (f.stopped != FingerJob.NONE || !mapped(o.id, TouchAreaKind.OUTSIDE)) return
-                    val out = !o.contains(p.x, p.y, w, h, inPortrait = portrait)
-                    if (out != f.outside) {
-                        f.outside = out
-                        count(outsideCount, o.id, TouchAreaKind.OUTSIDE, if (out) 1 else -1)
-                    }
-                }
-
-                /** Finger [pointer] lifted: it leaves its zones and its control's outside. */
-                fun untrack(pointer: PointerId) {
-                    val f = fingers.remove(pointer) ?: return
-                    for (z in f.zones) count(zoneCount, z, TouchAreaKind.ZONE, -1)
-                    if (f.outside) count(outsideCount, f.origin!!.id, TouchAreaKind.OUTSIDE, -1)
-                }
 
                 try { awaitPointerEventScope {
                     while (true) {
@@ -1749,222 +1644,23 @@ fun PadScreen(
                             TouchStream.cancelled && event.changes.any { !it.pressed && it.previousPressed }
                         // Android judged the one pointer that lifted unintended (e.g. a palm): not a tap either.
                         val pointerCancel = !systemCancel && TouchStream.pointerCancelled
-                        if (systemCancel) {
-                            if (padOwner.isNotEmpty()) {
-                                if (padOwner.size >= 2) systemTookTouch++
-                                padOwner.clear()
-                                runtime.engine.touchpadCancel()
-                            }
-                            for (p in buttonFingers) runtime.engine.buttonCancel(p)
-                            buttonFingers.clear()
-                            swipeLines.clear()
-                            moveRulers.clear()
-                            cornerOwner.clear()
-                            curveOwner.clear()
-                            curveTouches.cancelAll()
-                        }
+                        if (systemCancel) touches.systemCancel()
                         for (ch in event.changes) {
-                            val pid = ch.id.value
+                            val x = ch.position.x
+                            val y = ch.position.y
                             if (ch.pressed && !ch.previousPressed) {
-                                tapRun[1] = if (at - tapRun[0] <= REVEAL_GAP_NS) tapRun[1] + 1 else 1
-                                tapRun[0] = at
-                                if (tapRun[1] >= REVEAL_TAPS) {
-                                    tapRun[1] = 0
-                                    revealTick++
-                                }
-                                val corner = hit(corners, ch.position)
-                                val touched = if (corner == null) touchedControls(
-                                    landControls,
-                                    ch.position.x,
-                                    ch.position.y,
-                                    w,
-                                    h,
-                                    portrait
-                                ) else emptyList()
-                                val c = touched.firstOrNull()
-                                var origin: TouchControl? = null
-                                if (c != null && c.kind == TouchKind.CURVE) {
-                                    // A curve frame keeps its fingers: no control behind it, no zones.
-                                    curveOwner.add(ch.id)
-                                    val o = center(c)
-                                    curveTouches.down(
-                                        pid, c, androidx.compose.ui.geometry.Rect(o.x - half(c), o.y - halfH(c), o.x + half(c), o.y + halfH(c)),
-                                        ch.position, at, pxPerDp,
-                                    )
-                                    ch.consume()
-                                    continue
-                                }
-                                // Sharing controls behind it: each with an engine finger of its own.
-                                if (touched.size > 1) {
-                                    val list = ArrayList<Extra>()
-                                    for ((k, x) in touched.drop(1).withIndex()) {
-                                        val sp = pid + ((k + 1).toLong() shl 40)
-                                        if (x.kind == TouchKind.BUTTON) {
-                                            buttonFingers.add(sp)
-                                            runtime.engine.buttonDown(sp, x.id, ch.position.x, ch.position.y, at)
-                                            list.add(Extra(x, sp))
-                                        } else if (x.kind == TouchKind.STICK && x.id !in stickOwner.values && x.id !in extraSticks) {
-                                            extraSticks.add(x.id)
-                                            stickCenters[x.id] = center(x)
-                                            heldSticks = heldSticks + x.id
-                                            if (mapped(x.id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(
-                                                x.id,
-                                                TouchAreaKind.HELD,
-                                                true
-                                            )
-                                            deflect(x, ch.position)
-                                            list.add(Extra(x, sp))
-                                        }
-                                    }
-                                    if (list.isNotEmpty()) extras[ch.id] = list
-                                }
-                                if (corner != null) {
-                                    // A corner belongs to the first finger on it until that finger lifts.
-                                    if (corner.id !in cornerOwner.values) cornerOwner[ch.id] = corner.id
-                                } else if (c == null) {
-                                    // A finger that lands on empty background is a touchpad finger until it lifts
-                                    // (with the touchpad off it moves nothing, but can still be a gyro ratchet).
-                                    padOwner.add(ch.id)
-                                    runtime.engine.touchpadDown(pid, ch.position.x, ch.position.y, at)
-                                } else if (c.kind == TouchKind.STICK) {
-                                    if (c.id !in stickOwner.values && c.id !in extraSticks) {
-                                        origin = c
-                                        grabStick(ch.id, c, ch.position)
-                                    }
-                                } else if (c.kind == TouchKind.BUTTON) {
-                                    // Every finger on a button goes to the engine (touchpad over buttons, sticky modifiers).
-                                    origin = c
-                                    buttonFingers.add(pid)
-                                    runtime.engine.buttonDown(pid, c.id, ch.position.x, ch.position.y, at)
-                                    swipeLine(pid, c, ch.position)
-                                }
-                                val f = FingerAreas(origin)
-                                fingers[ch.id] = f
-                                track(ch.id, f, ch.position, at, landing = true)
-                                ch.consume()
-                                continue
-                            }
-                            extras[ch.id]?.let { list ->
-                                for (x in list) {
-                                    if (x.control.kind == TouchKind.BUTTON) {
-                                        if (x.pointer !in buttonFingers) continue
-                                        if (!ch.pressed) {
-                                            buttonFingers.remove(x.pointer)
-                                            if (pointerCancel) runtime.engine.buttonCancel(x.pointer) else runtime.engine.buttonUp(
-                                                x.pointer
-                                            )
-                                        } else if (ch.position != ch.previousPosition) {
-                                            runtime.engine.buttonMove(x.pointer, ch.position.x, ch.position.y, at)
-                                        }
-                                    } else if (!ch.pressed) {
-                                        val id = x.control.id
-                                        extraSticks.remove(id)
-                                        runtime.engine.setTouchStick(id, 0f, 0f)
-                                        stickPos.remove(id)
-                                        runtime.wifi.overlay.setStick(id, 0f, 0f)
-                                        heldSticks = heldSticks - id
-                                        if (mapped(id, TouchAreaKind.HELD)) runtime.engine.setTouchArea(
-                                            id,
-                                            TouchAreaKind.HELD,
-                                            false
-                                        )
-                                    } else if (ch.position != ch.previousPosition) {
-                                        deflect(x.control, ch.position)
-                                    }
-                                }
-                                if (!ch.pressed) extras.remove(ch.id)
-                            }
-                            if (ch.id in curveOwner) {
-                                if (!ch.pressed) {
-                                    curveOwner.remove(ch.id)
-                                    curveTouches.up(pid, at, systemCancel || pointerCancel)
-                                } else if (ch.position != ch.previousPosition) {
-                                    curveTouches.move(pid, ch.position, viewConfiguration.touchSlop)
-                                }
-                                ch.consume()
-                                continue
-                            }
-                            if (ch.id in padOwner) {
-                                if (!ch.pressed) {
-                                    padOwner.remove(ch.id)
-                                    if (pointerCancel) runtime.engine.touchpadCancel(pid) else runtime.engine.touchpadUp(
-                                        pid
-                                    )
-                                } else if (ch.position != ch.previousPosition) {
-                                    runtime.engine.touchpadMove(pid, ch.position.x, ch.position.y, at)
-                                }
-                            } else if (pid in buttonFingers) {
-                                if (!ch.pressed) {
-                                    buttonFingers.remove(pid)
-                                    swipeLines.up(pid)
-                                    moveRulers.up(pid)
-                                    if (pointerCancel) runtime.engine.buttonCancel(pid) else runtime.engine.buttonUp(pid)
-                                } else if (ch.position != ch.previousPosition) {
-                                    runtime.engine.buttonMove(pid, ch.position.x, ch.position.y, at)
-                                    swipeLines.move(pid, ch.position, pxPerDp)
-                                    moveRulers.move(pid, ch.position)
-                                }
-                            } else if (ch.id in cornerOwner) {
-                                if (!ch.pressed) {
-                                    val id = cornerOwner.remove(ch.id)
-                                    // A tap: pressed and released on the corner without the other corner (no chord).
-                                    if (id != null && !pointerCancel && !chordFired[0] && cornerOwner.isEmpty() &&
-                                        onCorner(id, ch.position)
-                                    ) {
-                                        stepFrom(id)
-                                    }
-                                }
+                                countRevealTap(at)
+                                touches.down(ch.id.value, x, y, at)
                             } else {
-                                val stickId = stickOwner[ch.id]
-                                if (stickId != null) {
-                                    if (!ch.pressed) {
-                                        dropStick(ch.id)
-                                    } else if (ch.position != ch.previousPosition) {
-                                        val c = controls.firstOrNull { it.id == stickId }
-                                        if (c != null) deflect(c, ch.position)
-                                    }
-                                }
-                            }
-                            if (!ch.pressed) {
-                                untrack(ch.id)
-                            } else if (ch.position != ch.previousPosition) {
-                                fingers[ch.id]?.let { track(ch.id, it, ch.position, at, landing = false) }
+                                touches.change(ch.id.value, x, y, ch.position != ch.previousPosition, ch.pressed, at, pointerCancel, systemCancel)
                             }
                             ch.consume()
                         }
                         // The PC's phone overlay shows the fingers on the screen.
-                        val overlay = runtime.wifi.overlay
-                        if (overlay.wanted) {
-                            var n = 0
-                            for (ch in event.changes) {
-                                if (!ch.pressed || n >= OverlayFeed.MAX_FINGERS) continue
-                                overlayFingers[n * 2] = ch.position.x / w
-                                overlayFingers[n * 2 + 1] = ch.position.y / h
-                                n++
-                            }
-                            overlay.setFingers(overlayFingers, n)
-                        }
+                        showFingers(event.changes, overlayFingers)
                         // Only touch-downs and lifts change ownership; holds, pulses and lift commits
                         // between events are kept right by the highlight poll.
-                        if (event.changes.any { it.pressed != it.previousPressed }) {
-                            val held = cornerOwner.values.toSet()
-                            if (held != cornersHeld) {
-                                if (held.isNotEmpty()) revealTick++
-                                cornersHeld = held
-                            }
-                            if (NavCorners.PREV in held && NavCorners.NEXT in held) {
-                                if (!chordFired[0]) {
-                                    chordFired[0] = true
-                                    setFullscreen(!isFullscreen)
-                                }
-                            } else if (event.changes.none { it.pressed }) {
-                                chordFired[0] = false
-                            }
-                            if (fingersOnButtons != buttonFingers.size) fingersOnButtons = buttonFingers.size
-                            if (fingersOnPad != padOwner.size) fingersOnPad = padOwner.size
-                            watchLive()
-                            refreshHighlights()
-                        }
+                        if (event.changes.any { it.pressed != it.previousPressed }) afterDownsAndLifts(touches, event.changes)
                     }
                 } } finally {
                     // Restarted (a workspace switch, a layout change) or gone: what this handler held lets go
@@ -2109,36 +1805,7 @@ fun PadScreen(
                 }
                 // The layout without what changes on a press (held corners and sticks, lit controls, frames):
                 // those are read outside composition below, so a press doesn't recompose the pad.
-                val overlayBase = OverlayLayout(
-                    widthPx = w.roundToInt(),
-                    heightPx = h.roundToInt(),
-                    workspace = ws.name,
-                    layer = setName,
-                    controls = hitOrder(ws.touchControls, portrait).asReversed().sortedBy { it.kind != TouchKind.DISPLAY }.map { c ->
-                        val o = center(c)
-                        OverlayControl(
-                            id = c.id,
-                            kind = when (c.kind) {
-                                TouchKind.STICK -> OverlayControl.STICK
-                                TouchKind.DISPLAY -> OverlayControl.DISPLAY
-                                TouchKind.CURVE -> OverlayControl.CURVE
-                                else -> OverlayControl.BUTTON
-                            },
-                            round = c.shape != TouchShape.SQUARE,
-                            x = o.x / w, y = o.y / h,
-                            w = 2f * half(c) / w, h = 2f * halfH(c) / h,
-                            label = if (c.kind == TouchKind.DISPLAY || c.kind == TouchKind.CURVE) "" else labels[c.id] ?: "",
-                            opacity = controlAlpha(c, ws),
-                        )
-                    } + shown.shownCorners.map { c ->
-                        val o = center(c)
-                        OverlayControl(
-                            id = c.id, kind = OverlayControl.CORNER, round = c.shape != TouchShape.SQUARE,
-                            x = o.x / w, y = o.y / h, w = 2f * half(c) / w, h = 2f * halfH(c) / h,
-                            label = c.label, opacity = max(shown.cornerOpacity, MIN_CORNER_ALPHA),
-                        )
-                    },
-                )
+                val overlayBase = overlayLayout(ws, shown, labels, setName, w, h)
                 LaunchedEffect(overlayBase) {
                     runtime.wifi.overlay.setLayout(overlayBase)
                     snapshotFlow { cornersHeld + heldSticks }.collect { runtime.wifi.overlay.uiHeld = it }
@@ -2542,6 +2209,97 @@ fun PadScreen(
                             }
                         }
 
+                        /** [AddChip]'s touches: tap, pick up, drag out onto the pad, or a long press ([longPress] reads it). */
+                        suspend fun PointerInputScope.addChipGestures(
+                            label: String,
+                            coords: Array<LayoutCoordinates?>,
+                            haptic: HapticFeedback,
+                            add: (Offset?) -> Unit,
+                            longPress: () -> (() -> Unit)?,
+                        ) {
+                            val slop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                val startAt = down.uptimeMillis
+                                var lastAt = startAt
+                                var dragged = false
+                                var total = Offset.Zero
+                                var lastWindow = Offset.Zero
+                                var out = false
+                                // Held still long enough: lit and ticked, waiting to be dragged out.
+                                var picked = false
+
+                                fun pickUp() {
+                                    picked = true
+                                    val c = coords[0]
+                                    if (c != null) lastWindow = c.positionInWindow() + down.position
+                                    dropping = Triple(label, lastWindow, false)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+
+                                /** The chip follows the finger; leaving the menu onto the pad ticks firmly (lightly going back). */
+                                fun dragTo(change: PointerInputChange) {
+                                    change.consume()
+                                    val c = coords[0]
+                                    if (c != null) lastWindow = c.positionInWindow() + change.position
+                                    val p = lastWindow - padOrigin
+                                    val nowOut = !panelBounds.contains(lastWindow) && p.x in 0f..w && p.y in 0f..h
+                                    if (nowOut != out) haptic.performHapticFeedback(
+                                        if (nowOut) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove,
+                                    )
+                                    out = nowOut
+                                    dropping = Triple(label, lastWindow, out)
+                                }
+                                try {
+                                    while (true) {
+                                        // Waits for the pick-up, then (if it has one) the long press.
+                                        val due = when {
+                                            dragged -> null
+                                            !picked -> startAt + ADD_PICK_UP_MS
+                                            longPress() != null -> startAt + EDIT_LONG_PRESS_MS
+                                            else -> null
+                                        }
+                                        val event = if (due == null) awaitPointerEvent()
+                                        else withTimeoutOrNull(max(1L, due - lastAt)) { awaitPointerEvent() }
+                                        if (event == null) {
+                                            lastAt = due!!
+                                            if (!picked) {
+                                                pickUp()
+                                                continue
+                                            }
+                                            longPress()?.invoke()
+                                            break
+                                        }
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        lastAt = change.uptimeMillis
+                                        if (!dragged && !picked && change.isConsumed) break
+                                        if (!change.pressed) {
+                                            if (dragged) {
+                                                // Dropped on the pad, not back on the menu: add it there.
+                                                if (out) add(lastWindow - padOrigin)
+                                            } else if (!picked && total.getDistance() <= slop) {
+                                                change.consume()
+                                                add(null)
+                                            }
+                                            break
+                                        }
+                                        total += change.positionChange()
+                                        if (picked) change.consume()
+                                        if (!dragged && total.getDistance() > slop) {
+                                            // Picked up, or mostly down (or up): drag it out; else sideways: let the strip scroll.
+                                            if (picked || abs(total.y) > abs(total.x)) {
+                                                dragged = true
+                                                if (!picked) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            } else break
+                                        }
+                                        if (dragged) dragTo(change)
+                                    }
+                                } finally {
+                                    if (dragged || picked) dropping = null
+                                }
+                            }
+                        }
+
                         /**
                          * Something to add from the menu: tap it to add it in the middle of the pad, or drag it
                          * down onto the pad to add it there ([onAdd] gets the pad position, null for the middle).
@@ -2570,92 +2328,8 @@ fun PadScreen(
                                 modifier = Modifier
                                     .onGloballyPositioned { coords[0] = it }
                                     .clip(shape)
-                                    .then(
-                                        when {
-                                            // Being dragged out: lit up in the selection amber.
-                                            held -> Modifier.background(SELECTED_COLOR.copy(alpha = 0.5f), shape)
-                                                .border(1.dp, SELECTED_COLOR, shape)
-                                            outlined -> Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), shape)
-                                            else -> Modifier.background(Color.White.copy(alpha = 0.18f), shape)
-                                        },
-                                    )
-                                    .pointerInput(label, w, h) {
-                                        val slop = viewConfiguration.touchSlop
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown()
-                                            val startAt = down.uptimeMillis
-                                            var lastAt = startAt
-                                            var dragged = false
-                                            var total = Offset.Zero
-                                            var lastWindow = Offset.Zero
-                                            var out = false
-                                            // Held still long enough: lit and ticked, waiting to be dragged out.
-                                            var picked = false
-                                            try {
-                                                while (true) {
-                                                    // Waits for the pick-up, then (if it has one) the long press.
-                                                    val due = when {
-                                                        dragged -> null
-                                                        !picked -> startAt + ADD_PICK_UP_MS
-                                                        longPress != null -> startAt + EDIT_LONG_PRESS_MS
-                                                        else -> null
-                                                    }
-                                                    val event = if (due == null) awaitPointerEvent()
-                                                    else withTimeoutOrNull(max(1L, due - lastAt)) { awaitPointerEvent() }
-                                                    if (event == null) {
-                                                        lastAt = due!!
-                                                        if (!picked) {
-                                                            picked = true
-                                                            val c = coords[0]
-                                                            if (c != null) lastWindow = c.positionInWindow() + down.position
-                                                            dropping = Triple(label, lastWindow, false)
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            continue
-                                                        }
-                                                        longPress?.invoke()
-                                                        break
-                                                    }
-                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                                    lastAt = change.uptimeMillis
-                                                    if (!dragged && !picked && change.isConsumed) break
-                                                    if (!change.pressed) {
-                                                        if (dragged) {
-                                                            // Dropped on the pad, not back on the menu: add it there.
-                                                            if (out) add(lastWindow - padOrigin)
-                                                        } else if (!picked && total.getDistance() <= slop) {
-                                                            change.consume()
-                                                            add(null)
-                                                        }
-                                                        break
-                                                    }
-                                                    total += change.positionChange()
-                                                    if (picked) change.consume()
-                                                    if (!dragged && total.getDistance() > slop) {
-                                                        // Picked up, or mostly down (or up): drag it out; else sideways: let the strip scroll.
-                                                        if (picked || abs(total.y) > abs(total.x)) {
-                                                            dragged = true
-                                                            if (!picked) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        } else break
-                                                    }
-                                                    if (dragged) {
-                                                        change.consume()
-                                                        val c = coords[0]
-                                                        if (c != null) lastWindow = c.positionInWindow() + change.position
-                                                        val p = lastWindow - padOrigin
-                                                        val nowOut = !panelBounds.contains(lastWindow) && p.x in 0f..w && p.y in 0f..h
-                                                        // Out of the menu onto the pad: a firm tick (a light one going back).
-                                                        if (nowOut != out) haptic.performHapticFeedback(
-                                                            if (nowOut) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove,
-                                                        )
-                                                        out = nowOut
-                                                        dropping = Triple(label, lastWindow, out)
-                                                    }
-                                                }
-                                            } finally {
-                                                if (dragged || picked) dropping = null
-                                            }
-                                        }
-                                    }
+                                    .addChipLook(held, outlined, shape)
+                                    .pointerInput(label, w, h) { addChipGestures(label, coords, haptic, { add(it) }) { longPress } }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }
@@ -2703,6 +2377,350 @@ fun PadScreen(
                             for (r in 0 until rows) LeftCell { icon(r) }
                         }
 
+                        /** Done, Cancel, Select and what the picked or selected controls can do (Group, Sync, Save as preset). */
+                        @Composable
+                        fun ModePills() {
+                            Row(
+                                Modifier.padding(start = 2.dp, end = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PanelPill(
+                                    onClick = { finishEditing() }) { Text("Done") }
+                                PanelPill(outlined = true, onClick = {
+                                    // Nothing changed: leave at once; else ask first.
+                                    if (draft?.copy(gamePresets = profile.gamePresets) == profile) discardEdits() else confirmingCancel = true
+                                }) { Text("Cancel") }
+                                val pickColors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = PICKED_COLOR,
+                                    contentColor = Color.Black,
+                                )
+                                // Select: taps pick several controls to move together, and Group joins them.
+                                // Turning it off keeps a group that was picked selected (ready to pinch).
+                                if (selectMode) {
+                                    PanelPill(colors = pickColors, onClick = {
+                                        val controls = editControls()
+                                        val left = picked.filterTo(LinkedHashSet()) { id -> controls.any { it.id == id } }
+                                        selected = if (ControlGroups.units(controls, left) == 1) left.first() else null
+                                        picked = emptySet()
+                                        selectMode = false
+                                    }) { Text("Select") }
+                                    val controls = editControls()
+                                    if (ControlGroups.units(controls, picked) >= 2) {
+                                        PanelPill(
+                                            colors = pickColors,
+                                            onClick = { editWorkspace { ControlGroups.group(it, picked) } }) { Text("Group") }
+                                    }
+                                    if (ControlGroups.anyGrouped(controls, picked)) {
+                                        PanelPill(
+                                            colors = pickColors,
+                                            onClick = { editWorkspace { ControlGroups.ungroup(it, picked) } }) { Text("Ungroup") }
+                                    }
+                                    // Sync (teal), a menu: Size (the picked ones keep their places but change size
+                                    // together; a control is grouped or size-synced, never both), and for Toggle
+                                    // buttons Flip or Never both ("One at a time" for three or more).
+                                    val syncColors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = SYNCED_COLOR,
+                                        contentColor = Color.Black,
+                                    )
+                                    if (sync.any) {
+                                        if (syncShown) {
+                                            ListTab("Sync ▴", Modifier.layoutId(STRIP_LAST_ROW)) { syncOpen = false }
+                                        } else {
+                                            PanelPill(colors = syncColors, modifier = Modifier.layoutId(STRIP_LAST_ROW),
+                                                onClick = { syncOpen = true; addOpen = false; presetsOpen = false }) { Text("Sync +") }
+                                        }
+                                    }
+                                    // One whole group picked: save it as a preset (Add preset).
+                                    if (ControlGroups.units(controls, picked) == 1 && ControlGroups.anyGrouped(controls, picked)) {
+                                        PanelPill(
+                                            colors = pickColors,
+                                            onClick = { savingGroup = controls.filter { it.id in ControlGroups.expand(controls, picked) } }) { Text("Save as preset") }
+                                    }
+                                } else {
+                                    PanelPill(outlined = true, onClick = {
+                                        val s = findControl(selected)
+                                        picked = if (s != null && draft?.let { isCorner(it, s.id) } == false) {
+                                            ControlGroups.unitOf(editControls(), s.id)
+                                        } else emptySet()
+                                        selected = null
+                                        menu = EditMenu.NONE
+                                        selectMode = true
+                                    }) { Text("Select") }
+                                }
+                                // A selected control in a group: Ungroup (amber, like its other buttons).
+                                val grouped = if (selectMode) null else findControl(selected)?.takeIf { it.group != null }
+                                if (grouped != null) {
+                                    PanelPill(
+                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = SELECTED_COLOR, contentColor = Color.Black),
+                                        onClick = { editWorkspace { ControlGroups.ungroup(it, listOf(grouped.id)) } }) { Text("Ungroup") }
+                                    PanelPill(
+                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = SELECTED_COLOR, contentColor = Color.Black),
+                                        onClick = {
+                                            val controls = editControls()
+                                            val unit = ControlGroups.unitOf(controls, grouped.id)
+                                            savingGroup = controls.filter { it.id in unit }
+                                        }) { Text("Save as preset") }
+                                }
+                            }
+                        }
+
+                        @Composable
+                        fun ChosenPills() {
+                            // The selected control's settings and mappings (a long press opens the mappings).
+                            val chosen = if (selectMode) null else findControl(selected)
+                            if (chosen != null) {
+                                val selColors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = SELECTED_COLOR,
+                                    contentColor = Color.Black,
+                                )
+                                PanelPill(
+                                    colors = selColors,
+                                    onClick = { menu = EditMenu.CONTEXT }) { Text("Configure") }
+                                val d = draft
+                                if (d != null && !isCorner(d, chosen.id) && chosen.kind != TouchKind.DISPLAY && chosen.kind != TouchKind.CURVE) {
+                                    PanelPill(
+                                        colors = selColors,
+                                        onClick = { menu = EditMenu.MAPPING }) { Text("Map") }
+                                }
+                            }
+                        }
+
+                        @Composable
+                        fun ListTabs() {
+                            // Everything that can be added sits in the Add row under this strip.
+                            // In the last row, right over the list they open.
+                            if (addOpen) {
+                                ListTab("Add ▴", Modifier.layoutId(STRIP_LAST_ROW)) { addOpen = false }
+                            } else {
+                                PanelPill(outlined = true,
+                                    modifier = Modifier.layoutId(STRIP_LAST_ROW),
+                                    onClick = { addOpen = true; presetsOpen = false; syncOpen = false },
+                                ) { Text("Add +") }
+                            }
+                            // Your saved buttons, displays and groups, in their own row.
+                            if (presetsOpen) {
+                                ListTab("Add preset ▴", Modifier.layoutId(STRIP_LAST_ROW)) { presetsOpen = false }
+                            } else {
+                                PanelPill(outlined = true,
+                                    modifier = Modifier.layoutId(STRIP_LAST_ROW),
+                                    onClick = { presetsOpen = true; addOpen = false; syncOpen = false },
+                                ) { Text("Add preset ★") }
+                            }
+                        }
+
+                        /** Snap and the Devices preset. */
+                        @Composable
+                        fun LayoutPills() {
+                            if (snap) {
+                                PanelPill(
+                                    onClick = { snap = false }) { Text("Snap: on") }
+                            } else {
+                                PanelPill(outlined = true,
+                                    onClick = { snap = true }) { Text("Snap: off") }
+                            }
+                            // The controller, keyboard and mouse preset this workspace uses, or none.
+                            Box {
+                                var picking by remember { mutableStateOf(false) }
+                                val presets = (draft ?: profile).devicePresets
+                                val pinned = presets.firstOrNull { it.id == ws.devicePreset }
+                                PanelPill(outlined = true, onClick = { picking = true }) {
+                                    Text("Devices: " + (pinned?.name ?: "None"))
+                                }
+                                if (picking) {
+                                    PanelMenu(panelBounds, onDismiss = { picking = false }) {
+                                        for (preset in listOf(null) + presets) {
+                                            PanelMenuItem(preset?.name ?: "None", chosen = preset?.id == pinned?.id) {
+                                                picking = false
+                                                editWorkspace { it.copy(devicePreset = preset?.id) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        @Composable
+                        fun SyncChips() {
+                            // Sync: Size for any picked controls; Flip and Never both ("One at a time" for
+                            // three or more) for picked Toggle buttons. ✓ marks their current toggle sync.
+                            @Composable
+                            fun SyncChip(label: String, chosen: Boolean = false, onClick: () -> Unit) {
+                                val shape = RoundedCornerShape(50)
+                                Text(
+                                    label,
+                                    color = if (chosen) Color.Black else Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(shape)
+                                        .background(if (chosen) SYNCED_COLOR else Color.White.copy(alpha = 0.18f), shape)
+                                        .clickable { syncOpen = false; onClick() }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            }
+                            val ids = picked
+                            if (sync.canSize) SyncChip("Size") { editWorkspace { ControlGroups.syncSize(it, sync.sizeIds) } }
+                            if (sync.flip) SyncChip("Flip", sync.rule == ToggleRule.FLIP) {
+                                editWorkspace { ControlGroups.syncToggles(it, ids, ToggleRule.FLIP) }
+                            }
+                            if (sync.neverBoth) SyncChip(if (ids.size >= 3) "One at a time" else "Never both", sync.rule == ToggleRule.NEVER_BOTH) {
+                                editWorkspace { ControlGroups.syncToggles(it, ids, ToggleRule.NEVER_BOTH) }
+                            }
+                            if (sync.sizeSynced) SyncChip("Unsync size") { editWorkspace { ControlGroups.unsync(it, ids) } }
+                            if (sync.toggleSynced) SyncChip("Unsync toggles") { editWorkspace { ControlGroups.unsyncToggles(it, ids) } }
+                            if (sync.flip && !sync.neverBoth) Text(
+                                "Never both needs the same Initial state",
+                                color = Color.White.copy(alpha = 0.7f),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+
+                        @Composable
+                        fun AddChips() {
+                            /** Adds a button; [empty]: with every action it would take from the workspace cleared. */
+                            fun addButton(empty: Boolean, at: Offset?) {
+                                val d = draft ?: return
+                                val wk = d.workspace(editIndex)
+                                val id = freshId(wk, "btn", takenIds(d))
+                                val c = newControl(wk, id, TouchKind.BUTTON, NEW_BUTTON_SIZE, portrait)
+                                val cleared = if (empty) Inheritance.cleared(Inheritance.workspace(wk, d.defaults), id) else emptyList()
+                                editWorkspace {
+                                    it.copy(
+                                        touchControls = it.touchControls + addAt(at, c),
+                                        mappings = it.mappings + cleared,
+                                    )
+                                }
+                                // Only added (and selected): Map opens its mappings.
+                                selected = id
+                                addOpen = false
+                            }
+                            AddChip("Button", false) { addButton(false, it) }
+                            AddChip("Empty button", false) { addButton(true, it) }
+                            AddChip("Stick", false) addStick@{ at ->
+                                val d = draft ?: return@addStick
+                                val wk = d.workspace(editIndex)
+                                val id = freshId(wk, "stick", takenIds(d))
+                                val c = newControl(wk, id, TouchKind.STICK, NEW_STICK_SIZE, portrait)
+                                editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
+                                selected = id
+                                addOpen = false
+                            }
+                            // A curve frame: a rectangle on the pad holding its own acceleration curve.
+                            AddChip("Curve frame", false) addCurve@{ at ->
+                                val d = draft ?: return@addCurve
+                                val wk = d.workspace(editIndex)
+                                val id = freshId(wk, "curve", takenIds(d))
+                                val c = newControl(wk, id, TouchKind.CURVE, NEW_CURVE_SIZE, portrait).copy(
+                                    label = "",
+                                    shape = TouchShape.SQUARE,
+                                    aspect = 0.6f,
+                                    curveFrame = CurveFrame(edited = System.currentTimeMillis()),
+                                )
+                                editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
+                                selected = id
+                                addOpen = false
+                            }
+                            // Gyro displays: one Display chip; tapping or dropping it asks which kind (each
+                            // display is placed and sized like a button, drawn under everything in play).
+                            // Holds where it was dropped (null: the middle) while the kind is picked.
+                            var displayDrop by remember { mutableStateOf<Offset?>(null) }
+                            var pickingDisplay by remember { mutableStateOf(false) }
+                            AddChip("Display…", false) { at ->
+                                displayDrop = at
+                                pickingDisplay = true
+                            }
+                            if (pickingDisplay) {
+                                AlertDialog(
+                                    onDismissRequest = { pickingDisplay = false },
+                                    title = { Text("Add display") },
+                                    text = {
+                                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                                            for (kind in GyroDisplayKind.entries) {
+                                                Text(
+                                                    kind.label,
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable addDisplay@{
+                                                            pickingDisplay = false
+                                                            val d = draft ?: return@addDisplay
+                                                            val wk = d.workspace(editIndex)
+                                                            val id = freshId(wk, "disp", takenIds(d))
+                                                            val (size, aspect) = GyroDisplay.newSize(kind)
+                                                            val c = newControl(wk, id, TouchKind.DISPLAY, size, portrait).copy(
+                                                                shape = TouchShape.SQUARE,
+                                                                aspect = aspect,
+                                                                layer = TouchLayer.BACK,
+                                                                display = GyroDisplay.create(kind),
+                                                            )
+                                                            editWorkspace { it.copy(touchControls = it.touchControls + addAt(displayDrop, c)) }
+                                                            selected = id
+                                                            addOpen = false
+                                                        }
+                                                        .padding(vertical = 12.dp),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    confirmButton = {},
+                                    dismissButton = { TextButton(onClick = { pickingDisplay = false }) { Text("Cancel") } },
+                                )
+                            }
+                        }
+
+                        @Composable
+                        fun PresetChips() {
+                            // Presets of a physical control or the touchpad stay in the mapping editor.
+                            val padLibrary = library.filterNot(ButtonLibrary::presetOnly)
+                            // Built in: the ← / → buttons (previous / next workspace, long press
+                            // fullscreen), global, while this workspace has neither.
+                            val hereNow = (draft ?: profile).workspace(editIndex)
+                            if (hereNow.touchControls.none { it.id == NavCorners.PREV || it.id == NavCorners.NEXT }) {
+                                AddChip("★ Workspace arrows", true) addArrows@{ _ ->
+                                    if (draft == null) return@addArrows
+                                    val (controls, mappings) = NavCorners.arrowsPreset()
+                                    editWorkspace { it.copy(touchControls = it.touchControls + controls, mappings = it.mappings + mappings) }
+                                    selected = null
+                                    presetsOpen = false
+                                }
+                            }
+                            if (padLibrary.isEmpty()) {
+                                Text(
+                                    "No own presets yet: Save as preset in a display's settings, a button's settings or a picked group",
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
+                            for (b in padLibrary) {
+                                AddChip("★ " + ButtonLibrary.name(b), true, onLongPress = { removingLib = b }) addLib@{ at ->
+                                    val d = draft ?: return@addLib
+                                    val wk = d.workspace(editIndex)
+                                    fun prefix(c: TouchControl) = when (c.kind) {
+                                        TouchKind.STICK -> "stick"
+                                        TouchKind.DISPLAY -> "disp"
+                                        TouchKind.CURVE -> "curve"
+                                        else -> "btn"
+                                    }
+                                    if (ButtonLibrary.isGroup(b)) {
+                                        val taken = HashSet(takenIds(d))
+                                        val ids = ButtonLibrary.members(b).map { c ->
+                                            freshId(wk, prefix(c), taken).also { taken += it }
+                                        }
+                                        editWorkspace { ButtonLibrary.addGroupTo(it, b, ids) { c -> addAt(at, c) } }
+                                        selected = ids.first()
+                                    } else {
+                                        val id = freshId(wk, prefix(b.control), takenIds(d))
+                                        editWorkspace { ButtonLibrary.addTo(it, b, id) { c -> addAt(at, c) } }
+                                        selected = id
+                                    }
+                                    presetsOpen = false
+                                }
+                            }
+                        }
+
                         // Fixed: ⠿ and ↶ ↷. Then a scrolling strip: ⚙ (this workspace's settings), lock,
                         // Done, Cancel, Select, Group / Ungroup, and the layout tools.
                         Row(
@@ -2738,151 +2756,10 @@ fun PadScreen(
                                 ) { runtime.setEditLayoutLocked(!layoutLocked) }
                                 Gear(false)
                                 LockIcon(false)
-                                Row(
-                                    Modifier.padding(start = 2.dp, end = 6.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    PanelPill(
-                                        onClick = { finishEditing() }) { Text("Done") }
-                                    PanelPill(outlined = true, onClick = {
-                                        // Nothing changed: leave at once; else ask first.
-                                        if (draft?.copy(gamePresets = profile.gamePresets) == profile) discardEdits() else confirmingCancel = true
-                                    }) { Text("Cancel") }
-                                    val pickColors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = PICKED_COLOR,
-                                        contentColor = Color.Black,
-                                    )
-                                    // Select: taps pick several controls to move together, and Group joins them.
-                                    // Turning it off keeps a group that was picked selected (ready to pinch).
-                                    if (selectMode) {
-                                        PanelPill(colors = pickColors, onClick = {
-                                            val controls = editControls()
-                                            val left = picked.filterTo(LinkedHashSet()) { id -> controls.any { it.id == id } }
-                                            selected = if (ControlGroups.units(controls, left) == 1) left.first() else null
-                                            picked = emptySet()
-                                            selectMode = false
-                                        }) { Text("Select") }
-                                        val controls = editControls()
-                                        if (ControlGroups.units(controls, picked) >= 2) {
-                                            PanelPill(
-                                                colors = pickColors,
-                                                onClick = { editWorkspace { ControlGroups.group(it, picked) } }) { Text("Group") }
-                                        }
-                                        if (ControlGroups.anyGrouped(controls, picked)) {
-                                            PanelPill(
-                                                colors = pickColors,
-                                                onClick = { editWorkspace { ControlGroups.ungroup(it, picked) } }) { Text("Ungroup") }
-                                        }
-                                        // Sync (teal), a menu: Size (the picked ones keep their places but change size
-                                        // together; a control is grouped or size-synced, never both), and for Toggle
-                                        // buttons Flip or Never both ("One at a time" for three or more).
-                                        val syncColors = ButtonDefaults.filledTonalButtonColors(
-                                            containerColor = SYNCED_COLOR,
-                                            contentColor = Color.Black,
-                                        )
-                                        if (sync.any) {
-                                            if (syncShown) {
-                                                ListTab("Sync ▴", Modifier.layoutId(STRIP_LAST_ROW)) { syncOpen = false }
-                                            } else {
-                                                PanelPill(colors = syncColors, modifier = Modifier.layoutId(STRIP_LAST_ROW),
-                                                    onClick = { syncOpen = true; addOpen = false; presetsOpen = false }) { Text("Sync +") }
-                                            }
-                                        }
-                                        // One whole group picked: save it as a preset (Add preset).
-                                        if (ControlGroups.units(controls, picked) == 1 && ControlGroups.anyGrouped(controls, picked)) {
-                                            PanelPill(
-                                                colors = pickColors,
-                                                onClick = { savingGroup = controls.filter { it.id in ControlGroups.expand(controls, picked) } }) { Text("Save as preset") }
-                                        }
-                                    } else {
-                                        PanelPill(outlined = true, onClick = {
-                                            val s = findControl(selected)
-                                            picked = if (s != null && draft?.let { isCorner(it, s.id) } == false) {
-                                                ControlGroups.unitOf(editControls(), s.id)
-                                            } else emptySet()
-                                            selected = null
-                                            menu = EditMenu.NONE
-                                            selectMode = true
-                                        }) { Text("Select") }
-                                    }
-                                    // A selected control in a group: Ungroup (amber, like its other buttons).
-                                    val grouped = if (selectMode) null else findControl(selected)?.takeIf { it.group != null }
-                                    if (grouped != null) {
-                                        PanelPill(
-                                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = SELECTED_COLOR, contentColor = Color.Black),
-                                            onClick = { editWorkspace { ControlGroups.ungroup(it, listOf(grouped.id)) } }) { Text("Ungroup") }
-                                        PanelPill(
-                                            colors = ButtonDefaults.filledTonalButtonColors(containerColor = SELECTED_COLOR, contentColor = Color.Black),
-                                            onClick = {
-                                                val controls = editControls()
-                                                val unit = ControlGroups.unitOf(controls, grouped.id)
-                                                savingGroup = controls.filter { it.id in unit }
-                                            }) { Text("Save as preset") }
-                                    }
-                                }
-                                // The selected control's settings and mappings (a long press opens the mappings).
-                                val chosen = if (selectMode) null else findControl(selected)
-                                if (chosen != null) {
-                                    val selColors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = SELECTED_COLOR,
-                                        contentColor = Color.Black,
-                                    )
-                                    PanelPill(
-                                        colors = selColors,
-                                        onClick = { menu = EditMenu.CONTEXT }) { Text("Configure") }
-                                    val d = draft
-                                    if (d != null && !isCorner(d, chosen.id) && chosen.kind != TouchKind.DISPLAY && chosen.kind != TouchKind.CURVE) {
-                                        PanelPill(
-                                            colors = selColors,
-                                            onClick = { menu = EditMenu.MAPPING }) { Text("Map") }
-                                    }
-                                }
-                                // Everything that can be added sits in the Add row under this strip.
-                                // In the last row, right over the list they open.
-                                if (addOpen) {
-                                    ListTab("Add ▴", Modifier.layoutId(STRIP_LAST_ROW)) { addOpen = false }
-                                } else {
-                                    PanelPill(outlined = true,
-                                        modifier = Modifier.layoutId(STRIP_LAST_ROW),
-                                        onClick = { addOpen = true; presetsOpen = false; syncOpen = false },
-                                    ) { Text("Add +") }
-                                }
-                                // Your saved buttons, displays and groups, in their own row.
-                                if (presetsOpen) {
-                                    ListTab("Add preset ▴", Modifier.layoutId(STRIP_LAST_ROW)) { presetsOpen = false }
-                                } else {
-                                    PanelPill(outlined = true,
-                                        modifier = Modifier.layoutId(STRIP_LAST_ROW),
-                                        onClick = { presetsOpen = true; addOpen = false; syncOpen = false },
-                                    ) { Text("Add preset ★") }
-                                }
-                                if (snap) {
-                                    PanelPill(
-                                        onClick = { snap = false }) { Text("Snap: on") }
-                                } else {
-                                    PanelPill(outlined = true,
-                                        onClick = { snap = true }) { Text("Snap: off") }
-                                }
-                                // The controller, keyboard and mouse preset this workspace uses, or none.
-                                Box {
-                                    var picking by remember { mutableStateOf(false) }
-                                    val presets = (draft ?: profile).devicePresets
-                                    val pinned = presets.firstOrNull { it.id == ws.devicePreset }
-                                    PanelPill(outlined = true, onClick = { picking = true }) {
-                                        Text("Devices: " + (pinned?.name ?: "None"))
-                                    }
-                                    if (picking) {
-                                        PanelMenu(panelBounds, onDismiss = { picking = false }) {
-                                            for (preset in listOf(null) + presets) {
-                                                PanelMenuItem(preset?.name ?: "None", chosen = preset?.id == pinned?.id) {
-                                                    picking = false
-                                                    editWorkspace { it.copy(devicePreset = preset?.id) }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                ModePills()
+                                ChosenPills()
+                                ListTabs()
+                                LayoutPills()
                                 Text(
                                     ws.name + " · " + if (portrait) "portrait layout" else "landscape layout",
                                     color = Color.White.copy(alpha = 0.7f),
@@ -2904,177 +2781,11 @@ fun PadScreen(
                                 LeftColumn(listRows) { }
                                 ScrollStrip(listRows, fill = true, tab = true) {
                                     if (syncShown) {
-                                        // Sync: Size for any picked controls; Flip and Never both ("One at a time" for
-                                        // three or more) for picked Toggle buttons. ✓ marks their current toggle sync.
-                                        @Composable
-                                        fun SyncChip(label: String, chosen: Boolean = false, onClick: () -> Unit) {
-                                            val shape = RoundedCornerShape(50)
-                                            Text(
-                                                label,
-                                                color = if (chosen) Color.Black else Color.White,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                maxLines = 1,
-                                                modifier = Modifier
-                                                    .clip(shape)
-                                                    .background(if (chosen) SYNCED_COLOR else Color.White.copy(alpha = 0.18f), shape)
-                                                    .clickable { syncOpen = false; onClick() }
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                            )
-                                        }
-                                        val ids = picked
-                                        if (sync.canSize) SyncChip("Size") { editWorkspace { ControlGroups.syncSize(it, sync.sizeIds) } }
-                                        if (sync.flip) SyncChip("Flip", sync.rule == ToggleRule.FLIP) {
-                                            editWorkspace { ControlGroups.syncToggles(it, ids, ToggleRule.FLIP) }
-                                        }
-                                        if (sync.neverBoth) SyncChip(if (ids.size >= 3) "One at a time" else "Never both", sync.rule == ToggleRule.NEVER_BOTH) {
-                                            editWorkspace { ControlGroups.syncToggles(it, ids, ToggleRule.NEVER_BOTH) }
-                                        }
-                                        if (sync.sizeSynced) SyncChip("Unsync size") { editWorkspace { ControlGroups.unsync(it, ids) } }
-                                        if (sync.toggleSynced) SyncChip("Unsync toggles") { editWorkspace { ControlGroups.unsyncToggles(it, ids) } }
-                                        if (sync.flip && !sync.neverBoth) Text(
-                                            "Never both needs the same Initial state",
-                                            color = Color.White.copy(alpha = 0.7f),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            modifier = Modifier.padding(horizontal = 4.dp),
-                                        )
+                                        SyncChips()
                                     } else if (addOpen) {
-                                        /** Adds a button; [empty]: with every action it would take from the workspace cleared. */
-                                        fun addButton(empty: Boolean, at: Offset?) {
-                                            val d = draft ?: return
-                                            val wk = d.workspace(editIndex)
-                                            val id = freshId(wk, "btn", takenIds(d))
-                                            val c = newControl(wk, id, TouchKind.BUTTON, NEW_BUTTON_SIZE, portrait)
-                                            val cleared = if (empty) Inheritance.cleared(Inheritance.workspace(wk, d.defaults), id) else emptyList()
-                                            editWorkspace {
-                                                it.copy(
-                                                    touchControls = it.touchControls + addAt(at, c),
-                                                    mappings = it.mappings + cleared,
-                                                )
-                                            }
-                                            // Only added (and selected): Map opens its mappings.
-                                            selected = id
-                                            addOpen = false
-                                        }
-                                        AddChip("Button", false) { addButton(false, it) }
-                                        AddChip("Empty button", false) { addButton(true, it) }
-                                        AddChip("Stick", false) addStick@{ at ->
-                                            val d = draft ?: return@addStick
-                                            val wk = d.workspace(editIndex)
-                                            val id = freshId(wk, "stick", takenIds(d))
-                                            val c = newControl(wk, id, TouchKind.STICK, NEW_STICK_SIZE, portrait)
-                                            editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
-                                            selected = id
-                                            addOpen = false
-                                        }
-                                        // A curve frame: a rectangle on the pad holding its own acceleration curve.
-                                        AddChip("Curve frame", false) addCurve@{ at ->
-                                            val d = draft ?: return@addCurve
-                                            val wk = d.workspace(editIndex)
-                                            val id = freshId(wk, "curve", takenIds(d))
-                                            val c = newControl(wk, id, TouchKind.CURVE, NEW_CURVE_SIZE, portrait).copy(
-                                                label = "",
-                                                shape = TouchShape.SQUARE,
-                                                aspect = 0.6f,
-                                                curveFrame = CurveFrame(edited = System.currentTimeMillis()),
-                                            )
-                                            editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
-                                            selected = id
-                                            addOpen = false
-                                        }
-                                        // Gyro displays: one Display chip; tapping or dropping it asks which kind (each
-                                        // display is placed and sized like a button, drawn under everything in play).
-                                        // Holds where it was dropped (null: the middle) while the kind is picked.
-                                        var displayDrop by remember { mutableStateOf<Offset?>(null) }
-                                        var pickingDisplay by remember { mutableStateOf(false) }
-                                        AddChip("Display…", false) { at ->
-                                            displayDrop = at
-                                            pickingDisplay = true
-                                        }
-                                        if (pickingDisplay) {
-                                            AlertDialog(
-                                                onDismissRequest = { pickingDisplay = false },
-                                                title = { Text("Add display") },
-                                                text = {
-                                                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                                                        for (kind in GyroDisplayKind.entries) {
-                                                            Text(
-                                                                kind.label,
-                                                                style = MaterialTheme.typography.bodyLarge,
-                                                                modifier = Modifier
-                                                                    .fillMaxWidth()
-                                                                    .clickable addDisplay@{
-                                                                        pickingDisplay = false
-                                                                        val d = draft ?: return@addDisplay
-                                                                        val wk = d.workspace(editIndex)
-                                                                        val id = freshId(wk, "disp", takenIds(d))
-                                                                        val (size, aspect) = GyroDisplay.newSize(kind)
-                                                                        val c = newControl(wk, id, TouchKind.DISPLAY, size, portrait).copy(
-                                                                            shape = TouchShape.SQUARE,
-                                                                            aspect = aspect,
-                                                                            layer = TouchLayer.BACK,
-                                                                            display = GyroDisplay.create(kind),
-                                                                        )
-                                                                        editWorkspace { it.copy(touchControls = it.touchControls + addAt(displayDrop, c)) }
-                                                                        selected = id
-                                                                        addOpen = false
-                                                                    }
-                                                                    .padding(vertical = 12.dp),
-                                                            )
-                                                        }
-                                                    }
-                                                },
-                                                confirmButton = {},
-                                                dismissButton = { TextButton(onClick = { pickingDisplay = false }) { Text("Cancel") } },
-                                            )
-                                        }
+                                        AddChips()
                                     } else {
-                                        // Presets of a physical control or the touchpad stay in the mapping editor.
-                                        val padLibrary = library.filterNot(ButtonLibrary::presetOnly)
-                                        // Built in: the ← / → buttons (previous / next workspace, long press
-                                        // fullscreen), global, while this workspace has neither.
-                                        val hereNow = (draft ?: profile).workspace(editIndex)
-                                        if (hereNow.touchControls.none { it.id == NavCorners.PREV || it.id == NavCorners.NEXT }) {
-                                            AddChip("★ Workspace arrows", true) addArrows@{ _ ->
-                                                if (draft == null) return@addArrows
-                                                val (controls, mappings) = NavCorners.arrowsPreset()
-                                                editWorkspace { it.copy(touchControls = it.touchControls + controls, mappings = it.mappings + mappings) }
-                                                selected = null
-                                                presetsOpen = false
-                                            }
-                                        }
-                                        if (padLibrary.isEmpty()) {
-                                            Text(
-                                                "No own presets yet: Save as preset in a display's settings, a button's settings or a picked group",
-                                                color = Color.White.copy(alpha = 0.7f),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.padding(horizontal = 4.dp),
-                                            )
-                                        }
-                                        for (b in padLibrary) {
-                                            AddChip("★ " + ButtonLibrary.name(b), true, onLongPress = { removingLib = b }) addLib@{ at ->
-                                                val d = draft ?: return@addLib
-                                                val wk = d.workspace(editIndex)
-                                                fun prefix(c: TouchControl) = when (c.kind) {
-                                                    TouchKind.STICK -> "stick"
-                                                    TouchKind.DISPLAY -> "disp"
-                                                    TouchKind.CURVE -> "curve"
-                                                    else -> "btn"
-                                                }
-                                                if (ButtonLibrary.isGroup(b)) {
-                                                    val taken = HashSet(takenIds(d))
-                                                    val ids = ButtonLibrary.members(b).map { c ->
-                                                        freshId(wk, prefix(c), taken).also { taken += it }
-                                                    }
-                                                    editWorkspace { ButtonLibrary.addGroupTo(it, b, ids) { c -> addAt(at, c) } }
-                                                    selected = ids.first()
-                                                } else {
-                                                    val id = freshId(wk, prefix(b.control), takenIds(d))
-                                                    editWorkspace { ButtonLibrary.addTo(it, b, id) { c -> addAt(at, c) } }
-                                                    selected = id
-                                                }
-                                                presetsOpen = false
-                                            }
-                                        }
+                                        PresetChips()
                                     }
                                 }
                             }
@@ -4036,6 +3747,45 @@ private fun ControlPopup(
 }
 
 /** [c]'s opacity in play: its own, else [ws]'s control opacity. */
+/**
+ * The pad as the PC's phone overlay draws it ([w] x [h] px): [ws]'s controls back to front (gyro displays first)
+ * with their [labels], then [shown]'s corners. Without what changes on a press (held corners and sticks, lit
+ * controls, frames): those go to the overlay outside composition, so a press doesn't recompose the pad.
+ */
+private fun overlayLayout(ws: Workspace, shown: Profile, labels: Map<String, String>, layer: String, w: Float, h: Float): OverlayLayout {
+    val portrait = h > w
+    val unit = minOf(w, h)
+    fun control(c: TouchControl, kind: Int, label: String, opacity: Float): OverlayControl {
+        val half = c.placeSize(portrait) * unit / 2f
+        return OverlayControl(
+            id = c.id, kind = kind, round = c.shape != TouchShape.SQUARE,
+            x = c.placeX(portrait), y = c.placeY(portrait),
+            w = 2f * half / w, h = 2f * (half * c.heightRatio) / h,
+            label = label, opacity = opacity,
+        )
+    }
+    val controls = hitOrder(ws.touchControls, portrait).asReversed().sortedBy { it.kind != TouchKind.DISPLAY }.map { c ->
+        val kind = when (c.kind) {
+            TouchKind.STICK -> OverlayControl.STICK
+            TouchKind.DISPLAY -> OverlayControl.DISPLAY
+            TouchKind.CURVE -> OverlayControl.CURVE
+            else -> OverlayControl.BUTTON
+        }
+        val label = if (c.kind == TouchKind.DISPLAY || c.kind == TouchKind.CURVE) "" else labels[c.id] ?: ""
+        control(c, kind, label, controlAlpha(c, ws))
+    }
+    val corners = shown.shownCorners.map { c ->
+        control(c, OverlayControl.CORNER, c.label, max(shown.cornerOpacity, MIN_CORNER_ALPHA))
+    }
+    return OverlayLayout(
+        widthPx = w.roundToInt(),
+        heightPx = h.roundToInt(),
+        workspace = ws.name,
+        layer = layer,
+        controls = controls + corners,
+    )
+}
+
 private fun controlAlpha(c: TouchControl, ws: Workspace): Float =
     (c.opacity ?: ws.controlOpacity).coerceIn(Profile.MIN_CONTROL_OPACITY, 1f)
 
@@ -4088,3 +3838,12 @@ private fun FirstStartDialog(onConnection: () -> Unit, onDone: () -> Unit) {
         dismissButton = { TextButton(onClick = onDone) { Text("Got it") } },
     )
 }
+
+/** An add chip's look: lit in the selection amber while [held] (being dragged out), else outlined or filled. */
+private fun Modifier.addChipLook(held: Boolean, outlined: Boolean, shape: Shape): Modifier = then(
+    when {
+        held -> Modifier.background(SELECTED_COLOR.copy(alpha = 0.5f), shape).border(1.dp, SELECTED_COLOR, shape)
+        outlined -> Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), shape)
+        else -> Modifier.background(Color.White.copy(alpha = 0.18f), shape)
+    },
+)

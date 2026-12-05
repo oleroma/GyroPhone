@@ -1,6 +1,6 @@
 //! Ports of InputDiffTests, KeyRepeatTests, PadMapperTests, MouseDeltaTrackerTests,
 //! MouseCatchUpTests and the keyboard usages golden test. The tests that go through the engine
-//! are in `engine.rs`.
+//! are in `engine_*.rs`.
 
 mod common;
 

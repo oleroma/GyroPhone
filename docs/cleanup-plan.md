@@ -71,8 +71,23 @@ pass before and after. Show Olex each step's plan before starting it, and tick s
    cover `HostEngine.Handle`, `FlushLocked` and `OnTick` line by line; small tests add the few cases
    they missed (bad handshakes, an unknown log switch, which overlay data the gyro gate sees). All three
    are split into named steps, their markers removed.
+   Pad screen done: play-mode finger routing moved out of `PadScreen` into `core` `PadTouches` (tested by
+   `PadTouchesTest` with recording fakes); the pad's edit menu, add chips, gyro display frame step, pointer,
+   ball and Snake drawing, and value bars are split into named pieces.
+   Mapping editor: `ActionCard` takes its row as a `CardLine` and its shared settings as `ChipContext` and
+   `CardButtons` (48 parameters down to 13), its title row and lines drawn by their own functions.
+   Mapping engine (`MappingEngine.kt`): `endOnNextInput`, `value`, `accumulate`, `collectHaptics`, `out`,
+   `refreshSens` and `chipValue` are split into named steps, with no new allocations on the input path.
+   Rust engine: `handle`, `flush_locked` and `tick` split as `HostEngine`'s were; `InputHost::start` and
+   `push_payload` too. Their markers are gone; `HostEngine::new` keeps one, as a single struct literal.
 5. **Split the huge files** by responsibility while doing step 4 (no file over ~1,500 lines).
+   Done where the language splits a type across files: the Rust engine is a module (`src/engine/`: `mod.rs`,
+   `public.rs`, `rx.rs`, `watchdog.rs`, `internals.rs`, each under 1,100 lines) and `HostEngine.cs` a partial
+   class (`HostEngine.cs`, `.Rx.cs`, `.Commands.cs`, `.Internals.cs`). Still over: `PadScreen.kt` and
+   `ControlMappingScreen.kt` (each mostly one composable of about 2,700 lines) and `MappingEngine.kt` (one
+   class); splitting them needs state moved into holder classes, a redesign of its own.
 6. **Style pass** per area, alongside step 4: named constants for bare numbers, `when`/`match` for
    nested ifs, early returns, `isEmpty()`. Don't churn code you aren't otherwise touching.
-7. Go back to the three Rust test files with no tests (`test result: ok. 0 passed`) and check
-   they're meant to be empty.
+7. ✅ Go back to the three Rust test files with no tests (`test result: ok. 0 passed`) and check
+   they're meant to be empty. Now only the doc-tests run none: the crate's doc comments have no code
+   examples, so that is expected.

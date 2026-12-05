@@ -322,28 +322,8 @@ pub enum Payload {
 }
 
 /// Appends an event's payload as JSON.
-#[allow(clippy::too_many_lines)] // split in the code cleanup (docs/cleanup-plan.md)
+/// Appends an event's payload as JSON.
 pub fn push_payload(b: &mut Vec<u8>, p: &Payload) {
-    fn field_i64(b: &mut Vec<u8>, name: &str, v: i64) {
-        b.push(b'"');
-        b.extend_from_slice(name.as_bytes());
-        b.extend_from_slice(b"\":");
-        b.extend_from_slice(v.to_string().as_bytes());
-        b.push(b',');
-    }
-    fn field_f32(b: &mut Vec<u8>, name: &str, v: f32) {
-        b.push(b'"');
-        b.extend_from_slice(name.as_bytes());
-        b.extend_from_slice(b"\":");
-        push_f32(b, v);
-        b.push(b',');
-    }
-    fn end(b: &mut [u8]) {
-        // The last field's comma becomes the closing brace.
-        if let Some(last) = b.last_mut() {
-            *last = b'}';
-        }
-    }
     match p {
         Payload::None => b.extend_from_slice(b"null"),
         Payload::Json(v) => push_value(b, v),
@@ -355,69 +335,8 @@ pub fn push_payload(b: &mut Vec<u8>, p: &Payload) {
             push_str(b, text);
             b.push(b'}');
         }
-        Payload::LinkSecond(s) => {
-            b.push(b'{');
-            field_i64(b, "atUs", s.at_us);
-            field_i64(b, "rx", s.rx as i64);
-            field_i64(b, "lost", s.lost as i64);
-            field_i64(b, "late", s.late as i64);
-            field_f32(b, "maxLateMs", s.max_late_ms);
-            field_i64(b, "gaps", s.gaps as i64);
-            field_i64(b, "releases", s.releases as i64);
-            field_f32(b, "latP50Ms", s.lat_p50_ms);
-            field_f32(b, "latP99Ms", s.lat_p99_ms);
-            field_f32(b, "jitterMs", s.jitter_ms);
-            field_f32(b, "floorMs", s.floor_ms);
-            field_f32(b, "rttTypMs", s.rtt_typ_ms);
-            field_f32(b, "overP50Ms", s.over_p50_ms);
-            field_f32(b, "overP99Ms", s.over_p99_ms);
-            field_i64(b, "late3", s.late3 as i64);
-            field_f32(b, "handOffMaxMs", s.hand_off_max_ms);
-            field_i64(b, "slowHandOffs", s.slow_hand_offs as i64);
-            field_f32(b, "lockWaitMs", s.lock_wait_ms);
-            field_f32(b, "stallMaxMs", s.stall_max_ms);
-            field_i64(b, "stalls", s.stalls as i64);
-            field_i64(b, "negLat", s.neg_lat as i64);
-            field_i64(b, "air", s.air as i64);
-            field_i64(b, "pc", s.pc as i64);
-            field_i64(b, "phone", s.phone as i64);
-            field_i64(b, "moving", s.moving as i64);
-            b.extend_from_slice(b"\"over\":[");
-            for (i, c) in s.over.iter().enumerate() {
-                if i > 0 {
-                    b.push(b',');
-                }
-                b.extend_from_slice(c.to_string().as_bytes());
-            }
-            b.extend_from_slice(b"],");
-            let trouble = s.lost > 0 || s.late > 0 || s.gaps > 0 || s.releases > 0;
-            b.extend_from_slice(if trouble { b"\"trouble\":true," } else { b"\"trouble\":false," });
-            end(b);
-        }
-        Payload::PhoneSecond(s) => {
-            b.push(b'{');
-            field_i64(b, "atUs", s.at_us);
-            field_i64(b, "states", s.states as i64);
-            field_i64(b, "packets", s.packets as i64);
-            field_i64(b, "failed", s.failed as i64);
-            field_i64(b, "slowSends", s.slow_sends as i64);
-            field_f32(b, "sendMaxMs", s.send_max_ms);
-            field_f32(b, "wakeLateMs", s.wake_late_ms);
-            field_f32(b, "gapMaxMs", s.gap_max_ms);
-            field_i64(b, "phoneTx", s.phone_tx);
-            field_f32(b, "rttMinMs", s.rtt_min_ms);
-            field_f32(b, "rttTypMs", s.rtt_typ_ms);
-            field_f32(b, "driftPpm", s.drift_ppm);
-            field_i64(b, "pings", s.pings as i64);
-            field_i64(b, "battery", s.battery as i64);
-            field_i64(b, "setupFlags", s.setup_flags as i64);
-            field_i64(b, "tempDeciC", s.temp_deci_c as i64);
-            field_i64(b, "thermal", s.thermal as i64);
-            field_i64(b, "usbVendor", s.usb_vendor as i64);
-            field_i64(b, "usbProduct", s.usb_product as i64);
-            field_i64(b, "wifiStandard", s.wifi_standard as i64);
-            end(b);
-        }
+        Payload::LinkSecond(s) => push_link_second(b, s),
+        Payload::PhoneSecond(s) => push_phone_second(b, s),
         Payload::PairShow { attempt_id, phone_name, sas } => {
             b.push(b'{');
             field_i64(b, "attemptId", *attempt_id as i64);
@@ -429,6 +348,94 @@ pub fn push_payload(b: &mut Vec<u8>, p: &Payload) {
         }
         Payload::PairClose(id) => b.extend_from_slice(id.to_string().as_bytes()),
     }
+}
+
+fn field_i64(b: &mut Vec<u8>, name: &str, v: i64) {
+    b.push(b'"');
+    b.extend_from_slice(name.as_bytes());
+    b.extend_from_slice(b"\":");
+    b.extend_from_slice(v.to_string().as_bytes());
+    b.push(b',');
+}
+
+fn field_f32(b: &mut Vec<u8>, name: &str, v: f32) {
+    b.push(b'"');
+    b.extend_from_slice(name.as_bytes());
+    b.extend_from_slice(b"\":");
+    push_f32(b, v);
+    b.push(b',');
+}
+
+/// The last field's comma becomes the closing brace.
+fn end(b: &mut [u8]) {
+    if let Some(last) = b.last_mut() {
+        *last = b'}';
+    }
+}
+
+fn push_link_second(b: &mut Vec<u8>, s: &LinkSecond) {
+    b.push(b'{');
+    field_i64(b, "atUs", s.at_us);
+    field_i64(b, "rx", s.rx as i64);
+    field_i64(b, "lost", s.lost as i64);
+    field_i64(b, "late", s.late as i64);
+    field_f32(b, "maxLateMs", s.max_late_ms);
+    field_i64(b, "gaps", s.gaps as i64);
+    field_i64(b, "releases", s.releases as i64);
+    field_f32(b, "latP50Ms", s.lat_p50_ms);
+    field_f32(b, "latP99Ms", s.lat_p99_ms);
+    field_f32(b, "jitterMs", s.jitter_ms);
+    field_f32(b, "floorMs", s.floor_ms);
+    field_f32(b, "rttTypMs", s.rtt_typ_ms);
+    field_f32(b, "overP50Ms", s.over_p50_ms);
+    field_f32(b, "overP99Ms", s.over_p99_ms);
+    field_i64(b, "late3", s.late3 as i64);
+    field_f32(b, "handOffMaxMs", s.hand_off_max_ms);
+    field_i64(b, "slowHandOffs", s.slow_hand_offs as i64);
+    field_f32(b, "lockWaitMs", s.lock_wait_ms);
+    field_f32(b, "stallMaxMs", s.stall_max_ms);
+    field_i64(b, "stalls", s.stalls as i64);
+    field_i64(b, "negLat", s.neg_lat as i64);
+    field_i64(b, "air", s.air as i64);
+    field_i64(b, "pc", s.pc as i64);
+    field_i64(b, "phone", s.phone as i64);
+    field_i64(b, "moving", s.moving as i64);
+    b.extend_from_slice(b"\"over\":[");
+    for (i, c) in s.over.iter().enumerate() {
+        if i > 0 {
+            b.push(b',');
+        }
+        b.extend_from_slice(c.to_string().as_bytes());
+    }
+    b.extend_from_slice(b"],");
+    let trouble = s.lost > 0 || s.late > 0 || s.gaps > 0 || s.releases > 0;
+    b.extend_from_slice(if trouble { b"\"trouble\":true," } else { b"\"trouble\":false," });
+    end(b);
+}
+
+fn push_phone_second(b: &mut Vec<u8>, s: &PhoneSecond) {
+    b.push(b'{');
+    field_i64(b, "atUs", s.at_us);
+    field_i64(b, "states", s.states as i64);
+    field_i64(b, "packets", s.packets as i64);
+    field_i64(b, "failed", s.failed as i64);
+    field_i64(b, "slowSends", s.slow_sends as i64);
+    field_f32(b, "sendMaxMs", s.send_max_ms);
+    field_f32(b, "wakeLateMs", s.wake_late_ms);
+    field_f32(b, "gapMaxMs", s.gap_max_ms);
+    field_i64(b, "phoneTx", s.phone_tx);
+    field_f32(b, "rttMinMs", s.rtt_min_ms);
+    field_f32(b, "rttTypMs", s.rtt_typ_ms);
+    field_f32(b, "driftPpm", s.drift_ppm);
+    field_i64(b, "pings", s.pings as i64);
+    field_i64(b, "battery", s.battery as i64);
+    field_i64(b, "setupFlags", s.setup_flags as i64);
+    field_i64(b, "tempDeciC", s.temp_deci_c as i64);
+    field_i64(b, "thermal", s.thermal as i64);
+    field_i64(b, "usbVendor", s.usb_vendor as i64);
+    field_i64(b, "usbProduct", s.usb_product as i64);
+    field_i64(b, "wifiStandard", s.wifi_standard as i64);
+    end(b);
 }
 
 struct OutInner {
