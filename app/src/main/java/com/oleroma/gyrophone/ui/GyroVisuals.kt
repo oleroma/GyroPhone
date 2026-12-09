@@ -1317,6 +1317,7 @@ private class VisState {
         // Every pose the gyro made since the last frame, so a fast turn draws a smooth curve
         // through all of them, not straight pieces from one frame's pose to the next.
         val feedT0 = DrawProbe.now()
+        fillTraceStyle(d)
         val h = feed.history
         if (h != null && (d.laserDraw || d.laserSnake)) {
             if (lt.historySeen == 0L || lt.historySeen > h.count) lt.historySeen = h.count
@@ -1345,24 +1346,30 @@ private class VisState {
         DrawProbe.since(DrawProbe.FEED, feedT0)
     }
 
+    /** The paint's look from the display's settings, filled once a frame (one object, nothing made per pose). */
+    private val traceStyle = LaserTrace.Style()
+
+    private fun fillTraceStyle(d: GyroDisplay) = traceStyle.apply {
+        draw = d.laserDraw
+        clearOnPress = d.laserClearOnRatchet
+        clearSnakeOnPress = d.laserSnakeClearOnRatchet
+        fireOnly = d.laserFireOnly
+        smooth = d.laserSmoothColours
+        lineSmoothing = d.laserLineSmoothing
+        brushDeg = d.laserBrush.coerceIn(1, 20) * BRUSH_WIDTH
+        fireBrushDeg = d.laserFireBrush.coerceIn(1, 20) * BRUSH_WIDTH
+        aimBrushDeg = d.laserAimBrush.coerceIn(1, 20) * BRUSH_WIDTH
+        soft = d.laserSoftness
+        wayColors = if (d.laserColourByWay) moveColors else null
+        mapWidth = PAINT_WIDTHS[d.laserPaintDetail.coerceIn(0, 2)]
+        snakeDeg = if (d.laserSnake) d.laserSnakeDeg.toFloat() else 0f
+        zip = d.snakeZip
+    }
+
     /** One beam direction ([bx], [by], [bz]) at [ms] into the paint, with the display's brushes and colours. */
     private fun addBeam(feed: GyroDisplayFeed, lt: LaserTrace, d: GyroDisplay, held: Boolean, bx: Float, by: Float, bz: Float, ms: Long) {
-        lt.add(
-            // Draw each shot: firing paints its hits, not a Fire line.
-            bx, by, bz, ms, d.laserDraw, held, d.laserClearOnRatchet,
-            feed.firing && !(d.laserShotDraw && d.laserDraw), d.laserFireOnly,
-            d.laserSmoothColours, d.laserLineSmoothing,
-            brushDeg = d.laserBrush.coerceIn(1, 20) * BRUSH_WIDTH,
-            snakeDeg = if (d.laserSnake) d.laserSnakeDeg.toFloat() else 0f,
-            wayColors = if (d.laserColourByWay) moveColors else null,
-            mapWidth = PAINT_WIDTHS[d.laserPaintDetail.coerceIn(0, 2)],
-            soft = d.laserSoftness,
-            aim = feed.aiming,
-            fireBrushDeg = d.laserFireBrush.coerceIn(1, 20) * BRUSH_WIDTH,
-            aimBrushDeg = d.laserAimBrush.coerceIn(1, 20) * BRUSH_WIDTH,
-            clearSnakeOnPress = d.laserSnakeClearOnRatchet,
-            zip = d.snakeZip,
-        )
+        // Draw each shot: firing paints its hits, not a Fire line.
+        lt.add(bx, by, bz, ms, held, traceStyle, fire = feed.firing && !(d.laserShotDraw && d.laserDraw), aim = feed.aiming)
     }
 
     /**

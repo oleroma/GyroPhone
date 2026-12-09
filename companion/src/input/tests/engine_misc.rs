@@ -8,6 +8,7 @@ use common::harness::{paired, Harness, Setup};
 use common::phone::FakePhone;
 use common::{arr, bytes, hex, num, rng, text, vectors};
 use gp_input::codec;
+use gp_input::engine::OverlayAsks;
 use gp_input::le;
 use gp_input::mapping;
 use gp_input::state_frame::{StateFrame, KEY_BITMAP_SIZE};
@@ -281,7 +282,7 @@ fn authentic_packets_with_random_bodies_never_panic_and_bye_releases() {
         let h = Harness::mode(mode);
         h.engine.set_diagnostics(true);
         h.engine.set_recorder(Some(gp_input::recorder::InputRecorder::new()));
-        h.engine.set_overlay(true, true, true, true);
+        h.engine.set_overlay(OverlayAsks::of(true, true, true, true));
         h.engine.set_measure_buttons(true);
         let mut phone = h.new_phone();
         h.connect(&mut phone);

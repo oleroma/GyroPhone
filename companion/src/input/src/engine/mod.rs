@@ -583,10 +583,7 @@ struct Inner {
     /// The sink took fewer events than given (UIPI or the secure desktop): resynced once it takes them again.
     inject_failed: bool,
 
-    overlay_on: bool,
-    overlay_compass: bool,
-    overlay_samples: bool,
-    overlay_keys: bool,
+    overlay: OverlayAsks,
     press: PressLatency,
     /// Host time a Link test ends; i64::MIN: none.
     link_test_until_us: i64,
@@ -969,4 +966,22 @@ impl Inner {
         }
     }
 
+}
+
+/// What the companion's overlays ask of the phone (`HostEngine::set_overlay`): its pose, layout and presses (`pose`:
+/// the phone sends OVERLAY), and with it its compass readings, each gyro sample and its pad's keys (a Keys overlay).
+/// Without `pose` it asks nothing. As C#'s OverlayAsks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OverlayAsks {
+    pub pose: bool,
+    pub compass: bool,
+    pub samples: bool,
+    pub keys: bool,
+}
+
+impl OverlayAsks {
+    /// The asks of `on` and the rest, as the pipe and replay files carry them (nothing without `on`).
+    pub fn of(on: bool, compass: bool, samples: bool, keys: bool) -> Self {
+        Self { pose: on, compass: compass && on, samples: samples && on, keys: keys && on }
+    }
 }

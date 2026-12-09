@@ -10,6 +10,7 @@ use common::harness::{finishes, paired, Harness, Setup, PHONE1_ID};
 use common::phone::FakePhone;
 use common::{bytes, range_n, text, vectors};
 use gp_input::codec;
+use gp_input::engine::OverlayAsks;
 use gp_input::mapping::{xusb_buttons, X360Frame};
 use gp_input::recorder::InputRecorder;
 use gp_input::state_frame::{StateFrame, KEY_BITMAP_SIZE};
@@ -317,7 +318,7 @@ fn overlay_and_marker_reads_never_take_the_engine_lock() {
     let h = Harness::new();
     let mut phone = h.new_phone();
     h.connect(&mut phone);
-    h.engine.set_overlay(true, false, false, false);
+    h.engine.set_overlay(OverlayAsks::of(true, false, false, false));
     h.sealed(&mut phone, packet::OVERLAY, &[0u8; wire::OVERLAY_PLAIN]);
     // The left button held: the Fire display reads it from then on.
     state(&h, &mut phone, |f| f.mouse_buttons = 1);

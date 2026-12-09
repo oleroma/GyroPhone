@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::control::{self, DeliveryNumbers, InputControl, InputHello, InputSettingsView, InputStatus};
 use crate::engine::{
-    EngineHooks, EngineOptions, EnrollSave, HostEngine, HostSnapshot, PairedPhoneInfo, PhoneSecond, Signal, TraceKind,
+    EngineHooks, EngineOptions, EnrollSave, HostEngine, HostSnapshot, OverlayAsks, PairedPhoneInfo, PhoneSecond, Signal, TraceKind,
 };
 use crate::held_marker::HeldKeysMarker;
 use crate::key_files::{AuthorizedPhones, KeyError, KeyFiles};
@@ -1454,6 +1454,6 @@ impl InputControl for InputHost {
     }
 
     fn set_overlay(&self, on: bool, compass: bool, samples: bool, keys: bool) {
-        self.engine.set_overlay(on, compass, samples, keys);
+        self.engine.set_overlay(OverlayAsks::of(on, compass, samples, keys));
     }
 }

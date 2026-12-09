@@ -261,17 +261,18 @@ internal static partial class OverlayRenderer
         bool axon = settings.Axonometric && settings.Kind is OverlayKind.Phone or OverlayKind.Shape;
         if (axon) m = LaserTrace.Axonometric(m);
         string? note = !scene.Connected ? "Waiting for the phone" : !live ? "Waiting for the phone's data" : null;
+        var pose = new PosePicture(g, area, scene, settings, live, m);
         switch (settings.Kind)
         {
             case OverlayKind.Phone:
                 // The phone writes its own note on its screen.
                 if (axon) WorldAxes(g, area, false, 0.62f);
-                DrawPhone(g, area, scene, settings, live, m, axon ? 0.8f : 1f);
+                DrawPhone(pose, axon ? 0.8f : 1f);
                 if (axon) WorldAxes(g, area, true, 0.62f);
                 return;
-            case OverlayKind.Shape: DrawShape(g, area, scene, settings, live, m, axon); break;
+            case OverlayKind.Shape: DrawShape(pose, axon); break;
             case OverlayKind.Horizon: DialDrawing.DrawHorizon(g, area, settings, m, m); break;
-            case OverlayKind.Laser: DrawLaser(g, area, scene, settings, live, m); break;
+            case OverlayKind.Laser: DrawLaser(pose); break;
             case OverlayKind.Ring: GaugeDrawing.DrawRing(g, area, settings, live ? scene.Frame.Axes : 0, scene.Buffers); break;
             case OverlayKind.Graph: GaugeDrawing.DrawGraph(g, area, settings, scene.Speeds, scene.Buffers); break;
             default: DialDrawing.DrawDisk(g, area, settings, m, m); break;
@@ -279,9 +280,16 @@ internal static partial class OverlayRenderer
         if (note != null) DrawNote(g, area, note);
     }
 
+    /// <summary>
+    /// One picture of the phone's pose: the canvas <paramref name="G"/>, the <paramref name="Area"/> it fills, the scene
+    /// and settings it shows, whether the phone is <paramref name="Live"/>, and its turn <paramref name="M"/> as drawn.
+    /// </summary>
+    private readonly record struct PosePicture(ICanvas G, RectangleF Area, OverlayScene Scene, OverlaySettings Settings, bool Live, float[] M);
+
     /// <summary>The shape; axonometric, drawn smaller, as the world's axes poke out of it.</summary>
-    private static void DrawShape(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m, bool axon)
+    private static void DrawShape(in PosePicture p, bool axon)
     {
+        var (g, area, scene, settings, live, m) = p;
         int axes = live ? scene.Frame.Axes : 0;
         if (!axon)
         {
@@ -295,8 +303,9 @@ internal static partial class OverlayRenderer
     }
 
     /// <summary>The laser pointer, posed as it aims; the crosshair and gun kick toward where the shot landed and spring back with the kick.</summary>
-    private static void DrawLaser(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m)
+    private static void DrawLaser(in PosePicture p)
     {
+        var (g, area, scene, settings, live, m) = p;
         var aimed = LaserDrawing.Aimed(m, settings);
         if (live && (settings.LaserCrosshair || settings.LaserRifle) && scene.ShotAt >= 0 && scene.Kick != 0f && (scene.SpreadX != 0f || scene.SpreadY != 0f))
         {

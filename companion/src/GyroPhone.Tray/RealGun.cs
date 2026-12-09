@@ -66,7 +66,7 @@ internal static class RealGun
 
         var parts = t_parts is { } tp && tp.Length >= model.Parts.Length ? tp : t_parts = new Gpu3D.PartPose[Math.Max(model.Parts.Length, 32)];
         // The slide (or pump) runs back with the kick; the scope grows on about its middle while aiming.
-        float slide = Math.Clamp(kick, 0f, 1f) * (g.Key == "pistol" ? 0.07f : g.Key == "shotgun" ? 0.08f : 0.04f);
+        float slide = Math.Clamp(kick, 0f, 1f) * g.SlideBack;
         var sc = g.Scope;
         float scopeK = scope && sc != null ? ak : 0f;
         var scopeAt = sc == null ? Vector3.Zero : new Vector3(0f, sc.Y, (sc.Front + sc.Back) / 2f);

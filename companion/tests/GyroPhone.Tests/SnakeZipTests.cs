@@ -12,14 +12,14 @@ public class SnakeZipTests
         for (long ms = 0; ms <= 600; ms += 5)
         {
             float a = ms / 10f * MathF.PI / 180f;
-            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), ms, draw: false, held: false, snakeDeg: 180f, zip: zip);
+            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), ms, false, new LaserTrace.Style { Draw = false, SnakeDeg = 180f, Zip = zip });
         }
     }
 
     private static void Still(LaserTrace t, LaserTrace.Zip zip, long from, long to, bool held = false)
     {
         float a = 60f * MathF.PI / 180f;
-        for (long ms = from; ms <= to; ms += 5) t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), ms, draw: false, held: held, snakeDeg: 180f, zip: zip);
+        for (long ms = from; ms <= to; ms += 5) t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), ms, held, new LaserTrace.Style { Draw = false, SnakeDeg = 180f, Zip = zip });
     }
 
     [Fact]

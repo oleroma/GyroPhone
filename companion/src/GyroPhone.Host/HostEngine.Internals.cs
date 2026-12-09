@@ -444,13 +444,13 @@ public sealed partial class HostEngine
         if (_paused || _locked) flags |= HostStatusFlags.InputPaused;
         if (_elevatedForeground) flags |= HostStatusFlags.ElevatedForeground;
         if (_networkPublic) flags |= HostStatusFlags.NetworkPublic;
-        if (_overlayOn) flags |= HostStatusFlags.Overlay | HostStatusFlags.OverlayTotals;
-        if (_overlayCompass) flags |= HostStatusFlags.OverlayCompass;
+        if (_overlay.Has(OverlayAsks.Pose)) flags |= HostStatusFlags.Overlay | HostStatusFlags.OverlayTotals;
+        if (_overlay.Has(OverlayAsks.Compass)) flags |= HostStatusFlags.OverlayCompass;
         Span<byte> p = stackalloc byte[Wire.HostStatusPlain];
         WireCodec.EncodeHostStatus(new HostStatus(s.HighestRxSeq, _stats.RxPerSec, _stats.LossPermille,
             _stats.LatP50Us, _stats.LatP99Us, _stats.JitterUs, (byte)_settings.OutputMode, flags,
             (byte)((_settings.UsbDirect ? HostStatusFlags2.UsbDirect : 0) | _pcSetup
-                | (_overlaySamples ? HostStatusFlags2.OverlaySamples : 0)
+                | (_overlay.Has(OverlayAsks.Samples) ? HostStatusFlags2.OverlaySamples : 0)
                 | (_settings.Diagnostics ? HostStatusFlags2.PcLogging : 0))), p);
         // TEST_MODE first, so HOST_STATUS stays the newest status the phone holds. While no test
         // runs it goes only with the few statuses after one ended (a lost "off" comes again).
@@ -474,7 +474,7 @@ public sealed partial class HostEngine
         if (MeasuringButtons) flags |= TestModeFlags.PressTimes;
         if (_linkTestUntilUs != long.MinValue) flags |= TestModeFlags.LinkTest;
         if (_settings.Diagnostics) flags |= (byte)(TestModeFlags.PhoneStats | (_diagSaves << TestModeFlags.DiagSaveShift));
-        if (_overlayKeys) flags |= TestModeFlags.OverlayKeys;
+        if (_overlay.Has(OverlayAsks.Keys)) flags |= TestModeFlags.OverlayKeys;
         return flags;
     }
 

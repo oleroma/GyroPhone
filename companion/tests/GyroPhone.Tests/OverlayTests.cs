@@ -322,7 +322,7 @@ public class OverlayTests
         var secondKey = Hex.Range(0xA0, 32);
         h.AddPaired(secondId, "Pixel", secondKey);
         var engine = new GyroPhone.Host.HostEngine(h.Settings, h.Pad, h.KeyMouse, h.Prompt, new PlainProtector(), h.Clock, h.Events);
-        var overlays = new GyroPhone.Host.OverlayHost(h.Settings, engine.Shared, new AutoResetEvent(false), (on, c, s, k) => engine.SetOverlay(on, c, s, k), h.Clock);
+        var overlays = new GyroPhone.Host.OverlayHost(h.Settings, engine.Shared, new AutoResetEvent(false), engine.SetOverlay, h.Clock);
         engine.OverlayWake = overlays.Signal;
         engine.AttachSender(h.Sender);
         void Send(FakePhone p, byte[] d)

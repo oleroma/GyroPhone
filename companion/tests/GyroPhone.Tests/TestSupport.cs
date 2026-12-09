@@ -405,7 +405,7 @@ internal sealed class Harness : IDisposable
             PadWorker = padWorker ?? (job => job()),
             EnrollWorker = enrollWorker ?? (job => job()),
         };
-        Overlays = new OverlayHost(Settings, Engine.Shared, new AutoResetEvent(false), (on, c, s, k) => Engine.SetOverlay(on, c, s, k), Clock);
+        Overlays = new OverlayHost(Settings, Engine.Shared, new AutoResetEvent(false), Engine.SetOverlay, Clock);
         Engine.OverlayWake = Overlays.Signal;
         Engine.AttachSender(Sender);
     }

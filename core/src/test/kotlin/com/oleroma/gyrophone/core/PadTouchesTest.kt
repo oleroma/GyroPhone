@@ -2,6 +2,7 @@ package com.oleroma.gyrophone.core
 
 import com.oleroma.gyrophone.core.engine.PadTouchUi
 import com.oleroma.gyrophone.core.engine.PadTouches
+import com.oleroma.gyrophone.core.engine.TouchStep
 import com.oleroma.gyrophone.core.engine.TouchTarget
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.Mapping
@@ -71,9 +72,9 @@ class PadTouchesTest {
 
     private fun area(id: String, kind: TouchAreaKind) = Mapping(InputSource.TouchArea(id, kind), OutputTarget.NoOutput)
 
-    private fun PadTouches.move(p: Long, x: Float, y: Float) = change(p, x, y, moved = true, pressed = true, at = 0, cancelled = false, systemCancel = false)
+    private fun PadTouches.move(p: Long, x: Float, y: Float) = change(p, x, y, TouchStep.MOVED, at = 0)
     private fun PadTouches.lift(p: Long, x: Float, y: Float, cancelled: Boolean = false) =
-        change(p, x, y, moved = false, pressed = false, at = 0, cancelled = cancelled, systemCancel = false)
+        change(p, x, y, if (cancelled) TouchStep.PALM else TouchStep.LIFTED, at = 0)
 
     private fun takeLog(): List<String> = log.toList().also { log.clear() }
 
@@ -171,7 +172,7 @@ class PadTouchesTest {
         val t = touches(listOf(curve, button))
         t.down(1, 500f, 75f, 0)
         t.move(1, 510f, 75f)
-        t.change(1, 510f, 75f, moved = false, pressed = false, at = 0, cancelled = false, systemCancel = true)
+        t.change(1, 510f, 75f, TouchStep.TAKEN, at = 0)
         assertEquals(listOf("ui curve down 1 c [475,50 525,100]", "ui curve move 1", "ui curve up 1 true"), takeLog())
     }
 

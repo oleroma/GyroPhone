@@ -17,8 +17,8 @@ namespace GyroPhone.Host;
 /// </summary>
 public sealed class OverlayHost
 {
-    /// <summary>What the overlays ask of the phone: on (the phone sends OVERLAY), compass readings, each gyro sample, its pad's keys (a Keys overlay).</summary>
-    public delegate void TellInput(bool on, bool compass, bool samples, bool keys);
+    /// <summary>What the overlays ask of the phone (<see cref="OverlayAsks"/>).</summary>
+    public delegate void TellInput(OverlayAsks asks);
 
     private readonly object _gate = new();
     private readonly HostSettings _ui;
@@ -28,7 +28,7 @@ public sealed class OverlayHost
     private readonly OverlayView _view = new();
     private readonly OverlayWorker _worker;
     private bool _on;
-    private int _askedAsks = -1;
+    private OverlayAsks? _asked;
     private bool _dirty;
 
     [ThreadStatic] private static StateFrame? t_scratch;
@@ -301,7 +301,7 @@ public sealed class OverlayHost
     {
         lock (_gate)
         {
-            _askedAsks = -1;
+            _asked = null;
             Ask();
         }
     }
@@ -354,10 +354,10 @@ public sealed class OverlayHost
             samples |= o.WantsSamples;
             keys |= o.Kind == OverlayKind.Keys;
         }
-        int asks = (_on ? 1 : 0) | (_on && compass ? 2 : 0) | (_on && samples ? 4 : 0) | (_on && keys ? 8 : 0);
-        if (asks == _askedAsks) return;
-        _askedAsks = asks;
-        _tellInput(_on, _on && compass, _on && samples, _on && keys);
+        var asks = OverlayAsksWire.Of(_on, compass, samples, keys);
+        if (asks == _asked) return;
+        _asked = asks;
+        _tellInput(asks);
     }
 
     /// <summary>What Level or Set orientation changed in overlay <paramref name="id"/> (gp-overlay): saved.</summary>
@@ -447,4 +447,34 @@ public sealed class OverlayHost
 
     /// <summary>Overlay window <paramref name="id"/>'s pose now (w, x, y, z), or null before it has one.</summary>
     public float[]? OverlayPoseOf(string id) => _view.PoseOf(id);
+}
+
+/// <summary>
+/// What the companion's overlays ask of the phone (<see cref="HostEngine.SetOverlay"/>): its pose, layout and presses
+/// (Pose: the phone sends OVERLAY), and with it its compass readings, each gyro sample and its pad's keys (a Keys
+/// overlay). Without Pose it asks nothing.
+/// </summary>
+[Flags]
+public enum OverlayAsks
+{
+    None = 0,
+    Pose = 1,
+    Compass = 2,
+    Samples = 4,
+    Keys = 8,
+}
+
+/// <summary><see cref="OverlayAsks"/> as the input process's pipe and replay files carry them: four true/false values.</summary>
+public static class OverlayAsksWire
+{
+    /// <summary>The asks of <paramref name="on"/> and the rest (nothing without <paramref name="on"/>).</summary>
+    public static OverlayAsks Of(bool on, bool compass, bool samples, bool keys) => !on ? OverlayAsks.None
+        : OverlayAsks.Pose | (compass ? OverlayAsks.Compass : 0) | (samples ? OverlayAsks.Samples : 0) | (keys ? OverlayAsks.Keys : 0);
+
+    /// <summary>Whether <paramref name="asks"/> holds <paramref name="ask"/>.</summary>
+    public static bool Has(this OverlayAsks asks, OverlayAsks ask) => (asks & ask) != 0;
+
+    /// <summary>Tells the input process <paramref name="asks"/> over the pipe (<see cref="Split.IInputControl.SetOverlay"/>).</summary>
+    public static void SetOverlay(this Split.IInputControl input, OverlayAsks asks) =>
+        input.SetOverlay(asks.Has(OverlayAsks.Pose), asks.Has(OverlayAsks.Compass), asks.Has(OverlayAsks.Samples), asks.Has(OverlayAsks.Keys));
 }

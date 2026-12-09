@@ -131,6 +131,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oleroma.gyrophone.core.engine.MappingEngine
 import com.oleroma.gyrophone.core.engine.PadTouchUi
 import com.oleroma.gyrophone.core.engine.PadTouches
+import com.oleroma.gyrophone.core.engine.TouchStep
 import com.oleroma.gyrophone.core.engine.touchTarget
 import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.CurveFrame
@@ -1652,7 +1653,8 @@ fun PadScreen(
                                 countRevealTap(at)
                                 touches.down(ch.id.value, x, y, at)
                             } else {
-                                touches.change(ch.id.value, x, y, ch.position != ch.previousPosition, ch.pressed, at, pointerCancel, systemCancel)
+                                val step = TouchStep.of(ch.pressed, ch.position != ch.previousPosition, palm = pointerCancel, taken = systemCancel)
+                                touches.change(ch.id.value, x, y, step, at)
                             }
                             ch.consume()
                         }

@@ -130,10 +130,7 @@ impl HostEngine {
             network_public: false,
             pc_setup: 0,
             inject_failed: false,
-            overlay_on: false,
-            overlay_compass: false,
-            overlay_samples: false,
-            overlay_keys: false,
+            overlay: OverlayAsks::default(),
             press: PressLatency::new(),
             link_test_until_us: i64::MIN,
             test_mode_off_repeats: 0,
@@ -894,25 +891,22 @@ impl HostEngine {
     /// The companion's overlays show the phone's pose: HOST_STATUS asks the phone for its pose, layout and presses
     /// (told at once), with its compass readings and each gyro sample when they want those, and they go into the
     /// overlay ring. Off: the phone stops sending them.
-    pub fn set_overlay(&self, on: bool, compass: bool, samples: bool, keys: bool) {
+    pub fn set_overlay(&self, asks: OverlayAsks) {
         let mut g = self.lock(Role::Ui);
-        let (compass, samples, keys) = (compass && on, samples && on, keys && on);
-        if keys != g.overlay_keys {
+        let was = g.overlay;
+        g.overlay = asks;
+        if asks.keys != was.keys {
             // TEST_MODE carries it (HOST_STATUS has no room): told at once, an "off" a few times.
-            g.overlay_keys = keys;
             g.test_mode_changed();
         }
-        if on == g.overlay_on && compass == g.overlay_compass && samples == g.overlay_samples {
+        if (OverlayAsks { keys: was.keys, ..asks }) == was {
             return;
         }
         let now = g.clock.now_us();
-        if on != g.overlay_on {
-            g.overlay_inbox.mark(OverlayKind::Clear, now, !on);
+        if asks.pose != was.pose {
+            g.overlay_inbox.mark(OverlayKind::Clear, now, !asks.pose);
             g.overlay_queued = true;
         }
-        g.overlay_on = on;
-        g.overlay_compass = compass;
-        g.overlay_samples = samples;
         g.send_status(now);
     }
 
