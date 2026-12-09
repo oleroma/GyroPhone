@@ -23,6 +23,7 @@ GyroPhone was written with the help of AI (Claude). No screenshots, images or co
 ## Other software
 
 - **ViGEmBus** (Nefarius): named as the separately installed driver the companion talks to for a virtual Xbox 360 / DualShock 4 pad.
+- **cemuhook / DSU protocol** (the "cemuhook-protocol" description by v1993): the protocol Motion for emulators speaks; **DS4Windows** (Ryochan7): its DSU server's axis convention is the one GP follows; **Cemu**, **Dolphin**, **Ryujinx** and the Switch emulators: named as emulators that read it.
 - **Material Icons** (Google, Apache 2.0): named as the source of the edit menu's icon paths, which are copied from it.
 
 ## History

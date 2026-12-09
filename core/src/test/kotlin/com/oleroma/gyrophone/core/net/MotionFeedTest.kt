@@ -60,6 +60,29 @@ class MotionFeedTest {
         assertEquals(0, out[1].toInt())
     }
 
+    @Test fun motionForEmulatorsGoesOutWhateverThePadAndSaysSo() {
+        val f = MotionFeed()
+        var calls = 0
+        f.onWantedChange = Runnable { calls++ }
+        f.hostTakes = true
+        f.emulators = true
+        assertTrue(f.wanted)
+        assertEquals(1, calls)
+        f.add(1f, 0f, 0f, 0L)
+        val out = ByteArray(MotionFeed.SIZE)
+        f.encode(out, 0)
+        assertEquals(MotionFeed.FLAG_MAY_MOVE or MotionFeed.FLAG_EMULATORS, out[0].toInt())
+        // The pad taking motion too changes nothing; switching emulators off leaves only the pad's.
+        f.padTakesMotion = true
+        f.emulators = false
+        assertTrue(f.wanted)
+        f.encode(out, 0)
+        assertEquals(MotionFeed.FLAG_MAY_MOVE, out[0].toInt())
+        f.padTakesMotion = false
+        assertFalse(f.wanted)
+        assertEquals(2, calls)
+    }
+
     companion object {
         /** Also in the companion's Ds4MotionTests.Vector. */
         const val VECTOR =

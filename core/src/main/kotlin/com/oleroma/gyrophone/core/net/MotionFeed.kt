@@ -3,13 +3,14 @@ package com.oleroma.gyrophone.core.net
 import kotlin.math.roundToInt
 
 /**
- * The phone's raw motion for the PC's virtual DualShock 4 or DualSense: while the PC takes it
- * ([HostFlags.MOTION] in WELCOME) and its pad is a plugged one of them (HOST_STATUS), the gyro thread adds every
+ * The phone's raw motion for the PC's virtual DualShock 4 or DualSense and its cemuhook server for emulators:
+ * while the PC takes it ([HostFlags.MOTION] in WELCOME) and its pad is a plugged one of them (HOST_STATUS) or the
+ * workspace has Motion for emulators on ([emulators], flagged [FLAG_EMULATORS]), the gyro thread adds every
  * sample ([add]) with the newest accelerometer reading ([accel]) and the send loop sends MOTION
  * ([encode]) as soon as one is new. The pad's gyro carries the phone's turn as it is, whatever the
  * app's own gyro does with it; the game's gyro settings decide what it moves.
  *
- * MOTION plaintext ([SIZE] bytes, little endian): u8 flags ([FLAG_MAY_MOVE]), u8 count (0..[RING]),
+ * MOTION plaintext ([SIZE] bytes, little endian): u8 flags ([FLAG_MAY_MOVE], [FLAG_EMULATORS]), u8 count (0..[RING]),
  * u16 newest sample's seq (wrapping), u32 newest sample's phone time (us, low 32 bits), then [RING]
  * slots, oldest first, each u16 us since the sample before it (0 for the first after a stop), i16 x
  * 3 gyro in 1/16 deg/s ([GYRO_SCALE]) and i16 x 3 accelerometer in 1/8192 g ([ACCEL_SCALE]). Both
@@ -29,8 +30,12 @@ class MotionFeed {
     @Volatile var padTakesMotion = false
         set(v) { if (field != v) { field = v; changed() } }
 
+    /** The workspace has Motion for emulators on ([GyroSettings.emulatorMotion]): MOTION goes out whatever the pad, flagged [FLAG_EMULATORS]. */
+    @Volatile var emulators = false
+        set(v) { if (field != v) { field = v; changed() } }
+
     /** MOTION should go out: the runtime keeps the gyro and accelerometer running. */
-    val wanted: Boolean get() = hostTakes && padTakesMotion
+    val wanted: Boolean get() = hostTakes && (padTakesMotion || emulators)
 
     /** Runs when [wanted] changes, so the runtime can start or stop the sensors. */
     @Volatile var onWantedChange: Runnable? = null
@@ -122,7 +127,7 @@ class MotionFeed {
     fun encode(out: ByteArray, off: Int): Int {
         synchronized(lock) {
             out.fill(0, off, off + SIZE)
-            out.putU8(off, if (mayMove) FLAG_MAY_MOVE else 0)
+            out.putU8(off, (if (mayMove) FLAG_MAY_MOVE else 0) or (if (emulators) FLAG_EMULATORS else 0))
             out.putU8(off + 1, count)
             out.putU16(off + 2, seq)
             out.putU32(off + 4, newestUs)
@@ -156,6 +161,8 @@ class MotionFeed {
         const val SAMPLE = 14
         const val SIZE = HEADER + RING * SAMPLE
         const val FLAG_MAY_MOVE = 1
+        /** Motion for emulators: the PC also hands the samples to its cemuhook server. */
+        const val FLAG_EMULATORS = 2
         const val GYRO_SCALE = 16f
         const val ACCEL_SCALE = 8192f
         /** A gap longer than this starts afresh (no time before the sample). */

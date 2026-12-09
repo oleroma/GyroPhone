@@ -865,8 +865,11 @@ public sealed partial class HostEngine
     /// </summary>
     private void OnMotion(ReadOnlySpan<byte> plain, long nowUs)
     {
-        if (!PadTakesMotion || _paused || _locked || _releasedForSilence) return;
+        if (plain.Length < MotionFrame.Size) return;
         _motionFrame.Decode(plain);
+        bool blocked = _paused || _locked || _releasedForSilence;
+        if (_motionFrame.ForEmulators && !blocked) FeedEmulators(nowUs);
+        if (!PadTakesMotion || blocked) return;
         int n = _ds4Motion.Take(_motionFrame, _motionOut, nowUs);
         // Each reading is a driver call: inject the STATE this burst holds first, so its keys, mouse and
         // pad frame do not wait for them, and the readings carry its buttons.
@@ -876,6 +879,17 @@ public sealed partial class HostEngine
             _flushedForMotion = true;
         }
         SubmitMotion(n);
+    }
+
+    /// <summary>
+    /// Motion for emulators: the new samples go to the cemuhook server's queue (the watchdog starts it on its next
+    /// tick the first time). Paused or locked, nothing goes and the server's feed comes to rest as the pad's does.
+    /// </summary>
+    private void FeedEmulators(long nowUs)
+    {
+        _dsuWanted = true;
+        int n = _dsuFeed.Take(_motionFrame, _dsuOut, nowUs);
+        _dsu?.Push(_dsuOut.AsSpan(0, n));
     }
 
     /// <summary>Sends the first <paramref name="n"/> readings of <see cref="_motionOut"/> with the pad's current frame.</summary>

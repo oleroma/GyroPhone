@@ -15,6 +15,7 @@ pub mod codec;
 pub mod control;
 pub mod crypto;
 pub mod delivery;
+pub mod dsu;
 pub mod engine;
 pub mod file_log;
 pub mod flight;

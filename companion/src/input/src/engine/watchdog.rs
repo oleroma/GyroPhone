@@ -11,6 +11,7 @@ impl Inner {
         }
         self.check_silence(now_us);
         self.step_held_input(now_us);
+        self.step_emulators(now_us);
         self.sessions.expire_pending(now_us);
         let pairing_changed = self.pairing.tick(now_us);
         self.pair_events();
@@ -81,6 +82,44 @@ impl Inner {
         // A pad button held from a burst is let go even when no STATE follows.
         if self.pad_held && now_us >= self.pad_hold_until_us && !self.has_pending && !self.paused && !self.locked {
             self.submit_pad(now_us);
+        }
+    }
+
+    /// Motion for emulators: the cemuhook server starts once a MOTION asked for it (again 10 s after a failed start,
+    /// such as another DSU server on the port), and its feed comes to rest on a lost stop as the pad's does.
+    pub(super) fn step_emulators(&mut self, now_us: i64) {
+        if self.dsu_wanted && self.dsu.is_none() && now_us >= self.dsu_retry_us {
+            self.dsu = Some(DsuServer::start(self.dsu_port));
+            self.dsu_state = DsuState::Starting;
+        }
+        let Some(server) = &self.dsu else { return };
+        let state = server.state();
+        if state != self.dsu_state {
+            self.dsu_state = state;
+            let port = self.dsu_port;
+            match state {
+                DsuState::Starting => {}
+                DsuState::Running => {
+                    self.dsu_logged_failure = false;
+                    self.log(format!("emulator motion: cemuhook server on 127.0.0.1:{}", server.port()));
+                }
+                DsuState::InUse | DsuState::Failed => {
+                    self.dsu = None;
+                    self.dsu_retry_us = now_us + DSU_RETRY_US;
+                    if !self.dsu_logged_failure {
+                        self.dsu_logged_failure = true;
+                        let why = if state == DsuState::InUse { "is taken by another program" } else { "could not be opened" };
+                        self.log(format!("emulator motion: port {port} {why}; trying again every 10 s"));
+                    }
+                    return;
+                }
+            }
+        }
+        if self.dsu_feed.is_stale(now_us) {
+            let n = self.dsu_feed.rest(&mut self.dsu_out, now_us);
+            if let Some(s) = &self.dsu {
+                s.push(&self.dsu_out[..n]);
+            }
         }
     }
 

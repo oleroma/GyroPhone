@@ -1,5 +1,6 @@
 //! MOTION plaintext (phone to PC, only to a host whose WELCOME has `welcome_flags::MOTION` while
-//! HOST_STATUS says its pad is a plugged DualShock 4): the phone's raw motion for the pad's gyro and
+//! HOST_STATUS says its pad is a plugged DualShock 4 or DualSense, or while the phone's workspace has "Motion for
+//! emulators" on, `FLAG_EMULATORS`): the phone's raw motion for the pad's gyro and
 //! accelerometer, sent as each gyro sample is read. Fixed size, little-endian: u8 flags
 //! (`FLAG_MAY_MOVE`), u8 count (0..8), u16 newest sample's seq (wrapping), u32 newest sample's phone
 //! time (µs, low 32 bits), then 8 sample slots, oldest first, each u16 µs since the sample before it
@@ -21,6 +22,9 @@ pub const GYRO_SCALE: f32 = 16.0;
 pub const ACCEL_SCALE: f32 = 8192.0;
 /// Input is allowed on the phone: the samples are live. Off, the pad's gyro rests.
 pub const FLAG_MAY_MOVE: u8 = 1;
+/// The phone's workspace has "Motion for emulators" on: the samples also go to the cemuhook server (`dsu`), whatever
+/// the pad is.
+pub const FLAG_EMULATORS: u8 = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct MotionFrame {
@@ -39,6 +43,11 @@ impl MotionFrame {
     #[inline]
     pub fn may_move(&self) -> bool {
         self.flags & FLAG_MAY_MOVE != 0
+    }
+
+    #[inline]
+    pub fn for_emulators(&self) -> bool {
+        self.flags & FLAG_EMULATORS != 0
     }
 
     /// Reads `SIZE` bytes; false (frame untouched) when `b` is shorter.
