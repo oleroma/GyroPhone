@@ -85,9 +85,9 @@ class LaserPaintTest {
 
     @Test fun traceStampsItsStrokes() {
         val t = LaserTrace()
-        t.add(0f, 0f, -1f, 0, draw = true, held = false, brushDeg = 4f)
+        t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = true, brushDeg = 4f))
         val e = at(10f)
-        t.add(e[0], e[1], e[2], 10, draw = true, held = false, brushDeg = 4f)
+        t.add(e[0], e[1], e[2], 10, held = false, style = LaserTrace.Style(draw = true, brushDeg = 4f))
         val p = t.paint!!
         assertTrue(amount(p, at(5f)) > 0.9f)
         t.clear()
@@ -98,11 +98,11 @@ class LaserPaintTest {
         val t = LaserTrace()
         for (i in 0..30) {
             val d = at(i.toFloat())
-            t.add(d[0], d[1], d[2], i.toLong(), draw = false, held = false, snakeDeg = 10f)
+            t.add(d[0], d[1], d[2], i.toLong(), held = false, style = LaserTrace.Style(draw = false, snakeDeg = 10f))
         }
         assertEquals(null, t.paint)
         assertEquals(10f, t.strokes.behindNewest(0), 0.6f)
-        t.add(0f, 0f, -1f, 40, draw = false, held = false)
+        t.add(0f, 0f, -1f, 40, held = false, style = LaserTrace.Style(draw = false))
         assertEquals(0, t.strokes.count)
     }
 

@@ -247,7 +247,7 @@ public sealed partial class HostEngine
     /// <summary>Overlay data into gp-overlay's inbox while overlays are on; the overlay packet through the gyro gate while the controller drives it.</summary>
     private void OnOverlayData(OverlayInbox.Kind kind, ReadOnlySpan<byte> plain, long nowUs)
     {
-        if (!_overlayOn) return;
+        if (!_overlay.Has(OverlayAsks.Pose)) return;
         if (kind == OverlayInbox.Kind.Overlay && _padGyro.Enabled) GateOverlay(plain, nowUs);
         else _overlayInbox.Put(kind, plain, nowUs, Environment.TickCount64);
         _overlayQueued = true;

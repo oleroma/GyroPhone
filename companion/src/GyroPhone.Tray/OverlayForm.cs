@@ -662,21 +662,29 @@ internal sealed class OverlayForm : Form
     private readonly OverlayFrame _historyFrame = new();
 
     /// <summary>The beam points at <paramref name="beam"/> at <paramref name="ms"/>: the pointer's trace paints and its Snake follows.</summary>
-    private void FeedBeam((float X, float Y, float Z) beam, long ms)
+    private void FeedBeam((float X, float Y, float Z) beam, long ms) =>
+        _laser.Add(beam.X, beam.Y, beam.Z, ms, _scene.Frame.RatchetHeld, _traceStyle, _feedFire, _feedAim);
+
+    /// <summary>The paint's look from the overlay's settings, filled once a tick (one object, nothing made per pose).</summary>
+    private readonly LaserTrace.Style _traceStyle = new();
+
+    private void FillTraceStyle(OverlaySettings ls)
     {
-        var ls = _feedSettings!;
-        _laser.Add(beam.X, beam.Y, beam.Z, ms, ls.LaserDraw, _scene.Frame.RatchetHeld, ls.LaserClearOnRatchet, _feedFire, ls.LaserFireOnly,
-            ls.LaserSmoothColours, ls.LaserLineSmoothing,
-            brushDeg: Math.Clamp(ls.LaserBrush, 1, 20) * 0.6f,
-            snakeDeg: ls.LaserSnake ? ls.LaserSnakeDeg : 0f,
-            wayColors: ls.LaserColourByWay ? _moveColors : null,
-            mapWidth: PaintWidths[Math.Clamp(ls.LaserPaintDetail, 0, 2)],
-            soft: ls.LaserSoftness,
-            aim: _feedAim,
-            fireBrushDeg: Math.Clamp(ls.LaserFireBrush, 1, 20) * 0.6f,
-            aimBrushDeg: Math.Clamp(ls.LaserAimBrush, 1, 20) * 0.6f,
-            clearSnakeOnPress: ls.LaserSnakeClearOnRatchet,
-            zip: ls.SnakeZip);
+        var t = _traceStyle;
+        t.Draw = ls.LaserDraw;
+        t.ClearOnPress = ls.LaserClearOnRatchet;
+        t.ClearSnakeOnPress = ls.LaserSnakeClearOnRatchet;
+        t.FireOnly = ls.LaserFireOnly;
+        t.Smooth = ls.LaserSmoothColours;
+        t.LineSmoothing = ls.LaserLineSmoothing;
+        t.BrushDeg = Math.Clamp(ls.LaserBrush, 1, 20) * 0.6f;
+        t.FireBrushDeg = Math.Clamp(ls.LaserFireBrush, 1, 20) * 0.6f;
+        t.AimBrushDeg = Math.Clamp(ls.LaserAimBrush, 1, 20) * 0.6f;
+        t.Soft = ls.LaserSoftness;
+        t.WayColors = ls.LaserColourByWay ? _moveColors : null;
+        t.MapWidth = PaintWidths[Math.Clamp(ls.LaserPaintDetail, 0, 2)];
+        t.SnakeDeg = ls.LaserSnake ? ls.LaserSnakeDeg : 0f;
+        t.Zip = ls.SnakeZip;
     }
 
     /// <summary>The paint map's width for Paint detail low, normal, high (as the phone's).</summary>
@@ -700,7 +708,7 @@ internal sealed class OverlayForm : Form
         bool laserFading = Settings is { Kind: OverlayKind.Laser } lf && StepLaser(lf, age, now);
         bool rested = StepRestFade(now);
         UpdateStats();
-        if (!ShouldDraw(age, fresh, now, layout, marks, curveMoved, laserFading, rested)) return;
+        if (!ShouldDraw(new TickSeen(age, fresh, now, layout, marks, curveMoved, laserFading, rested))) return;
         _scene.FrameAgeUs = age;
         _scene.Layout = layout;
         _scene.Marks = marks;
@@ -739,6 +747,7 @@ internal sealed class OverlayForm : Form
         _feedAim = (ls.LaserDraw || ls.LaserSnake) && _engine.OutputHeld(ls.LaserAim);
         for (int i = 0; i < 6; i++) _moveColors[i] = unchecked((uint)ls.Color(OverlaySettings.LaserMoves[i]));
         _feedSettings = ls;
+        FillTraceStyle(ls);
         _feedNow = now;
         // The pose as drawn (the newest sample's, or the frame's when the samples don't come).
         if (FeedSamples(ls) == 0) FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, ls), ls)), now);
@@ -774,6 +783,7 @@ internal sealed class OverlayForm : Form
     {
         if (!_laser.ZipWants || _zipFedAt == now || _feedSettings is not { Kind: OverlayKind.Laser } || Settings is not { Kind: OverlayKind.Laser } zs || age < 0) return;
         _feedSettings = zs;
+        FillTraceStyle(zs);
         _feedNow = now;
         FeedBeam(LaserTrace.Beam(LaserDrawing.Aimed(OverlayRenderer.PoseMatrix(_scene.Frame, zs), zs)), now);
         _zipFedAt = now;
@@ -888,12 +898,21 @@ internal sealed class OverlayForm : Form
     }
 
     /// <summary>
+    /// What one tick saw: the frame's <paramref name="Age"/> (µs, negative without one), whether it is
+    /// <paramref name="Fresh"/>, the time <paramref name="Now"/> (ms), the phone's layout and marks, whether the curve
+    /// speeds moved, the pointer fades and the overlay rests (Fade when phone rests).
+    /// </summary>
+    private readonly record struct TickSeen(
+        long Age, bool Fresh, long Now, OverlayLayout? Layout, OverlayMarks? Marks, bool CurveMoved, bool LaserFading, bool Rested);
+
+    /// <summary>
     /// Whether this tick draws a picture: something it shows changed (or the stat overlays' own pace), within the
     /// status redraws, the rested pace and the frame-rate cap. Marks the window busy and a still frame as drawn.
     /// </summary>
-    private bool ShouldDraw(long age, bool fresh, long now, OverlayLayout? layout, OverlayMarks? marks, bool curveMoved, bool laserFading, bool rested)
+    private bool ShouldDraw(in TickSeen t)
     {
-        bool changed = Changed(age, fresh, now, layout, marks, curveMoved, laserFading);
+        long now = t.Now;
+        bool changed = Changed(t);
         if (StatPace(now) is { } statChanged)
         {
             changed = statChanged;
@@ -902,13 +921,13 @@ internal sealed class OverlayForm : Form
         }
         bool isStat = Settings is { Kind: OverlayKind.Fps or OverlayKind.Link or OverlayKind.System };
         // Busy keeps the pacer at the screen's rate; the stat overlays' own few pictures a second don't.
-        if (_dirty || fresh || changed && !isStat) Volatile.Write(ref _busyAt, now);
+        if (_dirty || t.Fresh || changed && !isStat) Volatile.Write(ref _busyAt, now);
         if (!changed && now - _lastDrawTicks < 500) return false;
         // The status every 500 ms: not while it shows no phone and still shows the same "Waiting for the phone".
-        if (!changed && !_drawnLive && !(_engine.Connected && age is >= 0 and < 1_500_000) && _engine.Connected == _scene.Connected) return false;
+        if (!changed && !_drawnLive && !(_engine.Connected && t.Age is >= 0 and < 1_500_000) && _engine.Connected == _scene.Connected) return false;
         // Faded out by "Fade when phone rests": a few pictures a second at most. Any input or movement
         // ends the rest, and the next tick draws at once.
-        if (rested && !_dirty && !laserFading && now - _lastDrawTicks < OverlayPacing.RestedFrameMs) return false;
+        if (t.Rested && !_dirty && !t.LaserFading && now - _lastDrawTicks < OverlayPacing.RestedFrameMs) return false;
         // Frame-rate cap, in whole refreshes of this window's screen (a little early, so it never skips one).
         int fps = MaxFps;
         return fps <= 0 || _dirty || _clock.Elapsed.TotalMilliseconds - _lastDrawAt >= OverlayPacing.MinGapMs(_screenHz, fps);
@@ -918,13 +937,13 @@ internal sealed class OverlayForm : Form
     /// Whether anything the picture shows changed since it was drawn. A new frame showing nothing new (a still phone's
     /// gyro noise) is passed over as drawn.
     /// </summary>
-    private bool Changed(long age, bool fresh, long now, OverlayLayout? layout, OverlayMarks? marks, bool curveMoved, bool laserFading)
+    private bool Changed(in TickSeen t)
     {
-        bool shows = fresh && ShowsNew(age);
-        if (fresh && !shows) _lastTime = _scene.Frame.PhoneTimeUs;
-        return _dirty || shows || age >= 0 && _scene.Frame.LayoutVersion != _lastLayout ||
-            !ReferenceEquals(layout, _scene.Layout) || !ReferenceEquals(marks, _scene.Marks) || _trails.Fading(now) || laserFading ||
-            _scene.Firing != _drawnFiring || LaserStamp() != _drawnLaser || GraphMoved() || _keysUndrawn || curveMoved ||
+        bool shows = t.Fresh && ShowsNew(t.Age);
+        if (t.Fresh && !shows) _lastTime = _scene.Frame.PhoneTimeUs;
+        return _dirty || shows || t.Age >= 0 && _scene.Frame.LayoutVersion != _lastLayout ||
+            !ReferenceEquals(t.Layout, _scene.Layout) || !ReferenceEquals(t.Marks, _scene.Marks) || _trails.Fading(t.Now) || t.LaserFading ||
+            _scene.Firing != _drawnFiring || LaserStamp() != _drawnLaser || GraphMoved() || _keysUndrawn || t.CurveMoved ||
             _scene.Animating;
     }
 

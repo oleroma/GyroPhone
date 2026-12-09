@@ -102,10 +102,10 @@ public class LaserTraceTests
     public void StrokesKeepAPointOnlyWhenTheBeamMoves()
     {
         var t = new LaserTrace();
-        t.Add(0, 0, -1, 0, true, false);
-        t.Add(0, 0, -1, 10, true, false);
+        t.Add(0, 0, -1, 0, false, new LaserTrace.Style { Draw = true });
+        t.Add(0, 0, -1, 10, false, new LaserTrace.Style { Draw = true });
         Assert.Equal(1, t.Strokes.Count);
-        t.Add(0.1f, 0, -1, 20, true, false);
+        t.Add(0.1f, 0, -1, 20, false, new LaserTrace.Style { Draw = true });
         Assert.Equal(2, t.Strokes.Count);
         Assert.True(t.Strokes.Gap(0));
         Assert.False(t.Strokes.Gap(1));
@@ -115,12 +115,12 @@ public class LaserTraceTests
     public void DrawOffOrClearWipesTheStrokes()
     {
         var t = new LaserTrace();
-        t.Add(0, 0, -1, 0, true, false);
-        t.Add(1, 0, 0, 10, true, false);
+        t.Add(0, 0, -1, 0, false, new LaserTrace.Style { Draw = true });
+        t.Add(1, 0, 0, 10, false, new LaserTrace.Style { Draw = true });
         Assert.Equal(2, t.Strokes.Count);
-        t.Add(1, 0, 0, 20, false, false);
+        t.Add(1, 0, 0, 20, false, new LaserTrace.Style { Draw = false });
         Assert.Equal(0, t.Strokes.Count);
-        t.Add(0, 0, -1, 30, true, false);
+        t.Add(0, 0, -1, 30, false, new LaserTrace.Style { Draw = true });
         t.Clear();
         Assert.Equal(0, t.Strokes.Count);
     }
@@ -129,13 +129,13 @@ public class LaserTraceTests
     public void HeldRatchetDoesntPaintAndBreaksTheLine()
     {
         var t = new LaserTrace();
-        t.Add(0, 0, -1, 0, true, false);
-        t.Add(1, 0, 0, 5, true, true);
+        t.Add(0, 0, -1, 0, false, new LaserTrace.Style { Draw = true });
+        t.Add(1, 0, 0, 5, true, new LaserTrace.Style { Draw = true });
         Assert.Equal(1, t.Strokes.Count); // kept without Clear on ratchet
-        t.Add(1, 0, 0, 6, true, false);
-        t.Add(1, 0, 0, 10, true, true, true);
+        t.Add(1, 0, 0, 6, false, new LaserTrace.Style { Draw = true });
+        t.Add(1, 0, 0, 10, true, new LaserTrace.Style { Draw = true, ClearOnPress = true });
         Assert.Equal(0, t.Strokes.Count); // a ratchet press clears the drawing
-        t.Add(1, 0, 0, 20, true, false);
+        t.Add(1, 0, 0, 20, false, new LaserTrace.Style { Draw = true });
         Assert.Equal(1, t.Strokes.Count);
         Assert.True(t.Strokes.Gap(0));
     }
@@ -213,7 +213,7 @@ public class LaserTraceTests
         void Go(int deg, bool fire, bool aim, bool only = false)
         {
             float a = deg * MathF.PI / 180f;
-            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), deg, true, false, fire: fire, fireOnly: only, brushDeg: 2f, aim: aim);
+            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), deg, false, new LaserTrace.Style { Draw = true, FireOnly = only, BrushDeg = 2f }, fire: fire, aim: aim);
         }
         Go(0, false, false); Go(2, false, true); Go(4, true, true);
         Assert.Equal(LaserPaint.PaintKind, t.Strokes.Kind(0));
@@ -233,7 +233,7 @@ public class LaserTraceTests
         void Aim(int deg, bool fire, bool only = false)
         {
             float a = deg * MathF.PI / 180f;
-            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), deg, true, false, fire: fire, fireOnly: only);
+            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), deg, false, new LaserTrace.Style { Draw = true, FireOnly = only }, fire: fire);
         }
         Aim(0, false); Aim(2, false); Aim(4, true); Aim(6, true);
         Assert.Equal(4, t.Strokes.Count);
@@ -305,7 +305,7 @@ public class LaserTraceTests
         for (int k = 0; k <= 8; k++)
         {
             var p = LaserTrace.Dir(k == 4 ? rad : 0f, k * rad);
-            t.Add(p.X, p.Y, p.Z, k * 10L, draw: true, held: false);
+            t.Add(p.X, p.Y, p.Z, k * 10L, false, new LaserTrace.Style { Draw = true });
         }
         var raw = t.Strokes.Direction(4, 0);
         var smooth = t.Strokes.Direction(4, LaserTrace.SmoothReach);
@@ -318,11 +318,11 @@ public class LaserTraceTests
     public void TheBeamsWayStaysWhenItStops()
     {
         var t = new LaserTrace();
-        t.Add(0f, 0f, -1f, 0, draw: false, held: false);
+        t.Add(0f, 0f, -1f, 0, false, new LaserTrace.Style { Draw = false });
         Assert.Equal((0f, 0f, 0f), t.Moving);
-        t.Add(0f, 0.05f, -1f, 10, draw: false, held: false, smooth: false);
+        t.Add(0f, 0.05f, -1f, 10, false, new LaserTrace.Style { Draw = false, Smooth = false });
         Assert.True(t.Moving.Y > 0.99f);
-        t.Add(0f, 0.05f, -1f, 20, draw: false, held: false, smooth: false);
+        t.Add(0f, 0.05f, -1f, 20, false, new LaserTrace.Style { Draw = false, Smooth = false });
         Assert.True(t.Moving.Y > 0.99f);
     }
 
@@ -336,7 +336,7 @@ public class LaserTraceTests
             for (int k = 0; k <= 60; k++)
             {
                 var p = LaserTrace.Dir((k % 2 == 0 ? 1f : -1f) * rad, 20f * k * 0.01f * rad);
-                t.Add(p.X, p.Y, p.Z, k * 10L, draw: true, held: false, lineSmoothing: smoothing);
+                t.Add(p.X, p.Y, p.Z, k * 10L, false, new LaserTrace.Style { Draw = true, LineSmoothing = smoothing });
             }
             float worst = 0f;
             for (int i = 10; i < t.Strokes.Count; i++) worst = Math.Max(worst, MathF.Abs(t.Strokes.Point(i).Y));
@@ -348,7 +348,7 @@ public class LaserTraceTests
         for (int k = 0; k <= 30; k++)
         {
             var p = LaserTrace.Dir(0f, 600f * k * 0.01f * rad);
-            fast.Add(p.X, p.Y, p.Z, k * 10L, draw: true, held: false, lineSmoothing: 1f);
+            fast.Add(p.X, p.Y, p.Z, k * 10L, false, new LaserTrace.Style { Draw = true, LineSmoothing = 1f });
         }
         var last = fast.Strokes.Point(fast.Strokes.Count - 1);
         float lon = MathF.Atan2(last.X, -last.Z) / rad;

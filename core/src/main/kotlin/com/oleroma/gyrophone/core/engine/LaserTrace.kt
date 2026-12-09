@@ -189,36 +189,54 @@ class LaserTrace {
     var historySeen = 0L
 
     /**
-     * The beam now points at ([x], [y], [z]) (any length) at [nowMs]. While a ratchet is [held] it
-     * doesn't paint (the pose eases back then, which isn't aiming); with [clearOnPress] pressing
-     * one clears the paint, with [clearSnakeOnPress] the Snake. With [draw] it paints; turning Draw off clears the strokes. While
-     * [fire] (the display's Fire display output is sent) it paints in the Fire colours, [fireBrushDeg] wide; else
-     * while [aim] (its Aim display output) in the Aim colours, [aimBrushDeg] wide; with [fireOnly] only then.
-     * [moving] follows the beam, evened out over [SMOOTH_MS] with [smooth]. With [lineSmoothing]
-     * (0 off .. 1 strong) the paint follows a steadied beam ([steadyToward]). With [draw] each new
-     * point paints [paint] from the point before, [brushDeg] wide, its edge [soft], with [wayColors] (as
-     * [directionColor]'s) also keeping each texel's way colour, the map [mapWidth] texels round. With [snakeDeg] > 0 (Snake) the
-     * strokes are kept (even without Draw) only for the newest that many degrees: the snake's line.
+     * How the beam paints ([add]): set from the display's settings, the same object fed every frame. With [draw] it
+     * paints; turning Draw off clears the strokes. With [clearOnPress] a ratchet press clears the paint, with
+     * [clearSnakeOnPress] the Snake. With [fireOnly] it paints only while firing or aiming. [moving] follows the beam,
+     * evened out over [SMOOTH_MS] with [smooth]. With [lineSmoothing] (0 off .. 1 strong) the paint follows a steadied
+     * beam ([steadyToward]). Each new point paints from the point before, [brushDeg] wide ([fireBrushDeg] while firing,
+     * [aimBrushDeg] while aiming), its edge [soft], with [wayColors] (as [directionColor]'s) also keeping each texel's
+     * way colour, the map [mapWidth] texels round. With [snakeDeg] > 0 (Snake) the strokes are kept (even without Draw)
+     * only for the newest that many degrees: the snake's line, zipped back as [zip] sets.
      */
-    fun add(
-        x: Float, y: Float, z: Float, nowMs: Long, draw: Boolean, held: Boolean, clearOnPress: Boolean = false,
-        fire: Boolean = false, fireOnly: Boolean = false, smooth: Boolean = true, lineSmoothing: Float = 0f,
-        brushDeg: Float = 0f, snakeDeg: Float = 0f, wayColors: LongArray? = null, mapWidth: Int = LaserPaint.WIDTH, soft: Float = 0.5f,
-        aim: Boolean = false, fireBrushDeg: Float = brushDeg, aimBrushDeg: Float = brushDeg,
-        clearSnakeOnPress: Boolean = false, zip: Zip? = null,
-    ) {
+    class Style(
+        var draw: Boolean = false,
+        var clearOnPress: Boolean = false,
+        var clearSnakeOnPress: Boolean = false,
+        var fireOnly: Boolean = false,
+        var smooth: Boolean = true,
+        var lineSmoothing: Float = 0f,
+        var brushDeg: Float = 0f,
+        var fireBrushDeg: Float = brushDeg,
+        var aimBrushDeg: Float = brushDeg,
+        var soft: Float = 0.5f,
+        var wayColors: LongArray? = null,
+        var mapWidth: Int = LaserPaint.WIDTH,
+        var snakeDeg: Float = 0f,
+        var zip: Zip? = null,
+    )
+
+    /**
+     * The beam now points at ([x], [y], [z]) (any length) at [nowMs], painting as [style] sets. While a ratchet is
+     * [held] it doesn't paint (the pose eases back then, which isn't aiming). While [fire] (the display's Fire display
+     * output is sent) it paints in the Fire colours; else while [aim] (its Aim display output) in the Aim colours.
+     */
+    fun add(x: Float, y: Float, z: Float, nowMs: Long, held: Boolean, style: Style, fire: Boolean = false, aim: Boolean = false) {
+        val draw = style.draw
+        val smooth = style.smooth
+        val snakeDeg = style.snakeDeg
+        val zip = style.zip
         val pressed = held && !wasHeld
         wasHeld = held
         val snake = snakeDeg > 0f
         if (!draw && paintUsed) clearPaint() // Draw off wipes the paint (a snake goes on)
         if (!(draw || snake) && (strokes.count > 0 || paintUsed)) clear()
         // A ratchet press: the paint and the Snake each as set (without Snake the strokes aren't shown: they go with the paint).
-        if (pressed && clearOnPress && (paintUsed || !snake && strokes.count > 0)) { clearPaint(); if (!snake) clearStrokes() }
-        if (pressed && clearSnakeOnPress && snake && strokes.count > 0) clearStrokes()
+        if (pressed && style.clearOnPress && (paintUsed || !snake && strokes.count > 0)) { clearPaint(); if (!snake) clearStrokes() }
+        if (pressed && style.clearSnakeOnPress && snake && strokes.count > 0) clearStrokes()
         if (snake && zip != null) zipBack(nowMs, pressed, zip) else { zipping = false; zipWants = false }
         val l = sqrt(x * x + y * y + z * z)
         if (l > 1e-6f && !l.isNaN()) follow(x / l, y / l, z / l, nowMs, smooth)
-        if (!(draw || snake) || l < 1e-6f || held || l.isNaN() || (fireOnly && !fire && !aim)) {
+        if (!(draw || snake) || l < 1e-6f || held || l.isNaN() || (style.fireOnly && !fire && !aim)) {
             // The line ends: its last run is painted up to where it stopped.
             if (draw && !strokeGap) flushPaint()
             strokeGap = true
@@ -227,12 +245,12 @@ class LaserTrace {
         var dx = x / l
         var dy = y / l
         var dz = z / l
-        if (lineSmoothing > 0f) {
-            steadyToward(dx, dy, dz, nowMs, lineSmoothing)
+        if (style.lineSmoothing > 0f) {
+            steadyToward(dx, dy, dz, nowMs, style.lineSmoothing)
             dx = steady[0]; dy = steady[1]; dz = steady[2]
         }
         val kind = if (fire) LaserPaint.FIRE else if (aim) LaserPaint.AIM else LaserPaint.PAINT
-        val brush = when (kind) { LaserPaint.FIRE -> fireBrushDeg; LaserPaint.AIM -> aimBrushDeg; else -> brushDeg }
+        val brush = when (kind) { LaserPaint.FIRE -> style.fireBrushDeg; LaserPaint.AIM -> style.aimBrushDeg; else -> style.brushDeg }
         // A new point once the beam moved a little (or the firing or aiming started or stopped): a still beam adds nothing.
         if (!strokeGap && kind == lastKind && lastX * dx + lastY * dy + lastZ * dz > STROKE_STEP_COS) return
         val painting = draw && brush > 0f
@@ -246,8 +264,8 @@ class LaserTrace {
         }
         strokes.add(dx, dy, dz, nowMs, strokeGap, kind)
         if (painting) {
-            runHalf = brush / 2f; runKind = kind; runWays = wayColors; runReach = if (smooth) SMOOTH_REACH else 0
-            runWidth = mapWidth; runSoft = soft
+            runHalf = brush / 2f; runKind = kind; runWays = style.wayColors; runReach = if (smooth) SMOOTH_REACH else 0
+            runWidth = style.mapWidth; runSoft = style.soft
             val b = strokes.count - 1
             if (strokeGap || !runOpen) {
                 // A line starts: a dot here, and the run from it.

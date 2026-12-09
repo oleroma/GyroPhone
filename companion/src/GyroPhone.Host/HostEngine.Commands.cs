@@ -575,29 +575,25 @@ public sealed partial class HostEngine
     /// at once), with its compass readings and each gyro sample when they want those, and they go into the overlay ring
     /// (<see cref="OverlayHost"/>). Off: the phone stops sending them.
     /// </summary>
-    public void SetOverlay(bool on, bool compass = false, bool samples = false, bool keys = false)
+    public void SetOverlay(OverlayAsks asks)
     {
+        if (!asks.Has(OverlayAsks.Pose)) asks = OverlayAsks.None;
         using (Lock(ByUi))
         {
-            compass &= on;
-            samples &= on;
-            keys &= on;
-            if (keys != _overlayKeys)
+            var changed = asks ^ _overlay;
+            _overlay = asks;
+            if (changed.Has(OverlayAsks.Keys))
             {
                 // TEST_MODE carries it (HOST_STATUS has no room): told at once, an "off" a few times.
-                _overlayKeys = keys;
                 _testModeOffRepeats = TestModeFlagsNow() == 0 ? 3 : 0;
                 if (_sessions.Active is { } k) SendTestMode(k);
             }
-            if (on == _overlayOn && compass == _overlayCompass && samples == _overlaySamples) return;
-            if (on != _overlayOn)
+            if (!changed.Has(OverlayAsks.Pose | OverlayAsks.Compass | OverlayAsks.Samples)) return;
+            if (changed.Has(OverlayAsks.Pose))
             {
-                _overlayInbox.Mark(OverlayInbox.Kind.Clear, _clock.NowUs, flag: !on);
+                _overlayInbox.Mark(OverlayInbox.Kind.Clear, _clock.NowUs, flag: !asks.Has(OverlayAsks.Pose));
                 _overlayQueued = true;
             }
-            _overlayOn = on;
-            _overlayCompass = compass;
-            _overlaySamples = samples;
             if (_sessions.Active is { } a) SendStatus(a, _clock.NowUs);
         }
     }

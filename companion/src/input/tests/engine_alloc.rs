@@ -14,7 +14,7 @@ use common::harness::{paired, phone1_key, FakeClock, PlainProtector, PHONE1_ID};
 use common::phone::FakePhone;
 use common::range_n;
 use gp_input::codec::{self, LinkInfo};
-use gp_input::engine::{EngineOptions, HostEngine, NullHooks};
+use gp_input::engine::{EngineOptions, HostEngine, NullHooks, OverlayAsks};
 use gp_input::mapping::{Ds4Frame, InjectEvent, X360Frame};
 use gp_input::ports::{KeyMouseSink, NullHostEvents, PadSink, PairPrompt, SinkError};
 use gp_input::reports::Ds4Motion;
@@ -194,7 +194,7 @@ fn run_and_measure(diagnostics: bool, mode: u8) -> (u64, String) {
     );
     engine.attach_sender(sender.clone());
     engine.set_recorder(Some(InputRecorder::new()));
-    engine.set_overlay(true, true, true, true);
+    engine.set_overlay(OverlayAsks::of(true, true, true, true));
 
     let mut phone = FakePhone::paired(PHONE1_ID, "OnePlus 15", phone1_key(), "192.168.1.50:40000");
     let hello = phone.hello(None);

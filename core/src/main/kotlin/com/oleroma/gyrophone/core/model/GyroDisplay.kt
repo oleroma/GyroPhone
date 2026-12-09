@@ -361,7 +361,7 @@ data class GyroDisplay(
         )
     }
 
-    /** The Snake's zip back as [com.oleroma.gyrophone.core.engine.LaserTrace.add] takes it, or null when off. */
+    /** The Snake's zip back as [com.oleroma.gyrophone.core.engine.LaserTrace.Style] takes it, or null when off. */
     val snakeZip: com.oleroma.gyrophone.core.engine.LaserTrace.Zip?
         get() = if (!laserSnakeZipAlways && !laserSnakeZipRatchet) null
         else com.oleroma.gyrophone.core.engine.LaserTrace.Zip(

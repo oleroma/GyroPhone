@@ -113,7 +113,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _overlayWake = new EventWaitHandle(false, EventResetMode.AutoReset, SplitNames.OverlayWake);
         // A build without the Rust input program (made where Rust isn't installed) runs the original one whatever was chosen.
         _input = new InputClient(_exePath, _log.Write, inputArgs, uiSettings.RustInput && RustInput.InThisBuild);
-        _overlays = new OverlayHost(uiSettings, _region, _overlayWake, (on, compass, samples, keys) => In.SetOverlay(on, compass, samples, keys), _clock);
+        _overlays = new OverlayHost(uiSettings, _region, _overlayWake, asks => In.SetOverlay(asks), _clock);
         if (fresh) _overlays.MarkDirty();
         _debug = new DebugTrace(() => _clock.NowUs, queue: _region.Debug);
         _pairing = new Pairing(this);

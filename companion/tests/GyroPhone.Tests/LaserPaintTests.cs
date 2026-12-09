@@ -95,9 +95,9 @@ public class LaserPaintTests
     public void TraceStampsItsStrokes()
     {
         var t = new LaserTrace();
-        t.Add(0f, 0f, -1f, 0, true, false, brushDeg: 4f);
+        t.Add(0f, 0f, -1f, 0, false, new LaserTrace.Style { Draw = true, BrushDeg = 4f });
         var e = At(10f);
-        t.Add(e.X, e.Y, e.Z, 10, true, false, brushDeg: 4f);
+        t.Add(e.X, e.Y, e.Z, 10, false, new LaserTrace.Style { Draw = true, BrushDeg = 4f });
         var p = t.Paint!;
         Assert.True(Amount(p, At(5f)) > 0.9f);
         t.Clear();
@@ -111,11 +111,11 @@ public class LaserPaintTests
         for (int i = 0; i <= 30; i++)
         {
             var d = At(i);
-            t.Add(d.X, d.Y, d.Z, i, false, false, snakeDeg: 10f);
+            t.Add(d.X, d.Y, d.Z, i, false, new LaserTrace.Style { Draw = false, SnakeDeg = 10f });
         }
         Assert.Null(t.Paint);
         Assert.Equal(10f, t.Strokes.BehindNewest(0), 0.6f);
-        t.Add(0f, 0f, -1f, 40, false, false);
+        t.Add(0f, 0f, -1f, 40, false, new LaserTrace.Style { Draw = false });
         Assert.Equal(0, t.Strokes.Count);
     }
 }

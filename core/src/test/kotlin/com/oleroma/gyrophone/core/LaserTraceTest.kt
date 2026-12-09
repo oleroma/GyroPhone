@@ -103,10 +103,10 @@ class LaserTraceTest {
 
     @Test fun strokesKeepAPointOnlyWhenTheBeamMoves() {
         val t = LaserTrace()
-        t.add(0f, 0f, -1f, 0, draw = true, held = false)
-        t.add(0f, 0f, -1f, 10, draw = true, held = false)
+        t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = true))
+        t.add(0f, 0f, -1f, 10, held = false, style = LaserTrace.Style(draw = true))
         assertEquals(1, t.strokes.count)
-        t.add(0.1f, 0f, -1f, 20, draw = true, held = false)
+        t.add(0.1f, 0f, -1f, 20, held = false, style = LaserTrace.Style(draw = true))
         assertEquals(2, t.strokes.count)
         assertTrue(t.strokes.gap(0))
         assertFalse(t.strokes.gap(1))
@@ -114,8 +114,8 @@ class LaserTraceTest {
 
     @Test fun aClearAskedFromElsewhereWaitsForTheTracesThread() {
         val t = LaserTrace()
-        t.add(0f, 0f, -1f, 0, draw = true, held = false)
-        t.add(0.1f, 0f, -1f, 20, draw = true, held = false)
+        t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = true))
+        t.add(0.1f, 0f, -1f, 20, held = false, style = LaserTrace.Style(draw = true))
         val v = t.version
         t.requestClear()
         assertEquals(2, t.strokes.count)
@@ -150,7 +150,7 @@ class LaserTraceTest {
             val lat = if (k == 4) 1f * rad else 0f
             val p = FloatArray(3)
             LaserTrace.dir(lat, lon, p)
-            t.add(p[0], p[1], p[2], k * 10L, draw = true, held = false, smooth = true)
+            t.add(p[0], p[1], p[2], k * 10L, held = false, style = LaserTrace.Style(draw = true, smooth = true))
         }
         val raw = FloatArray(3)
         t.strokes.direction(4, 0, raw)
@@ -172,7 +172,7 @@ class LaserTraceTest {
                 val lon = speedDegPerS * k * 0.01f * rad
                 val lat = (if (k % 2 == 0) 1f else -1f) * rad
                 LaserTrace.dir(lat, lon, p)
-                t.add(p[0], p[1], p[2], k * 10L, draw = true, held = false, lineSmoothing = lineSmoothing)
+                t.add(p[0], p[1], p[2], k * 10L, held = false, style = LaserTrace.Style(draw = true, lineSmoothing = lineSmoothing))
             }
             for (i in 10 until t.strokes.count) {
                 t.strokes.point(i, p)
@@ -187,7 +187,7 @@ class LaserTraceTest {
         val p = FloatArray(3)
         for (k in 0..30) {
             LaserTrace.dir(0f, 600f * k * 0.01f * rad, p)
-            t.add(p[0], p[1], p[2], k * 10L, draw = true, held = false, lineSmoothing = 1f)
+            t.add(p[0], p[1], p[2], k * 10L, held = false, style = LaserTrace.Style(draw = true, lineSmoothing = 1f))
         }
         t.strokes.point(t.strokes.count - 1, p)
         val lon = kotlin.math.atan2(p[0], -p[2]) / rad
@@ -196,40 +196,40 @@ class LaserTraceTest {
 
     @Test fun theBeamsWayStaysWhenItStops() {
         val t = LaserTrace()
-        t.add(0f, 0f, -1f, 0, draw = false, held = false)
+        t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = false))
         assertArrayEquals(floatArrayOf(0f, 0f, 0f), t.moving, 0f)
-        t.add(0f, 0.05f, -1f, 10, draw = false, held = false, smooth = false)
+        t.add(0f, 0.05f, -1f, 10, held = false, style = LaserTrace.Style(draw = false, smooth = false))
         assertTrue(t.moving[1] > 0.99f)
-        t.add(0f, 0.05f, -1f, 20, draw = false, held = false, smooth = false)
+        t.add(0f, 0.05f, -1f, 20, held = false, style = LaserTrace.Style(draw = false, smooth = false))
         assertTrue(t.moving[1] > 0.99f)
         // Smoothed, a sudden turn right takes a moment.
-        t.add(0.05f, 0.05f, -1f, 30, draw = false, held = false, smooth = true)
+        t.add(0.05f, 0.05f, -1f, 30, held = false, style = LaserTrace.Style(draw = false, smooth = true))
         assertTrue(t.moving[0] > 0.1f && t.moving[1] > 0.1f)
     }
 
     @Test fun drawOffOrClearWipesTheStrokes() {
         val t = LaserTrace()
-        t.add(0f, 0f, -1f, 0, draw = true, held = false)
-        t.add(1f, 0f, 0f, 10, draw = true, held = false)
+        t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = true))
+        t.add(1f, 0f, 0f, 10, held = false, style = LaserTrace.Style(draw = true))
         assertEquals(2, t.strokes.count)
         val v = t.version
-        t.add(1f, 0f, 0f, 20, draw = false, held = false)
+        t.add(1f, 0f, 0f, 20, held = false, style = LaserTrace.Style(draw = false))
         assertEquals(0, t.strokes.count)
         assertTrue(t.version > v)
-        t.add(0f, 0f, -1f, 30, draw = true, held = false)
+        t.add(0f, 0f, -1f, 30, held = false, style = LaserTrace.Style(draw = true))
         t.clear()
         assertEquals(0, t.strokes.count)
     }
 
     @Test fun heldRatchetDoesntPaintAndBreaksTheLine() {
         val t = LaserTrace()
-        t.add(0f, 0f, -1f, 0, draw = true, held = false)
-        t.add(1f, 0f, 0f, 5, draw = true, held = true)
+        t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = true))
+        t.add(1f, 0f, 0f, 5, held = true, style = LaserTrace.Style(draw = true))
         assertEquals(1, t.strokes.count) // kept without Clear on ratchet
-        t.add(1f, 0f, 0f, 6, draw = true, held = false)
-        t.add(1f, 0f, 0f, 10, draw = true, held = true, clearOnPress = true)
+        t.add(1f, 0f, 0f, 6, held = false, style = LaserTrace.Style(draw = true))
+        t.add(1f, 0f, 0f, 10, held = true, style = LaserTrace.Style(draw = true, clearOnPress = true))
         assertEquals(0, t.strokes.count) // a ratchet press clears the drawing
-        t.add(1f, 0f, 0f, 20, draw = true, held = false)
+        t.add(1f, 0f, 0f, 20, held = false, style = LaserTrace.Style(draw = true))
         assertEquals(1, t.strokes.count)
         assertTrue(t.strokes.gap(0))
     }
@@ -237,18 +237,18 @@ class LaserTraceTest {
     @Test fun ratchetClearsPaintAndSnakeEachAsSet() {
         fun painted(): LaserTrace {
             val t = LaserTrace()
-            t.add(0f, 0f, -1f, 0, draw = true, held = false, brushDeg = 4f, snakeDeg = 90f)
-            t.add(0.2f, 0f, -1f, 5, draw = true, held = false, brushDeg = 4f, snakeDeg = 90f)
+            t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = true, brushDeg = 4f, snakeDeg = 90f))
+            t.add(0.2f, 0f, -1f, 5, held = false, style = LaserTrace.Style(draw = true, brushDeg = 4f, snakeDeg = 90f))
             return t
         }
         // Paint only: the Snake stays.
         val a = painted()
-        a.add(0.2f, 0f, -1f, 10, draw = true, held = true, clearOnPress = true, brushDeg = 4f, snakeDeg = 90f)
+        a.add(0.2f, 0f, -1f, 10, held = true, style = LaserTrace.Style(draw = true, clearOnPress = true, brushDeg = 4f, snakeDeg = 90f))
         assertEquals(2, a.strokes.count)
         // Snake only: its strokes go.
         val b = painted()
         val v = b.version
-        b.add(0.2f, 0f, -1f, 10, draw = true, held = true, brushDeg = 4f, snakeDeg = 90f, clearSnakeOnPress = true)
+        b.add(0.2f, 0f, -1f, 10, held = true, style = LaserTrace.Style(draw = true, brushDeg = 4f, snakeDeg = 90f, clearSnakeOnPress = true))
         assertEquals(0, b.strokes.count)
         assertTrue(b.version > v)
     }
@@ -322,7 +322,7 @@ class CameraTurnTest {
         val t = LaserTrace()
         fun go(deg: Int, fire: Boolean, aim: Boolean, only: Boolean = false) {
             val a = Math.toRadians(deg.toDouble()).toFloat()
-            t.add(kotlin.math.sin(a), 0f, -kotlin.math.cos(a), deg.toLong(), draw = true, held = false, fire = fire, aim = aim, fireOnly = only, brushDeg = 2f)
+            t.add(kotlin.math.sin(a), 0f, -kotlin.math.cos(a), deg.toLong(), held = false, style = LaserTrace.Style(draw = true, fireOnly = only, brushDeg = 2f), fire = fire, aim = aim)
         }
         go(0, false, false); go(2, false, true); go(4, true, true)
         assertEquals(com.oleroma.gyrophone.core.engine.LaserPaint.PAINT, t.strokes.kind(0))
@@ -339,7 +339,7 @@ class CameraTurnTest {
         val t = LaserTrace()
         fun aim(deg: Int, fire: Boolean, only: Boolean = false) {
             val a = Math.toRadians(deg.toDouble()).toFloat()
-            t.add(kotlin.math.sin(a), 0f, -kotlin.math.cos(a), deg.toLong(), draw = true, held = false, fire = fire, fireOnly = only)
+            t.add(kotlin.math.sin(a), 0f, -kotlin.math.cos(a), deg.toLong(), held = false, style = LaserTrace.Style(draw = true, fireOnly = only), fire = fire)
         }
         aim(0, false); aim(2, false); aim(4, true); aim(6, true)
         assertEquals(4, t.strokes.count)

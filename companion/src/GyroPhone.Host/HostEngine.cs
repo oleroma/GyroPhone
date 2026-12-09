@@ -224,7 +224,7 @@ public sealed partial class HostEngine
     private bool _injectFailed;
 
     // Phone overlay: asked for in HOST_STATUS while on (the companion's overlays say what they want, SetOverlay).
-    private bool _overlayOn, _overlayCompass, _overlaySamples, _overlayKeys;
+    private OverlayAsks _overlay;
     // "Measure buttons" (PRESS_TIME).
     private readonly PressLatency _press = new();
     private bool MeasuringButtons => _settings.MeasureButtons;

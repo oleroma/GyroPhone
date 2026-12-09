@@ -236,89 +236,94 @@ class PadTouches(
         if (c.swipes) ui.swipeDown(pointer, c, x, y)
     }
 
-    /**
-     * Finger [pointer], already down, is now at [x], [y] ([moved] since the last event) or lifted (not [pressed]).
-     * A lift that is [cancelled] (Android judged it a palm) or part of a [systemCancel] is no tap.
-     */
-    fun change(pointer: Long, x: Float, y: Float, moved: Boolean, pressed: Boolean, at: Long, cancelled: Boolean, systemCancel: Boolean) {
+    /** Finger [pointer], already down, made [step] at [x], [y]. */
+    fun change(pointer: Long, x: Float, y: Float, step: TouchStep, at: Long) {
         extras[pointer]?.let { list ->
-            for (e in list) changeBehind(e, x, y, moved, pressed, at, cancelled)
-            if (!pressed) extras.remove(pointer)
+            for (e in list) changeBehind(e, x, y, step, at)
+            if (!step.down) extras.remove(pointer)
         }
         if (pointer in curveOwner) {
-            if (!pressed) {
-                curveOwner.remove(pointer)
-                ui.curveUp(pointer, at, systemCancel || cancelled)
-            } else if (moved) {
-                ui.curveMove(pointer, x, y)
+            when (step) {
+                TouchStep.MOVED -> ui.curveMove(pointer, x, y)
+                TouchStep.STILL -> {}
+                TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> {
+                    curveOwner.remove(pointer)
+                    ui.curveUp(pointer, at, cancelled = step != TouchStep.LIFTED)
+                }
             }
             return
         }
         when {
-            pointer in padOwner -> changePad(pointer, x, y, moved, pressed, at, cancelled)
-            pointer in buttonFingers -> changeButton(pointer, x, y, moved, pressed, at, cancelled)
-            pointer in cornerOwner -> if (!pressed) liftCorner(pointer, x, y, cancelled)
-            else -> changeStick(pointer, x, y, moved, pressed)
+            pointer in padOwner -> changePad(pointer, x, y, step, at)
+            pointer in buttonFingers -> changeButton(pointer, x, y, step, at)
+            pointer in cornerOwner -> if (!step.down) liftCorner(pointer, x, y, tap = step == TouchStep.LIFTED)
+            else -> changeStick(pointer, x, y, step)
         }
-        if (!pressed) {
-            untrack(pointer)
-        } else if (moved) {
-            fingers[pointer]?.let { track(pointer, it, x, y, at, landing = false) }
+        when (step) {
+            TouchStep.MOVED -> fingers[pointer]?.let { track(pointer, it, x, y, at, landing = false) }
+            TouchStep.STILL -> {}
+            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> untrack(pointer)
         }
     }
 
     /** A control behind the front one moves with the finger, or lets go with it. */
-    private fun changeBehind(e: Extra, x: Float, y: Float, moved: Boolean, pressed: Boolean, at: Long, cancelled: Boolean) {
+    private fun changeBehind(e: Extra, x: Float, y: Float, step: TouchStep, at: Long) {
         if (e.control.kind == TouchKind.BUTTON) {
             if (e.pointer !in buttonFingers) return
-            if (!pressed) {
-                buttonFingers.remove(e.pointer)
-                if (cancelled) engine.buttonCancel(e.pointer) else engine.buttonUp(e.pointer)
-            } else if (moved) {
-                engine.buttonMove(e.pointer, x, y, at)
+            when (step) {
+                TouchStep.MOVED -> engine.buttonMove(e.pointer, x, y, at)
+                TouchStep.STILL -> {}
+                TouchStep.LIFTED -> { buttonFingers.remove(e.pointer); engine.buttonUp(e.pointer) }
+                TouchStep.PALM, TouchStep.TAKEN -> { buttonFingers.remove(e.pointer); engine.buttonCancel(e.pointer) }
             }
             return
         }
-        if (!pressed) {
-            extraSticks.remove(e.control.id)
-            releaseStick(e.control.id)
-        } else if (moved) {
-            deflect(e.control, x, y)
+        when (step) {
+            TouchStep.MOVED -> deflect(e.control, x, y)
+            TouchStep.STILL -> {}
+            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> {
+                extraSticks.remove(e.control.id)
+                releaseStick(e.control.id)
+            }
         }
     }
 
-    private fun changePad(pointer: Long, x: Float, y: Float, moved: Boolean, pressed: Boolean, at: Long, cancelled: Boolean) {
-        if (!pressed) {
-            padOwner.remove(pointer)
-            if (cancelled) engine.touchpadCancel(pointer) else engine.touchpadUp(pointer)
-        } else if (moved) {
-            engine.touchpadMove(pointer, x, y, at)
+    private fun changePad(pointer: Long, x: Float, y: Float, step: TouchStep, at: Long) {
+        when (step) {
+            TouchStep.MOVED -> engine.touchpadMove(pointer, x, y, at)
+            TouchStep.STILL -> {}
+            TouchStep.LIFTED -> { padOwner.remove(pointer); engine.touchpadUp(pointer) }
+            TouchStep.PALM, TouchStep.TAKEN -> { padOwner.remove(pointer); engine.touchpadCancel(pointer) }
         }
     }
 
-    private fun changeButton(pointer: Long, x: Float, y: Float, moved: Boolean, pressed: Boolean, at: Long, cancelled: Boolean) {
-        if (!pressed) {
-            buttonFingers.remove(pointer)
-            ui.swipeUp(pointer)
-            if (cancelled) engine.buttonCancel(pointer) else engine.buttonUp(pointer)
-        } else if (moved) {
-            engine.buttonMove(pointer, x, y, at)
-            ui.swipeMove(pointer, x, y)
+    private fun changeButton(pointer: Long, x: Float, y: Float, step: TouchStep, at: Long) {
+        when (step) {
+            TouchStep.MOVED -> {
+                engine.buttonMove(pointer, x, y, at)
+                ui.swipeMove(pointer, x, y)
+            }
+            TouchStep.STILL -> {}
+            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> {
+                buttonFingers.remove(pointer)
+                ui.swipeUp(pointer)
+                if (step == TouchStep.LIFTED) engine.buttonUp(pointer) else engine.buttonCancel(pointer)
+            }
         }
     }
 
-    /** A tap: pressed and released on the corner without the other corner (no chord), and no chord fired since. */
-    private fun liftCorner(pointer: Long, x: Float, y: Float, cancelled: Boolean) {
+    /** A [tap]: pressed and released on the corner without the other corner (no chord), and no chord fired since. */
+    private fun liftCorner(pointer: Long, x: Float, y: Float, tap: Boolean) {
         val id = cornerOwner.remove(pointer) ?: return
-        if (!cancelled && !chordFired() && cornerOwner.isEmpty() && onCorner(id, x, y)) ui.cornerTapped(id)
+        if (tap && !chordFired() && cornerOwner.isEmpty() && onCorner(id, x, y)) ui.cornerTapped(id)
     }
 
-    private fun changeStick(pointer: Long, x: Float, y: Float, moved: Boolean, pressed: Boolean) {
+    private fun changeStick(pointer: Long, x: Float, y: Float, step: TouchStep) {
         val stickId = stickOwner[pointer] ?: return
-        if (!pressed) {
-            dropStick(pointer)
-        } else if (moved) {
-            controls.firstOrNull { it.id == stickId }?.let { deflect(it, x, y) }
+        when (step) {
+            TouchStep.MOVED -> controls.firstOrNull { it.id == stickId }?.let { deflect(it, x, y) }
+            TouchStep.STILL -> {}
+            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> dropStick(pointer)
         }
     }
 
@@ -486,4 +491,36 @@ class PadTouches(
         var resume = false
     }
 
+}
+
+/** What a finger already down did in one touch event ([PadTouches.change]). */
+enum class TouchStep {
+    /** Still down, and moved since the last event. */
+    MOVED,
+
+    /** Still down where it was. */
+    STILL,
+
+    /** Lifted: a tap where it lands on a tap target. */
+    LIFTED,
+
+    /** Lifted, but Android judged it unintended (a palm): no tap. */
+    PALM,
+
+    /** The system took every finger (a three-finger screenshot gesture): no tap. */
+    TAKEN,
+    ;
+
+    /** The finger is still on the screen. */
+    val down get() = this == MOVED || this == STILL
+
+    companion object {
+        /** The step of a finger [pressed] (and [moved]) or lifted, the lift a [palm] or [taken] by the system. */
+        fun of(pressed: Boolean, moved: Boolean, palm: Boolean, taken: Boolean) = when {
+            pressed -> if (moved) MOVED else STILL
+            taken -> TAKEN
+            palm -> PALM
+            else -> LIFTED
+        }
+    }
 }

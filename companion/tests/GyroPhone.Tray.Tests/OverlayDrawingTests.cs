@@ -217,8 +217,7 @@ internal static class Scene
             {
                 float a = i * 0.02f, b = i * 0.01f;
                 var d = LaserTrace.Unit(MathF.Sin(a), MathF.Sin(b), -MathF.Cos(a) * MathF.Cos(b));
-                trace.Add(d.X, d.Y, d.Z, 9_000 + i * 16, s.LaserDraw, false, fire: i is > 10 and < 20, aim: i > 30, brushDeg: 3f,
-                    snakeDeg: s.LaserSnake ? s.LaserSnakeDeg : 0f);
+                trace.Add(d.X, d.Y, d.Z, 9_000 + i * 16, false, new LaserTrace.Style { Draw = s.LaserDraw, BrushDeg = 3f, SnakeDeg = s.LaserSnake ? s.LaserSnakeDeg : 0f }, fire: i is > 10 and < 20, aim: i > 30);
             }
         }
         if (hits)

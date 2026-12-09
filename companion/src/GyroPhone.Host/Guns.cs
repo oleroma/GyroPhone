@@ -11,9 +11,13 @@ public static class Guns
     /// <summary>A round scope along the barrel at height Y, from Front to Back (z), its tube Radius, its objective Bell.</summary>
     public sealed record Scope(float Y, float Front, float Back, float Radius, float Bell);
 
-    /// <summary>One gun. Boxes: centre x, y, z and half sizes. PivotZ: what it pitches about (the shoulder, or the wrist for a pistol).</summary>
+    /// <summary>
+    /// One gun. Boxes: centre x, y, z and half sizes. PivotZ: what it pitches about (the shoulder, or the wrist for a
+    /// pistol). SlideBack: how far its slide (or pump) runs back at full kick, on the PC's real gun.
+    /// </summary>
     public sealed record Gun(string Key, string Name, float[] Boxes, float MuzzleZ, float Bore, float Flash,
-        CrosshairKick.Recoil Recoil, int Rpm, Scope? Scope, float PivotZ = 0.6f, float SpreadDeg = 1f, int Pellets = 1)
+        CrosshairKick.Recoil Recoil, int Rpm, Scope? Scope, float PivotZ = 0.6f, float SpreadDeg = 1f, int Pellets = 1,
+        float SlideBack = 0.04f)
     {
         /// <summary>Scale to fit: its own frame is shown this many times bigger, its middle (z) at the assault rifle's.</summary>
         public float Fit { get; private set; } = 1f;
@@ -61,7 +65,7 @@ public static class Guns
         ],
         MuzzleZ: -0.46f, Bore: 0.012f, Flash: 0.12f,
         Recoil: new CrosshairKick.Recoil(18f, 35f, 120f, 220f, 0.1f, 16f),
-        Rpm: 400, Scope: null, PivotZ: 0.15f, SpreadDeg: 1.5f);
+        Rpm: 400, Scope: null, PivotZ: 0.15f, SpreadDeg: 1.5f, SlideBack: 0.07f);
 
     public static readonly Gun SMG = new(
         "smg", "SMG",
@@ -146,7 +150,7 @@ public static class Guns
         ],
         MuzzleZ: -0.85f, Bore: 0.034f, Flash: 0.36f,
         Recoil: new CrosshairKick.Recoil(30f, 80f, 240f, 450f, 0.22f, 18f),
-        Rpm: 80, Scope: new Scope(0.12f, -0.1f, 0.22f, 0.048f, 0.067f), PivotZ: 0.6f, SpreadDeg: 4f, Pellets: 8);
+        Rpm: 80, Scope: new Scope(0.12f, -0.1f, 0.22f, 0.048f, 0.067f), PivotZ: 0.6f, SpreadDeg: 4f, Pellets: 8, SlideBack: 0.08f);
 
     public static readonly Gun Sniper = new(
         "sniper", "Sniper",

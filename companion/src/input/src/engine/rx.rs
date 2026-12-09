@@ -210,7 +210,7 @@ impl Inner {
     /// Overlay data: copied as it came for the companion's overlay side, which does the rest. While the
     /// controller's gyro is on, the phone's overlay goes through its gate first.
     pub(super) fn on_overlay_packet(&mut self, ptype: u8, plain: &[u8], now_us: i64) {
-        if !self.overlay_on {
+        if !self.overlay.pose {
             return;
         }
         let rx_ms = self.clock.tick_ms();

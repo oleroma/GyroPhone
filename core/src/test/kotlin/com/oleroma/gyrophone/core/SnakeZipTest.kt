@@ -12,13 +12,13 @@ class SnakeZipTest {
     private fun swept(t: LaserTrace, zip: LaserTrace.Zip?, until: Long = 600L) {
         for (ms in 0..until step 5) {
             val a = Math.toRadians(ms / 10.0).toFloat()
-            t.add(sin(a), 0f, -cos(a), ms, draw = false, held = false, snakeDeg = 180f, zip = zip)
+            t.add(sin(a), 0f, -cos(a), ms, held = false, style = LaserTrace.Style(draw = false, snakeDeg = 180f, zip = zip))
         }
     }
 
     private fun still(t: LaserTrace, zip: LaserTrace.Zip?, from: Long, to: Long, held: Boolean = false) {
         val a = Math.toRadians(60.0).toFloat()
-        for (ms in from..to step 5) t.add(sin(a), 0f, -cos(a), ms, draw = false, held = held, snakeDeg = 180f, zip = zip)
+        for (ms in from..to step 5) t.add(sin(a), 0f, -cos(a), ms, held = held, style = LaserTrace.Style(draw = false, snakeDeg = 180f, zip = zip))
     }
 
     @Test fun continuousTheTailAlwaysRunsTowardTheHead() {
@@ -73,7 +73,7 @@ class SnakeZipTest {
         // Moving on: the line grows from where the head was, with no line back to the old tail.
         for (ms in 1005L..1200L step 5) {
             val a = Math.toRadians(60.0 + (ms - 1000) / 10.0).toFloat()
-            t.add(sin(a), 0f, -cos(a), ms, draw = false, held = false, snakeDeg = 180f, zip = zip)
+            t.add(sin(a), 0f, -cos(a), ms, held = false, style = LaserTrace.Style(draw = false, snakeDeg = 180f, zip = zip))
         }
         assertEquals(20f, t.strokes.behindNewest(0), 0.6f)
     }

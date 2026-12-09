@@ -14,7 +14,7 @@ use common::fakes::FakePcPad;
 use common::harness::{paired, FakeClock, PlainProtector};
 use common::{hex, unhex};
 use gp_input::crypto::P256;
-use gp_input::engine::{EngineOptions, HostEngine, NullHooks};
+use gp_input::engine::{EngineOptions, HostEngine, NullHooks, OverlayAsks};
 use gp_input::mapping::{Ds4Frame, InjectEvent, X360Frame};
 use gp_input::ports::{HostEvents, KeyMouseSink, PadSink, PairPrompt, SinkError};
 use gp_input::reports::Ds4Motion;
@@ -254,7 +254,7 @@ fn replay(name: &str) {
                     "set_catch_up_ms" => e.set_catch_up_ms(a[0].parse().unwrap()),
                     "set_output_mode" => e.set_output_mode(a[0].parse().unwrap()),
                     "set_environment" => e.set_environment(flag(a[0]), flag(a[1])),
-                    "set_overlay" => e.set_overlay(flag(a[0]), flag(a[1]), flag(a[2]), flag(a[3])),
+                    "set_overlay" => e.set_overlay(OverlayAsks::of(flag(a[0]), flag(a[1]), flag(a[2]), flag(a[3]))),
                     "set_pc_setup" => e.set_pc_setup(a[0].parse().unwrap()),
                     "open_pairing_window" => e.open_pairing_window(),
                     "close_pairing_window" => e.close_pairing_window(),

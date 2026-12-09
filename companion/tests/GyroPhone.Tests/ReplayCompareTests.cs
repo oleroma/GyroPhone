@@ -692,7 +692,7 @@ public class ReplayCompareTests
                     break;
                 case 6:
                     bool on = Chance(50), c = Chance(50), s = Chance(50), k = Chance(50);
-                    Call("set_overlay", $"{(on ? 1 : 0)} {(c ? 1 : 0)} {(s ? 1 : 0)} {(k ? 1 : 0)}", () => _engine.SetOverlay(on, c, s, k));
+                    Call("set_overlay", $"{(on ? 1 : 0)} {(c ? 1 : 0)} {(s ? 1 : 0)} {(k ? 1 : 0)}", () => _engine.SetOverlay(OverlayAsksWire.Of(on, c, s, k)));
                     break;
                 default:
                     byte bits = (byte)R(256);

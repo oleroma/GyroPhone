@@ -457,15 +457,15 @@ impl Inner {
         if self.network_public {
             flags |= host_status_flags::NETWORK_PUBLIC;
         }
-        if self.overlay_on {
+        if self.overlay.pose {
             flags |= host_status_flags::OVERLAY | host_status_flags::OVERLAY_TOTALS;
         }
-        if self.overlay_compass {
+        if self.overlay.compass {
             flags |= host_status_flags::OVERLAY_COMPASS;
         }
         let flags2 = (if self.settings.usb_direct { host_status_flags2::USB_DIRECT } else { 0 })
             | self.pc_setup
-            | (if self.overlay_samples { host_status_flags2::OVERLAY_SAMPLES } else { 0 })
+            | (if self.overlay.samples { host_status_flags2::OVERLAY_SAMPLES } else { 0 })
             | (if self.settings.diagnostics { host_status_flags2::PC_LOGGING } else { 0 });
         let mut p = [0u8; wire::HOST_STATUS_PLAIN];
         codec::encode_host_status(
@@ -510,7 +510,7 @@ impl Inner {
         if self.settings.diagnostics {
             flags |= test_mode_flags::PHONE_STATS | (self.diag_saves << test_mode_flags::DIAG_SAVE_SHIFT);
         }
-        if self.overlay_keys {
+        if self.overlay.keys {
             flags |= test_mode_flags::OVERLAY_KEYS;
         }
         flags

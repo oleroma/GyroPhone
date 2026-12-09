@@ -7,8 +7,7 @@ namespace GyroPhone.Tray;
 
 internal static partial class OverlayRenderer
 {
-    private static void DrawPhone(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m, float fit = 1f) =>
-        new PhonePicture(g, area, scene, settings, live, m, fit).Draw();
+    private static void DrawPhone(in PosePicture pose, float fit = 1f) => new PhonePicture(pose, fit).Draw();
 
     /// <summary>
     /// One picture of the phone overlay: the slab's size and place (from the layout and the window), how it is
@@ -37,9 +36,9 @@ internal static partial class OverlayRenderer
         /// <summary>The screen's plane, a hair in front of the slab's face.</summary>
         private readonly float zs = Thickness / 2f + 0.001f;
 
-        public PhonePicture(ICanvas g, RectangleF area, OverlayScene scene, OverlaySettings settings, bool live, float[] m, float fit)
+        public PhonePicture(in PosePicture pose, float fit)
         {
-            (this.g, this.area, this.scene, this.settings, this.live, this.m) = (g, area, scene, settings, live, m);
+            (g, area, scene, settings, live, m) = pose;
             bodyColor = Opaque(settings.Color("body"));
             layout = scene.Layout;
             f = scene.Frame;

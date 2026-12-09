@@ -236,49 +236,81 @@ public sealed class LaserTrace
     }
 
     /// <summary>
-    /// The beam now points at (x, y, z) (any length) at <paramref name="nowMs"/>. While a ratchet is
-    /// <paramref name="held"/> it doesn't paint (the pose eases back then, which isn't aiming); with
-    /// <paramref name="clearOnPress"/> pressing one clears the paint, with <paramref name="clearSnakeOnPress"/> the Snake. With <paramref name="draw"/> it
-    /// paints; turning Draw off clears the strokes. While <paramref name="fire"/> (the overlay's Fire display output is
-    /// held) it paints in the Fire colours, <paramref name="fireBrushDeg"/> wide; else while <paramref name="aim"/> (its Aim
-    /// display output) in the Aim colours, <paramref name="aimBrushDeg"/> wide (both default <paramref name="brushDeg"/>);
-    /// with <paramref name="fireOnly"/> only then. <see cref="Moving"/> follows the
-    /// beam, evened out over <see cref="SmoothMs"/> with <paramref name="smooth"/>. With <paramref name="lineSmoothing"/>
-    /// (0 off .. 1 strong) the paint follows a steadied beam (<see cref="SteadyToward"/>).
+    /// How the beam paints (<see cref="Add"/>): set from the overlay's settings, the same object fed every tick. With
+    /// Draw it paints; turning Draw off clears the strokes. With ClearOnPress a ratchet press clears the paint, with
+    /// ClearSnakeOnPress the Snake. With FireOnly it paints only while firing or aiming. <see cref="Moving"/> follows the
+    /// beam, evened out over <see cref="SmoothMs"/> with Smooth. With LineSmoothing (0 off .. 1 strong) the paint follows a
+    /// steadied beam (<see cref="SteadyToward"/>). Each new point paints BrushDeg wide (FireBrushDeg while firing,
+    /// AimBrushDeg while aiming, both default BrushDeg), its edge Soft, with WayColors keeping each texel's way colour, the
+    /// map MapWidth texels round. With SnakeDeg &gt; 0 (Snake) the strokes are kept only for the newest that many degrees,
+    /// zipped back as Zip sets. As the phone's LaserTrace.Style.
     /// </summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
-    public void Add(float x, float y, float z, long nowMs, bool draw, bool held, bool clearOnPress = false, bool fire = false, bool fireOnly = false,
-        bool smooth = true, float lineSmoothing = 0f, float brushDeg = 0f, float snakeDeg = 0f, uint[]? wayColors = null,
-        int mapWidth = LaserPaint.DefaultWidth, float soft = 0.5f, bool aim = false, float? fireBrushDeg = null, float? aimBrushDeg = null,
-        bool clearSnakeOnPress = false, Zip? zip = null)
+    public sealed class Style
+    {
+        public bool Draw { get; set; }
+        public bool ClearOnPress { get; set; }
+        public bool ClearSnakeOnPress { get; set; }
+        public bool FireOnly { get; set; }
+        public bool Smooth { get; set; } = true;
+        public float LineSmoothing { get; set; }
+        public float BrushDeg { get; set; }
+        public float? FireBrushDeg { get; set; }
+        public float? AimBrushDeg { get; set; }
+        public float Soft { get; set; } = 0.5f;
+        public uint[]? WayColors { get; set; }
+        public int MapWidth { get; set; } = LaserPaint.DefaultWidth;
+        public float SnakeDeg { get; set; }
+        public Zip? Zip { get; set; }
+
+        /// <summary>The brush for paint <paramref name="kind"/> (LaserPaint's kinds), in degrees.</summary>
+        public float BrushOf(int kind) =>
+            kind == LaserPaint.FireKind ? FireBrushDeg ?? BrushDeg : kind == LaserPaint.AimKind ? AimBrushDeg ?? BrushDeg : BrushDeg;
+    }
+
+    /// <summary>
+    /// The beam now points at (x, y, z) (any length) at <paramref name="nowMs"/>, painting as <paramref name="style"/> sets.
+    /// While a ratchet is <paramref name="held"/> it doesn't paint (the pose eases back then, which isn't aiming). While
+    /// <paramref name="fire"/> (the overlay's Fire display output is held) it paints in the Fire colours; else while
+    /// <paramref name="aim"/> (its Aim display output) in the Aim colours.
+    /// </summary>
+    public void Add(float x, float y, float z, long nowMs, bool held, Style style, bool fire = false, bool aim = false)
     {
         bool pressed = held && !_wasHeld;
         _wasHeld = held;
-        bool snake = snakeDeg > 0f;
-        if (!draw && _paintUsed) ClearPaint(); // Draw off wipes the paint (a snake goes on)
-        if (!(draw || snake) && (Strokes.Count > 0 || _paintUsed)) Clear();
-        // A ratchet press: the paint and the Snake each as set.
-        // (Without Snake the strokes aren't shown: they go with the paint.)
-        if (pressed && clearOnPress && (_paintUsed || !snake && Strokes.Count > 0)) { ClearPaint(); if (!snake) ClearStrokes(); }
-        if (pressed && clearSnakeOnPress && snake && Strokes.Count > 0) ClearStrokes();
-        if (snake && zip is { } zp) ZipBack(nowMs, pressed, zp);
+        bool snake = style.SnakeDeg > 0f;
+        ClearAsSet(style, pressed, snake);
+        if (snake && style.Zip is { } zp) ZipBack(nowMs, pressed, zp);
         else { _zipping = false; ZipWants = false; }
         float l = MathF.Sqrt(x * x + y * y + z * z);
-        if (l > 1e-6f && float.IsFinite(l)) Follow(x / l, y / l, z / l, nowMs, smooth);
-        if (!(draw || snake) || l < 1e-6f || held || !float.IsFinite(l) || (fireOnly && !fire && !aim))
+        if (l > 1e-6f && float.IsFinite(l)) Follow(x / l, y / l, z / l, nowMs, style.Smooth);
+        if (!(style.Draw || snake) || l < 1e-6f || held || !float.IsFinite(l) || (style.FireOnly && !fire && !aim))
         {
             _strokeGap = true;
             return;
         }
-        float dx = x / l, dy = y / l, dz = z / l;
-        if (lineSmoothing > 0f) (dx, dy, dz) = SteadyToward(dx, dy, dz, nowMs, lineSmoothing);
-        int kind = fire ? LaserPaint.FireKind : aim ? LaserPaint.AimKind : LaserPaint.PaintKind;
-        float brush = kind == LaserPaint.FireKind ? fireBrushDeg ?? brushDeg : kind == LaserPaint.AimKind ? aimBrushDeg ?? brushDeg : brushDeg;
+        AddPoint(x / l, y / l, z / l, nowMs, style, fire ? LaserPaint.FireKind : aim ? LaserPaint.AimKind : LaserPaint.PaintKind);
+    }
+
+    /// <summary>Draw off wipes the paint (a Snake goes on); a ratchet <paramref name="pressed"/> clears the paint and the Snake each as set.</summary>
+    private void ClearAsSet(Style style, bool pressed, bool snake)
+    {
+        if (!style.Draw && _paintUsed) ClearPaint();
+        if (!(style.Draw || snake) && (Strokes.Count > 0 || _paintUsed)) Clear();
+        // (Without Snake the strokes aren't shown: they go with the paint.)
+        if (pressed && style.ClearOnPress && (_paintUsed || !snake && Strokes.Count > 0)) { ClearPaint(); if (!snake) ClearStrokes(); }
+        if (pressed && style.ClearSnakeOnPress && snake && Strokes.Count > 0) ClearStrokes();
+    }
+
+    /// <summary>The beam at unit (dx, dy, dz) paints in <paramref name="kind"/>'s colours: a new point once it moved a little.</summary>
+    private void AddPoint(float dx, float dy, float dz, long nowMs, Style style, int kind)
+    {
+        if (style.LineSmoothing > 0f) (dx, dy, dz) = SteadyToward(dx, dy, dz, nowMs, style.LineSmoothing);
         // A new point once the beam moved a little (or the firing or aiming started or stopped): a still beam adds nothing.
         if (!_strokeGap && kind == _lastKind && _lastX * dx + _lastY * dy + _lastZ * dz > StrokeStepCos) return;
         Strokes.Add(dx, dy, dz, nowMs, _strokeGap, kind);
-        if (draw && brush > 0f) StampNewest(brush / 2f, kind, wayColors, smooth ? SmoothReach : 0, mapWidth, soft);
-        if (snake) Strokes.Cut(snakeDeg);
+        float brush = style.BrushOf(kind);
+        if (style.Draw && brush > 0f) StampNewest(brush / 2f, kind, style.WayColors, style.Smooth ? SmoothReach : 0, style.MapWidth, style.Soft);
+        if (style.SnakeDeg > 0f) Strokes.Cut(style.SnakeDeg);
         // The beam moves again: a zip back ends and the Snake grows from its head.
         _zipping = false;
         _strokeGap = false;
