@@ -53,7 +53,7 @@ public class EngineLockTests
         // A STATE with the left button that no Flush hands off, then the phone goes quiet: the release after
         // silence drops the pending STATE, and Fire still shows what the phone sent last (as before the view).
         h.Send(phone, phone.State(f => f.MouseButtons = 1), flush: false);
-        h.Tick(Wire.ReleaseTimeoutMs + 50);
+        h.Tick(Wire.HoldThroughGapMs + 50);
         Assert.True(h.Overlays.OutputHeld(LaserFire.Mouse));
     }
 

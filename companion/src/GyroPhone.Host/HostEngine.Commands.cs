@@ -36,7 +36,7 @@ public sealed partial class HostEngine
         }
     }
 
-    /// <summary>A quiet phone: everything held is let go after <see cref="ReleaseTimeoutUs"/>, the session ends after <see cref="SessionTimeoutUs"/>.</summary>
+    /// <summary>A quiet phone: everything held is let go after "Hold keys through gaps" (<see cref="HostSettings.HoldThroughGapMs"/>), the session ends after <see cref="SessionTimeoutUs"/>.</summary>
     private void CheckSilence(HostSession a, long nowUs)
     {
         long silent = nowUs - a.LastRxUs;
@@ -46,10 +46,10 @@ public sealed partial class HostEngine
             EndActive(hostByeReason: null, why: "timed out");
             return;
         }
-        if (silent < ReleaseTimeoutUs || _releasedForSilence) return;
+        if (silent < _settings.HoldThroughGapMs * 1000L || _releasedForSilence) return;
         _releasedForSilence = true;
         _hasPending = false;
-        Rec?.ReleasedForSilence(HeldCount(), nowUs);
+        Rec?.ReleasedForSilence(HeldCount(), _settings.HoldThroughGapMs, nowUs);
         ReleaseAllLocked();
         _events.StateChanged();
     }
@@ -306,6 +306,35 @@ public sealed partial class HostEngine
             if (ms == _settings.CatchUpMs) return;
             _settings.CatchUpMs = ms;
             _catchUp.MaxUs = ms * 1000L;
+            _settingsDirty = true;
+        }
+    }
+
+    /// <summary>"Hold keys through gaps" (ms): how long held input stays held while the phone's packets stop.</summary>
+    public void SetHoldThroughGapMs(int ms)
+    {
+        using (Lock(ByUi))
+        {
+            ms = HostSettings.ClampHoldThroughGapMs(ms);
+            if (ms == _settings.HoldThroughGapMs) return;
+            _settings.HoldThroughGapMs = ms;
+            _settingsDirty = true;
+        }
+    }
+
+    /// <summary>"Pause Wi-Fi scans while playing" is on.</summary>
+    public bool PauseWifiScans()
+    {
+        using (Lock(ByUi)) return _settings.PauseWifiScans;
+    }
+
+    /// <summary>"Pause Wi-Fi scans while playing": the watchdog's probe reads it each second.</summary>
+    public void SetPauseWifiScans(bool on)
+    {
+        using (Lock(ByUi))
+        {
+            if (on == _settings.PauseWifiScans) return;
+            _settings.PauseWifiScans = on;
             _settingsDirty = true;
         }
     }

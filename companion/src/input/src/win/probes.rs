@@ -361,6 +361,96 @@ fn radio(id: &str) -> PcWifiRadio {
     r
 }
 
+// =====================================================================================
+// "Pause Wi-Fi scans while playing"
+// =====================================================================================
+
+const OPCODE_BACKGROUND_SCAN: i32 = 2;
+const OPCODE_MEDIA_STREAMING: i32 = 3;
+
+/// Our own WLAN client handle for the pause. The service ORs every client's wish: background scan stays off while
+/// any client asks it off, streaming mode on while any asks it on, both taken back when the interface disconnects
+/// or the handle closes (GP exiting included). So the pause lasts exactly as long as this handle asks for it.
+struct ScanPause {
+    handle: isize,
+    /// The interface ("{GUID}") the pause is asked for now; empty: none.
+    on: String,
+    /// The last failure logged, so a PC that refuses logs it once.
+    failed: Option<u32>,
+}
+
+static SCAN_PAUSE: Mutex<ScanPause> = Mutex::new(ScanPause { handle: 0, on: String::new(), failed: None });
+
+fn set_bool(handle: isize, guid: &GUID, opcode: i32, value: bool) -> u32 {
+    let v: u32 = value as u32;
+    // SAFETY: a live client handle; a 4-byte BOOL, as the opcode takes.
+    unsafe { wifi::WlanSetInterface(handle as _, guid, opcode, 4, (&v as *const u32).cast(), std::ptr::null()) }
+}
+
+fn query_bool(handle: isize, guid: &GUID, opcode: i32) -> Option<bool> {
+    query_interface(handle, guid, opcode).filter(|(_, size)| *size >= 4).map(|(data, _)| i32_at(data.0, 0) != 0)
+}
+
+/// Asks the pause for the Wi-Fi interface `id` ("{GUID}"), or lets it go (None). Called once a second; asks again
+/// when the service has taken it back (a reconnect). Returns a line to log when something changed or failed.
+fn scan_pause(id: Option<&str>) -> Option<String> {
+    let mut p = lock(&SCAN_PAUSE);
+    let Some(id) = id else {
+        if p.handle == 0 {
+            return None;
+        }
+        // SAFETY: our own live handle, closed once: the service drops its wishes with it.
+        unsafe {
+            wifi::WlanCloseHandle(p.handle as _, std::ptr::null());
+        }
+        p.handle = 0;
+        let was = std::mem::take(&mut p.on);
+        p.failed = None;
+        return (!was.is_empty()).then(|| "Wi-Fi scans: let Windows scan again".to_string());
+    };
+    let guid = parse_guid(id)?;
+    if p.handle == 0 {
+        let mut version = 0u32;
+        let mut handle = std::ptr::null_mut();
+        // SAFETY: valid out pointers. The handle stays open while the pause is wanted.
+        let e = unsafe { wifi::WlanOpenHandle(2, std::ptr::null(), &mut version, &mut handle) };
+        if e != 0 || handle.is_null() {
+            return (p.failed.replace(e) != Some(e)).then(|| format!("Wi-Fi scans: can't pause them (WLAN service error {e})"));
+        }
+        p.handle = handle as isize;
+    }
+    if p.on != id && !p.on.is_empty() {
+        // The phone moved to another Wi-Fi card: take the old wish back first.
+        if let Some(old) = parse_guid(&p.on) {
+            set_bool(p.handle, &old, OPCODE_BACKGROUND_SCAN, true);
+            set_bool(p.handle, &old, OPCODE_MEDIA_STREAMING, false);
+        }
+        p.on.clear();
+    }
+    let scanning = query_bool(p.handle, &guid, OPCODE_BACKGROUND_SCAN) != Some(false);
+    let streaming = query_bool(p.handle, &guid, OPCODE_MEDIA_STREAMING) == Some(true);
+    if p.on == id && !scanning && streaming {
+        return None;
+    }
+    let e1 = if scanning { set_bool(p.handle, &guid, OPCODE_BACKGROUND_SCAN, false) } else { 0 };
+    let e2 = if streaming { 0 } else { set_bool(p.handle, &guid, OPCODE_MEDIA_STREAMING, true) };
+    let first = p.on.is_empty();
+    p.on = id.to_string();
+    if e1 != 0 || e2 != 0 {
+        let e = if e1 != 0 { e1 } else { e2 };
+        return (p.failed.replace(e) != Some(e)).then(|| format!("Wi-Fi scans: Windows refused the pause (background scan error {e1}, streaming mode error {e2})"));
+    }
+    p.failed = None;
+    Some(if first { "Wi-Fi scans: paused while the phone is connected over this PC's Wi-Fi".to_string() } else { "Wi-Fi scans: paused again (Windows had taken it back)".to_string() })
+}
+
+/// "Pause Wi-Fi scans while playing": asked while `on` and the PC reaches the phone at `phone` as a Wi-Fi client
+/// (never over a cable or as the Mobile hotspot), let go otherwise. A line to log, when one is due.
+pub fn pause_wifi_scans(phone: Option<IpAddr>, on: bool) -> Option<String> {
+    let want = if on && phone.is_some() { pc_setup::adapter_for(phone, &adapters()).filter(|a| a.station).map(|a| a.id) } else { None };
+    scan_pause(want.as_deref())
+}
+
 /// Power mode "Best power efficiency" (the power slider's overlay).
 const BEST_EFFICIENCY: GUID = GUID { data1: 0x961cc777, data2: 0x2547, data3: 0x4f9d, data4: [0x81, 0x74, 0x7d, 0x86, 0x18, 0x1b, 0x8a, 0x7a] };
 
@@ -428,5 +518,6 @@ pub fn probes() -> Probes {
         key_labels: Some(Box::new(|| Some(key_labels()))),
         pc_wifi_client: Some(Box::new(pc_wifi_client)),
         pc_setup: Some(Box::new(pc_setup)),
+        pause_wifi_scans: Some(Box::new(pause_wifi_scans)),
     }
 }

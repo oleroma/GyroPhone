@@ -94,7 +94,10 @@ public static class Wire
     public const int KeepaliveMs = 20;
     public static readonly int[] RepeatOffsetsMs = [2, 6];
 
+    /// <summary>Silence after which motion is no longer carried over: the mouse baseline restarts (the gap's aim is dropped) and the PC's gyro stops filling in samples.</summary>
     public const int ReleaseTimeoutMs = 250;
+    /// <summary>Silence after which held keys, buttons and sticks are let go. Longer than <see cref="ReleaseTimeoutMs"/> so a short Wi-Fi pause (a router's ~0.6 s channel scan) doesn't drop a held sprint or aim, or flip a game's toggle twice.</summary>
+    public const int HoldThroughGapMs = 1000;
     public const int SessionTimeoutMs = 10000;
     public const int PendingSessionMs = 2000;
     public const int WatchdogTickMs = 50;

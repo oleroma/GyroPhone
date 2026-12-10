@@ -20,6 +20,8 @@ use crate::udp::Log;
 use crate::wire;
 
 /// Whether the PC is a Wi-Fi client toward the phone at that address; None when it can't tell.
+/// "Pause Wi-Fi scans while playing": the phone's address and the switch; a line to log when one is due.
+pub type ScanPauseProbe = Box<dyn Fn(Option<IpAddr>, bool) -> Option<String> + Send + Sync>;
 pub type WifiClientProbe = Box<dyn Fn(Option<IpAddr>) -> Option<bool> + Send + Sync>;
 /// A watchdog thread, the channel that says it ended, and how long to wait for it (ms).
 type WatchThread = (std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<()>, u64);
@@ -62,11 +64,14 @@ pub struct Probes {
     pub pc_wifi_client: Option<WifiClientProbe>,
     /// The PC setup bits for the phone at that address.
     pub pc_setup: Option<Box<dyn Fn(Option<IpAddr>) -> u8 + Send + Sync>>,
+    /// "Pause Wi-Fi scans while playing": asks or lets go of the pause for the phone at that address (the switch's
+    /// state second); a line to log when something changed.
+    pub pause_wifi_scans: Option<ScanPauseProbe>,
 }
 
 impl Probes {
     fn any(&self) -> bool {
-        self.elevated_foreground.is_some() || self.network_public.is_some() || self.key_labels.is_some()
+        self.elevated_foreground.is_some() || self.network_public.is_some() || self.key_labels.is_some() || self.pause_wifi_scans.is_some()
     }
 }
 
@@ -336,6 +341,11 @@ impl Inner {
         self.engine.set_pc_adapter(phone, p.pc_wifi_client.as_ref().and_then(|f| f(phone)));
         if let Some(f) = &p.pc_setup {
             self.engine.set_pc_setup(f(phone));
+        }
+        if let Some(f) = &p.pause_wifi_scans {
+            if let Some(line) = f(phone, self.engine.pause_wifi_scans()) {
+                (self.log)(&line);
+            }
         }
         self.probing.store(false, Ordering::SeqCst);
     }

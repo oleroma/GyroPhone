@@ -713,6 +713,32 @@ impl HostEngine {
         g.settings_dirty = true;
     }
 
+    /// "Hold keys through gaps" (ms): how long held input stays held while the phone's packets stop.
+    pub fn set_hold_through_gap_ms(&self, ms: i32) {
+        let mut g = self.lock(Role::Ui);
+        let ms = settings::clamp_hold_through_gap_ms(ms);
+        if ms == g.settings.hold_through_gap_ms {
+            return;
+        }
+        g.settings.hold_through_gap_ms = ms;
+        g.settings_dirty = true;
+    }
+
+    /// "Pause Wi-Fi scans while playing" is on.
+    pub fn pause_wifi_scans(&self) -> bool {
+        self.lock(Role::Ui).settings.pause_wifi_scans
+    }
+
+    /// "Pause Wi-Fi scans while playing": the watchdog's probe reads it each second.
+    pub fn set_pause_wifi_scans(&self, on: bool) {
+        let mut g = self.lock(Role::Ui);
+        if on == g.settings.pause_wifi_scans {
+            return;
+        }
+        g.settings.pause_wifi_scans = on;
+        g.settings_dirty = true;
+    }
+
     /// "Use input driver" (Performance): saves it and lets `apply` switch the keyboard and mouse route, under the
     /// engine lock and after letting go of every key and button on the route it leaves; the next STATE presses what
     /// is held again on the new one. `apply` must not call the engine.

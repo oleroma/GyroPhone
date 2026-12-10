@@ -77,7 +77,7 @@ public class InputRecorderTests
         rec.Inject(3, -2, 10_000, 10_100, false);
         rec.Inject(70, 0, 10_000, 13_000, false);
         rec.Lost(5, 42, 20_000);
-        rec.ReleasedForSilence(2, 300_000);
+        rec.ReleasedForSilence(2, 250, 300_000);
         rec.Second(new LinkStats(), 1_000_000);
         rec.SessionEnded("timed out", 2_000_000);
         Assert.Contains(lines, l => l.Contains("big move") && l.Contains("70,0"));

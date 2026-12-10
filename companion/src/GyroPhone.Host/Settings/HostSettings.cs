@@ -81,6 +81,14 @@ public sealed class HostSettings
     public static readonly int[] CatchUpChoices = [0, 8, 16, 32];
     /// <summary>The nearest of <see cref="CatchUpChoices"/> (an edited file may hold anything).</summary>
     public static int ClampCatchUpMs(int ms) => CatchUpChoices.MinBy(c => Math.Abs(c - ms));
+    /// <summary>"Hold keys through gaps" on the Performance page, ms: how long held keys, buttons and sticks stay held while the phone's packets stop (<see cref="HoldThroughGapChoices"/>).</summary>
+    public int HoldThroughGapMs { get; set; } = Wire.HoldThroughGapMs;
+    /// <summary>The "Hold keys through gaps" choices, ms.</summary>
+    public static readonly int[] HoldThroughGapChoices = [250, 500, 1000, 2000];
+    /// <summary>The nearest of <see cref="HoldThroughGapChoices"/> (an edited file may hold anything).</summary>
+    public static int ClampHoldThroughGapMs(int ms) => HoldThroughGapChoices.MinBy(c => Math.Abs((long)c - ms));
+    /// <summary>"Pause Wi-Fi scans while playing" on the Performance page: while a session runs with the PC a Wi-Fi client toward the phone, Windows' background scans are paused.</summary>
+    public bool PauseWifiScans { get; set; } = true;
     /// <summary>The overlays' global shortcuts.</summary>
     public OverlayShortcuts OverlayShortcuts { get; set; } = new();
     /// <summary>"Fade when phone rests": every overlay fades while the phone lies still at its Level, untouched.</summary>
@@ -111,6 +119,7 @@ public sealed class HostSettings
         Version = CurrentVersion;
         PairedPhones ??= [];
         CatchUpMs = ClampCatchUpMs(CatchUpMs);
+        HoldThroughGapMs = ClampHoldThroughGapMs(HoldThroughGapMs);
         DiagnosticsMinutes = Math.Clamp(DiagnosticsMinutes, MinKeepMinutes, DebugTrace.MaxKeepMinutes);
         Overlays ??= [];
         OverlayPresets ??= [];

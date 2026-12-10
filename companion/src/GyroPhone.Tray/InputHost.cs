@@ -211,7 +211,7 @@ internal sealed class InputHost : IHostEvents, IPairPrompt, IInputControl, IDisp
         _watchdog = new Watchdog(_engine, _clock, _marker, store,
             networkPublicProbe: NetworkCategory.IsAnyConnectedPublic, log: _log.Write,
             keyLabelsProbe: KeyboardLayoutProbe.Read, tickSleep: () => new HighResolutionSleep(),
-            pcSetupProbe: PcSetupProbe.Read);
+            pcSetupProbe: PcSetupProbe.Read, wifiScanPause: WifiScanPause.Apply);
 
         var status = new Thread(StatusLoop) { Name = "gp-status", IsBackground = true, Priority = ThreadPriority.BelowNormal };
         status.Start();
@@ -630,6 +630,10 @@ internal sealed class InputHost : IHostEvents, IPairPrompt, IInputControl, IDisp
     }
 
     public void SetCatchUpMs(int ms) => _engine.SetCatchUpMs(ms);
+
+    public void SetHoldThroughGapMs(int ms) => _engine.SetHoldThroughGapMs(ms);
+
+    public void SetPauseWifiScans(bool on) => _engine.SetPauseWifiScans(on);
 
     public void SetUseInputDriver(bool on) => _engine.SetUseInputDriver(on, _keyMouse.SetUseInputDriver);
 
