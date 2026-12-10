@@ -72,7 +72,12 @@ pub const CAPTURED_MAX: usize = 15;
 pub const CAPTURE_TIMEOUT_MS: i64 = 3000;
 
 pub const KEEPALIVE_MS: u16 = 20;
+/// Silence after which motion is no longer carried over: the mouse baseline restarts (the gap's aim is dropped) and
+/// the PC's gyro stops filling in missing samples.
 pub const RELEASE_TIMEOUT_MS: i64 = 250;
+/// Silence after which held keys, buttons and sticks are let go. Longer than RELEASE_TIMEOUT_MS so a short Wi-Fi
+/// pause (a router's ~0.6 s channel scan) doesn't drop a held sprint or aim, or flip a game's toggle twice.
+pub const HOLD_THROUGH_GAP_MS: i64 = 1000;
 pub const SESSION_TIMEOUT_MS: i64 = 10000;
 pub const PENDING_SESSION_MS: i64 = 2000;
 pub const WATCHDOG_TICK_MS: i64 = 50;

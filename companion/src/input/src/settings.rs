@@ -31,6 +31,20 @@ pub fn clamp_catch_up_ms(ms: i32) -> i32 {
     best
 }
 
+/// The "Hold keys through gaps" choices, ms.
+pub const HOLD_THROUGH_GAP_CHOICES: [i32; 4] = [250, 500, 1000, 2000];
+
+/// The nearest of the choices (an edited file may hold anything); the first of two equally near.
+pub fn clamp_hold_through_gap_ms(ms: i32) -> i32 {
+    let mut best = HOLD_THROUGH_GAP_CHOICES[0];
+    for c in HOLD_THROUGH_GAP_CHOICES {
+        if (c as i64 - ms as i64).abs() < (best as i64 - ms as i64).abs() {
+            best = c;
+        }
+    }
+    best
+}
+
 /// A phone paired by code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PairedPhone {
@@ -62,6 +76,10 @@ pub struct HostSettings {
     pub press_key_listen: bool,
     pub press_key_notice: bool,
     pub catch_up_ms: i32,
+    /// "Hold keys through gaps" (ms): how long held input stays held while the phone's packets stop.
+    pub hold_through_gap_ms: i32,
+    /// "Pause Wi-Fi scans while playing": while a session runs with the PC a Wi-Fi client toward the phone.
+    pub pause_wifi_scans: bool,
     /// The whole file as read; saving puts the fields above back into it.
     rest: Map<String, Value>,
 }
@@ -137,6 +155,8 @@ impl HostSettings {
             press_key_listen: true,
             press_key_notice: true,
             catch_up_ms: (crate::mouse::MouseCatchUp::DEFAULT_MAX_US / 1000) as i32,
+            hold_through_gap_ms: crate::wire::HOLD_THROUGH_GAP_MS as i32,
+            pause_wifi_scans: true,
             rest: Map::new(),
         }
     }
@@ -212,6 +232,8 @@ impl HostSettings {
             press_key_listen: get_bool(&m, "PressKeyListen", true)?,
             press_key_notice: get_bool(&m, "PressKeyNotice", true)?,
             catch_up_ms: get_int(&m, "CatchUpMs", (crate::mouse::MouseCatchUp::DEFAULT_MAX_US / 1000) as i32)?,
+            hold_through_gap_ms: get_int(&m, "HoldThroughGapMs", crate::wire::HOLD_THROUGH_GAP_MS as i32)?,
+            pause_wifi_scans: get_bool(&m, "PauseWifiScans", true)?,
             rest: m,
         };
         let mut migrated = false;
@@ -227,6 +249,7 @@ impl HostSettings {
     /// Brings hand-edited values into range.
     pub fn normalize(&mut self) {
         self.catch_up_ms = clamp_catch_up_ms(self.catch_up_ms);
+        self.hold_through_gap_ms = clamp_hold_through_gap_ms(self.hold_through_gap_ms);
         self.diagnostics_minutes = self.diagnostics_minutes.clamp(MIN_KEEP_MINUTES, MAX_KEEP_MINUTES);
     }
 
@@ -263,6 +286,8 @@ impl HostSettings {
         set("PressKeyListen", Value::from(self.press_key_listen));
         set("PressKeyNotice", Value::from(self.press_key_notice));
         set("CatchUpMs", Value::from(self.catch_up_ms));
+        set("HoldThroughGapMs", Value::from(self.hold_through_gap_ms));
+        set("PauseWifiScans", Value::from(self.pause_wifi_scans));
         serde_json::to_string_pretty(&Value::Object(m)).expect("settings to JSON")
     }
 }

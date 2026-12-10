@@ -91,6 +91,8 @@ const CSHARP_FILE: &str = r#"{
   "PressKeyListen": false,
   "PressKeyNotice": false,
   "CatchUpMs": 32,
+  "HoldThroughGapMs": 500,
+  "PauseWifiScans": false,
   "OverlayShortcuts": { "LevelAll": "Ctrl\u002BAlt\u002BR", "HideAll": "", "Edit": null },
   "OverlayRestFade": { "On": false, "FadeTo": 0.3 },
   "SomethingANewerBuildAdds": [1, 2, { "a": null }]
@@ -105,7 +107,7 @@ fn a_csharp_file_is_read_and_everything_else_in_it_is_kept() {
     assert_eq!(s.output_mode, output_mode::DUALSENSE);
     assert!(s.start_with_windows && s.usb_direct && s.measure_buttons && s.diagnostics && s.use_input_driver);
     assert!(!s.press_key_listen && !s.press_key_notice);
-    assert_eq!((s.diagnostics_minutes, s.catch_up_ms), (7, 32));
+    assert_eq!((s.diagnostics_minutes, s.catch_up_ms, s.hold_through_gap_ms, s.pause_wifi_scans), (7, 32, 500, false));
     let p = &s.paired_phones[0];
     assert_eq!(p.phone_id, range(0, 16));
     assert_eq!(p.protected_key, [1, 2, 3, 0xFB, 0xFF]);

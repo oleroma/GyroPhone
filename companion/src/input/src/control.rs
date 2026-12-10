@@ -67,6 +67,8 @@ pub struct InputSettingsView {
     pub press_key_listen: bool,
     pub press_key_notice: bool,
     pub catch_up_ms: i32,
+    pub hold_through_gap_ms: i32,
+    pub pause_wifi_scans: bool,
 }
 
 impl InputSettingsView {
@@ -83,6 +85,8 @@ impl InputSettingsView {
             press_key_listen: s.press_key_listen,
             press_key_notice: s.press_key_notice,
             catch_up_ms: s.catch_up_ms,
+            hold_through_gap_ms: s.hold_through_gap_ms,
+            pause_wifi_scans: s.pause_wifi_scans,
         }
     }
 }
@@ -128,6 +132,10 @@ pub trait InputControl: Send + Sync {
     /// Looks for the gamepad driver again; "" when found, else why not.
     fn retry_driver(&self) -> String;
     fn set_catch_up_ms(&self, ms: i32);
+    /// "Hold keys through gaps" (ms).
+    fn set_hold_through_gap_ms(&self, ms: i32);
+    /// "Pause Wi-Fi scans while playing".
+    fn set_pause_wifi_scans(&self, on: bool);
     fn set_use_input_driver(&self, on: bool);
 
     fn open_pairing_window(&self);
@@ -165,7 +173,7 @@ pub trait InputControl: Send + Sync {
 // =====================================================================================
 
 /// The methods the companion may call, as it names them.
-pub const METHODS: [&str; 28] = [
+pub const METHODS: [&str; 30] = [
     "Attach",
     "Snapshot",
     "Exit",
@@ -174,6 +182,8 @@ pub const METHODS: [&str; 28] = [
     "SetLocked",
     "RetryDriver",
     "SetCatchUpMs",
+    "SetHoldThroughGapMs",
+    "SetPauseWifiScans",
     "SetUseInputDriver",
     "OpenPairingWindow",
     "AnswerPair",
@@ -280,6 +290,8 @@ pub fn dispatch(c: &dyn InputControl, method: &str, args: &[Value]) -> Result<Va
         "SetLocked" => Ok(void(c.set_locked(arg_bool(args, 0)?))),
         "RetryDriver" => Ok(Value::String(c.retry_driver())),
         "SetCatchUpMs" => Ok(void(c.set_catch_up_ms(arg_i32(args, 0)?))),
+        "SetHoldThroughGapMs" => Ok(void(c.set_hold_through_gap_ms(arg_i32(args, 0)?))),
+        "SetPauseWifiScans" => Ok(void(c.set_pause_wifi_scans(arg_bool(args, 0)?))),
         "SetUseInputDriver" => Ok(void(c.set_use_input_driver(arg_bool(args, 0)?))),
         "OpenPairingWindow" => Ok(void(c.open_pairing_window())),
         "AnswerPair" => {
@@ -414,6 +426,8 @@ pub fn settings_json(s: &InputSettingsView) -> Value {
         "pressKeyListen": s.press_key_listen,
         "pressKeyNotice": s.press_key_notice,
         "catchUpMs": s.catch_up_ms,
+        "holdThroughGapMs": s.hold_through_gap_ms,
+        "pauseWifiScans": s.pause_wifi_scans,
     })
 }
 

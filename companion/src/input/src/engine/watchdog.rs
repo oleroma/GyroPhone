@@ -47,12 +47,13 @@ impl Inner {
                 let line = format!("session with '{}' timed out", a.phone_name);
                 self.log(line);
                 self.end_active(None, "timed out");
-            } else if silent >= RELEASE_TIMEOUT_US && !self.released_for_silence {
+            } else if silent >= self.settings.hold_through_gap_ms as i64 * 1000 && !self.released_for_silence {
+                let after_ms = self.settings.hold_through_gap_ms;
                 self.released_for_silence = true;
                 self.has_pending = false;
                 let held = self.held_count();
                 if let Some(r) = self.rec() {
-                    r.released_for_silence(held, now_us);
+                    r.released_for_silence(held, after_ms, now_us);
                 }
                 self.release_all_locked();
                 self.state_changed();

@@ -69,7 +69,6 @@ public sealed record HostCounters(long Datagrams, long Dropped, long BadAuth, lo
 /// </summary>
 public sealed partial class HostEngine
 {
-    private const long ReleaseTimeoutUs = Wire.ReleaseTimeoutMs * 1000L;
     private const long SessionTimeoutUs = Wire.SessionTimeoutMs * 1000L;
     private const long StatusIntervalUs = Wire.StatusIntervalMs * 1000L;
     private const long RumbleMinIntervalUs = 10_000; // at most 100 Hz

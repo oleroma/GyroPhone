@@ -30,6 +30,10 @@ public interface IInputControl
     /// </summary>
     string? RetryDriver();
     void SetCatchUpMs(int ms);
+    /// <summary>"Hold keys through gaps" (ms).</summary>
+    void SetHoldThroughGapMs(int ms);
+    /// <summary>"Pause Wi-Fi scans while playing".</summary>
+    void SetPauseWifiScans(bool on);
     /// <summary>"Use input driver": keys and mouse through the input driver when it is installed (off: SendInput).</summary>
     void SetUseInputDriver(bool on);
 
@@ -140,10 +144,13 @@ public sealed record InputSettingsView(
     bool UseInputDriver,
     bool PressKeyListen,
     bool PressKeyNotice,
-    int CatchUpMs)
+    int CatchUpMs,
+    int HoldThroughGapMs = Wire.HoldThroughGapMs,
+    bool PauseWifiScans = true)
 {
     public static InputSettingsView Of(HostSettings s) => new(s.HostName, s.OutputMode, s.StartWithWindows, s.UsbDirect,
-        s.MeasureButtons, s.Diagnostics, s.DiagnosticsMinutes, s.UseInputDriver, s.PressKeyListen, s.PressKeyNotice, s.CatchUpMs);
+        s.MeasureButtons, s.Diagnostics, s.DiagnosticsMinutes, s.UseInputDriver, s.PressKeyListen, s.PressKeyNotice, s.CatchUpMs,
+        s.HoldThroughGapMs, s.PauseWifiScans);
 }
 
 /// <summary>A Diagnostics line from the input process (event "debug").</summary>
