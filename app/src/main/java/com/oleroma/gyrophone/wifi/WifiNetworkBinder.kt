@@ -40,15 +40,9 @@ data class WifiRadioInfo(
  * Tracks the Wi-Fi network and binds the link's socket to it, so LAN and broadcast traffic
  * leaves through Wi-Fi even when the default network is mobile data. [onChanged] runs (on a
  * ConnectivityManager thread) when the network or its IPv4 addresses change, so the link can
- * rebind and send a fresh HELLO. [onAddresses] runs when a new network's addresses arrive, which
- * Android reports after the network itself, so the link can check whether its PC address is direct.
+ * rebind and send a fresh HELLO.
  */
-class WifiNetworkBinder(
-    context: Context,
-    private val onChanged: () -> Unit,
-    /** The network's addresses ([subnets]) became known after [onChanged] already ran for it. */
-    private val onAddresses: () -> Unit,
-) {
+class WifiNetworkBinder(context: Context, private val onChanged: () -> Unit) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
 
     @Volatile var network: Network? = null
@@ -57,10 +51,6 @@ class WifiNetworkBinder(
         private set
     /** The subnet-directed broadcast address of the Wi-Fi network (e.g. 192.168.1.255). */
     @Volatile var broadcast: InetAddress? = null
-
-    /** The Wi-Fi network's IPv4 addresses with prefix lengths: what the phone reaches without a router. Empty: not known. */
-    @Volatile var subnets: List<Pair<InetAddress, Int>> = emptyList()
-        private set
 
     /** The Wi-Fi network's interface (e.g. wlan0), so the phone's own hotspot isn't mistaken for it. */
     @Volatile var interfaceName: String? = null
@@ -75,10 +65,7 @@ class WifiNetworkBinder(
         override fun onAvailable(network: Network) {
             val changed = network != this@WifiNetworkBinder.network
             this@WifiNetworkBinder.network = network
-            if (changed) {
-                lastAddresses = null
-                subnets = emptyList()
-            }
+            if (changed) lastAddresses = null
             bind()
             if (changed) onChanged()
         }
@@ -106,17 +93,12 @@ class WifiNetworkBinder(
             if (network != this@WifiNetworkBinder.network) return
             broadcast = directedBroadcast(lp)
             interfaceName = lp.interfaceName
-            val all = lp.linkAddresses.map { it.address to it.prefixLength }
-            val addresses = NetAddresses.ipv4Key(all)
-            val first = lastAddresses == null
-            val changed = !first && addresses != lastAddresses
+            val addresses = NetAddresses.ipv4Key(lp.linkAddresses.map { it.address to it.prefixLength })
+            val changed = lastAddresses != null && addresses != lastAddresses
             lastAddresses = addresses
-            subnets = all.filter { it.first is Inet4Address }
             if (changed) {
                 bind()
                 onChanged()
-            } else if (first) {
-                onAddresses()
             }
         }
 
@@ -127,7 +109,6 @@ class WifiNetworkBinder(
             broadcast = null
             interfaceName = null
             lastAddresses = null
-            subnets = emptyList()
             onChanged()
         }
     }
@@ -156,7 +137,6 @@ class WifiNetworkBinder(
         info = WifiRadioInfo()
         broadcast = null
         lastAddresses = null
-        subnets = emptyList()
     }
 
     private fun bind() {

@@ -81,11 +81,6 @@ class PhoneSessionFlow(
     private val caps: Int = Caps.RUMBLE,
     var maxRateHz: Int = Wire.DEFAULT_RATE_HZ,
     private val random: (Int) -> ByteArray = Crypto::randomBytes,
-    /**
-     * Whether the phone reaches this address straight on its own network (the PC's address on the phone's
-     * subnet), not through a router or a PC's internet sharing; true while that isn't known.
-     */
-    private val onLink: (InetSocketAddress) -> Boolean = { true },
 ) {
     sealed interface Out {
         class Send(val bytes: ByteArray, val addr: InetSocketAddress) : Out
@@ -153,18 +148,6 @@ class PhoneSessionFlow(
      * a live session stays until the new WELCOME replaces it. The address is not reported as the
      * host's to remember: the link may come and go.
      */
-    /**
-     * The phone's network is known now: if the PC is reached through a detour (an address off the phone's
-     * own network, such as its router address while the phone is on the PC's hotspot), DISCOVER at once, so
-     * the PC's ANNOUNCE from its address here moves the session there ([moveDirect]).
-     */
-    fun preferDirect(): List<Out> {
-        val target = live?.hostAddr ?: hostAddr
-        if (!running || target == null || onLink(target)) return emptyList()
-        val n = WireCodec.encodeDiscover(Discover(attempt?.reqId ?: random(4).getI32(0), phoneId), buf)
-        return broadcastTargets().map { Out.Send(buf.copyOf(n), it) }
-    }
-
     fun moveTo(addr: InetSocketAddress?, nowMs: Long): List<Out> {
         if (!running) return emptyList()
         hostAddr = addr
@@ -232,12 +215,6 @@ class PhoneSessionFlow(
     private fun onAnnounce(a: Announce, from: InetSocketAddress, nowMs: Long, out: MutableList<Out>) {
         out.add(Out.Received(a, from))
         if (!a.hostId.contentEquals(host.hostId)) return
-        val target = live?.hostAddr ?: hostAddr
-        if (target != null && onLink(from) != onLink(target)) {
-            // A direct address beats a detour, never the other way round.
-            if (onLink(from) && !(from == hostAddr && (moving || attempt != null))) moveDirect(from, nowMs, out)
-            return
-        }
         // Unauthenticated (the hostId is public): only a HELLO target for the attempt running now, remembered
         // once the PC answers from there. Without an attempt the live session's address follows sealed packets.
         val att = attempt ?: return
@@ -247,19 +224,6 @@ class PhoneSessionFlow(
             addrUnconfirmed = true
         }
         sendHello(att, out) // the address may be new: try it at once, outside the retry schedule
-    }
-
-    /**
-     * The PC answered from [addr] on the phone's own network while the session went another way: a fresh
-     * HELLO there (a new nP, so a WELCOME the old way can't win), the live session kept until its WELCOME.
-     * The address is remembered once the PC answers from it.
-     */
-    private fun moveDirect(addr: InetSocketAddress, nowMs: Long, out: MutableList<Out>) {
-        hostAddr = addr
-        addrUnconfirmed = true
-        startAttempt(nowMs, out)
-        moving = live != null
-        tickAttempt(nowMs, out)
     }
 
     private fun onWelcome(data: ByteArray, len: Int, from: InetSocketAddress, nowMs: Long, out: MutableList<Out>) {
@@ -335,8 +299,7 @@ class PhoneSessionFlow(
     private fun startAttempt(nowMs: Long, out: MutableList<Out>) {
         moving = false
         val att = Attempt(random(Wire.NONCE_SIZE), nowMs, random(4).getI32(0))
-        // An address off the phone's own network may be a detour: look for a direct one at once too.
-        att.nextDiscoverMs = hostAddr.let { if (it == null || !onLink(it)) nowMs else nowMs + Wire.DISCOVERY_FALLBACK_MS }
+        att.nextDiscoverMs = if (hostAddr == null) nowMs else nowMs + Wire.DISCOVERY_FALLBACK_MS
         attempt = att
         if (live == null && status != SessionStatus.HOST_EXITED) setStatus(SessionStatus.CONNECTING, out)
     }

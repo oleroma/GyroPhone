@@ -266,61 +266,6 @@ class PhoneSessionFlowTest {
         assertEquals(usb, next.filterIsInstance<PhoneSessionFlow.Out.Live>().single().session!!.hostAddr)
     }
 
-    // The PC's Windows hotspot: the phone joins it while its session runs to the PC's router address, which
-    // still answers through the hotspot's internet sharing. The session must move to the PC's hotspot address.
-    private val hotspotPc = InetSocketAddress("192.168.137.1", Wire.PORT)
-    private var onHotspot = false
-    private fun hotspotFlow() = PhoneSessionFlow(
-        phoneId, PairedHost(hostId, "PC", pairKey, pcAddr), { bcast }, random = CountingRandom(),
-        onLink = { !onHotspot || it.address.hostAddress!!.startsWith("192.168.137.") },
-    )
-    private fun announce(): ByteArray =
-        buf.copyOf(WireCodec.encodeAnnounce(Announce(1, hostId, AnnounceFlags.PAIRED_WITH_YOU, "PC"), buf))
-
-    @Test fun onThePcsHotspotALiveSessionLeavesTheDetour() {
-        val f = hotspotFlow()
-        val old = goLive(f)
-        onHotspot = true
-        assertEquals(bcast.size, discovers(f.preferDirect()).size)
-        val out = f.deliver(announce(), 100, hotspotPc)
-        val h = hellos(out).single()
-        assertEquals(hotspotPc, sends(out).single().addr)
-        assertSame(old, f.live) // input keeps flowing the old way meanwhile
-        lastNp = h.nP
-        val next = f.deliver(welcome(h.nP, 0x0A0B0C0D), 110, from = hotspotPc)
-        assertEquals(hotspotPc, next.filterIsInstance<PhoneSessionFlow.Out.Live>().single().session!!.hostAddr)
-        assertEquals(PhoneSessionFlow.Out.HostAddress(hotspotPc), next.filterIsInstance<PhoneSessionFlow.Out.HostAddress>().single())
-        // Direct now: nothing more to look for, and the detour address no longer takes the session back.
-        assertTrue(f.preferDirect().isEmpty())
-        assertTrue(sends(f.deliver(announce(), 120, pcAddr)).isEmpty())
-        assertEquals(hotspotPc, f.hostAddr)
-    }
-
-    @Test fun joiningThePcsHotspotDiscoversAtOnceAndTheDetoursWelcomeCantWin() {
-        val f = hotspotFlow()
-        goLive(f)
-        onHotspot = true
-        val out = f.reconnect(100)
-        val first = hellos(out).single()
-        assertEquals(bcast.size, discovers(out).size)
-        val moved = hellos(f.deliver(announce(), 103, hotspotPc)).single()
-        assertFalse(moved.nP.contentEquals(first.nP))
-        // The PC's answer to the first HELLO comes back through the detour: too late.
-        assertTrue(f.deliver(welcome(first.nP, 0x01020304), 105).none { it is PhoneSessionFlow.Out.Live })
-        lastNp = moved.nP
-        val next = f.deliver(welcome(moved.nP, 0x0A0B0C0D), 108, from = hotspotPc)
-        assertEquals(hotspotPc, next.filterIsInstance<PhoneSessionFlow.Out.Live>().single().session!!.hostAddr)
-    }
-
-    @Test fun repeatedAnnouncesDuringTheMoveDontRestartIt() {
-        val f = hotspotFlow()
-        goLive(f)
-        onHotspot = true
-        val h = hellos(f.deliver(announce(), 100, hotspotPc)).single()
-        val again = f.deliver(announce(), 101, hotspotPc)
-        assertTrue(hellos(again).none { !it.nP.contentEquals(h.nP) })
-    }
-
     @Test fun movingBackWithNoAddressDiscoversAtOnce() {
         val f = flow()
         goLive(f)
