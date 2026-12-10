@@ -1,0 +1,1 @@
+D:\dev\gyrophone\app\build\intermediates\cxx\RelWithDebInfo\535u612w\obj\arm64-v8a
