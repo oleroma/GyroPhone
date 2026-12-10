@@ -16,3 +16,6 @@ __pycache__/
 
 # Rust build output (real builds go to build/)
 target/
+
+# Native (CMake) build output
+.cxx/
