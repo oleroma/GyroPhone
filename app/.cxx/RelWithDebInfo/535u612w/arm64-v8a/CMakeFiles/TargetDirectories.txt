@@ -1,3 +1,0 @@
-D:/dev/gyrophone/app/.cxx/RelWithDebInfo/535u612w/arm64-v8a/CMakeFiles/gyrobuffer.dir
-D:/dev/gyrophone/app/.cxx/RelWithDebInfo/535u612w/arm64-v8a/CMakeFiles/edit_cache.dir
-D:/dev/gyrophone/app/.cxx/RelWithDebInfo/535u612w/arm64-v8a/CMakeFiles/rebuild_cache.dir
