@@ -884,10 +884,14 @@ impl Inner {
     /// MOTION: each new sample goes to the DualShock 4 or DualSense as its own report, with the buttons and sticks it
     /// shows now, so the game sees every turn at the time it was measured.
     pub(super) fn on_motion(&mut self, plain: &[u8], now_us: i64) {
-        if !self.pad_takes_motion() || self.paused || self.locked || self.released_for_silence {
+        if !self.motion_frame.decode(plain) {
             return;
         }
-        if !self.motion_frame.decode(plain) {
+        let blocked = self.paused || self.locked || self.released_for_silence;
+        if self.motion_frame.for_emulators() && !blocked {
+            self.feed_emulators(now_us);
+        }
+        if !self.pad_takes_motion() || blocked {
             return;
         }
         let n = self.ds4_motion.take(&self.motion_frame, &mut self.motion_out, now_us);
@@ -898,6 +902,16 @@ impl Inner {
             self.flushed_for_motion = true;
         }
         self.submit_motion(n);
+    }
+
+    /// Motion for emulators: the new samples go to the cemuhook server's queue (the watchdog starts it on its next
+    /// tick the first time). Paused or locked, nothing goes and the server's feed comes to rest as the pad's does.
+    fn feed_emulators(&mut self, now_us: i64) {
+        self.dsu_wanted = true;
+        let n = self.dsu_feed.take(&self.motion_frame, &mut self.dsu_out, now_us);
+        if let Some(s) = &self.dsu {
+            s.push(&self.dsu_out[..n]);
+        }
     }
 
     /// Sends the first `n` readings of `motion_out` with the pad's current frame.

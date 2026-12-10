@@ -467,10 +467,19 @@ public class ReplayCompareTests
         private byte[] Body(byte kind)
         {
             int size = PacketType.PlainSize(kind);
+            if (kind == PacketType.Motion) return MotionBody();
             if (kind != PacketType.PhoneStats) return Bytes(size);
             var b = new byte[size];
             Bytes(32).CopyTo(b, 0);
             for (int i = 32; i < size; i++) b[i] = (byte)(b[i - 32] * 31 + i);
+            return b;
+        }
+
+        /// <summary>A random MOTION without "Motion for emulators": that one starts a cemuhook server, whose start is timed by its own thread.</summary>
+        private byte[] MotionBody()
+        {
+            var b = Bytes(Wire.MotionPlain);
+            b[0] &= unchecked((byte)~MotionFrame.FlagEmulators);
             return b;
         }
 
@@ -528,7 +537,7 @@ public class ReplayCompareTests
                 {
                     // Motion as a phone sends it: a few packets in a row, flushed together.
                     int n = R(1, 3);
-                    for (int i = 0; i < n; i++) Rx(_phone, _phone.Sealed(PacketType.Motion, Bytes(Wire.MotionPlain)), flush: false);
+                    for (int i = 0; i < n; i++) Rx(_phone, _phone.Sealed(PacketType.Motion, MotionBody()), flush: false);
                     Flush();
                 }
                 else if (r < 895) { _l.In($"rumble {(byte)_s} {(byte)(_s >> 8)}"); _l.RaiseRumble((byte)_s, (byte)(_s >> 8)); }
