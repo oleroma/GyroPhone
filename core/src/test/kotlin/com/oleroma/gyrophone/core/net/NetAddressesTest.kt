@@ -1,7 +1,9 @@
 package com.oleroma.gyrophone.core.net
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
 
@@ -29,4 +31,14 @@ class NetAddressesTest {
             NetAddresses.ipv4Key(listOf(a("192.168.1.23", 24), a("10.0.0.2", 8))),
         )
     }
+
+    @Test fun onSubnetTellsDirectFromRouted() {
+        val hotspot = listOf(a("fe80::1", 64), a("192.168.137.176", 24))
+        assertTrue(NetAddresses.onSubnet(InetAddress.getByName("192.168.137.1"), hotspot))
+        assertFalse(NetAddresses.onSubnet(InetAddress.getByName("192.168.1.113"), hotspot))
+        assertTrue(NetAddresses.onSubnet(InetAddress.getByName("10.1.2.3"), listOf(a("10.200.0.5", 8))))
+        assertFalse(NetAddresses.onSubnet(InetAddress.getByName("192.168.137.1"), emptyList()))
+        assertFalse(NetAddresses.onSubnet(InetAddress.getByName("fe80::2"), hotspot))
+    }
 }
+

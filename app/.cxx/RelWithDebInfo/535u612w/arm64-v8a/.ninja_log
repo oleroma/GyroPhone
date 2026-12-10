@@ -1,0 +1,4 @@
+# ninja log v5
+16	228	8180303180961890	CMakeFiles/gyrobuffer.dir/gyrobuffer.c.o	6a99f4c62b910f48
+1	266	8180303181315697	CMakeFiles/gyrobuffer.dir/paintbuffer.c.o	b03783989413c169
+267	440	8180303183022777	D:/dev/gyrophone/app/build/intermediates/cxx/RelWithDebInfo/535u612w/obj/arm64-v8a/libgyrobuffer.so	a4e8ae049f58863
