@@ -49,6 +49,7 @@ import com.oleroma.gyrophone.core.net.PairState
 import com.oleroma.gyrophone.core.net.PairedHost
 import com.oleroma.gyrophone.core.net.PairingMath
 import com.oleroma.gyrophone.core.net.PhonePairingFlow
+import com.oleroma.gyrophone.core.net.NetAddresses
 import com.oleroma.gyrophone.core.net.PhoneSessionFlow
 import com.oleroma.gyrophone.core.net.Pong
 import com.oleroma.gyrophone.core.net.PubKeyFile
@@ -120,7 +121,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
     /** Key file pairing: this phone's key and the PC keys it trusts. */
     val keys = PhoneKeys(appContext, ::phoneName)
     private val locks = WifiLocks(appContext)
-    private val binder = WifiNetworkBinder(appContext) { post { onNetworkChanged() } }
+    private val binder = WifiNetworkBinder(appContext, { post { onNetworkChanged() } }, { post { preferDirect() } })
     private val pump = WifiPump(engine)
 
     /** The PC's phone overlay: its data is gathered and sent while the PC's HOST_STATUS asks for it. */
@@ -1032,7 +1033,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         _notice.value = null
         endSession(ByeReason.USER)
         if (!firstTry) store.touch(hostIdHex)
-        val f = PhoneSessionFlow(store.phoneId, host, ::broadcastTargets, Caps.RUMBLE, rateHz)
+        val f = PhoneSessionFlow(store.phoneId, host, ::broadcastTargets, Caps.RUMBLE, rateHz, onLink = ::onLink)
         session = f
         sessionHostId = hostIdHex
         takeover.started(SystemClock.elapsedRealtime(), firstTry)
@@ -1085,7 +1086,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         _notice.value = null
         endSession(ByeReason.USER)
         val host = PairedHost(hexToBytes(hostIdHex), found.name, pairKey, addr)
-        val f = PhoneSessionFlow(keyPhoneId, host, ::broadcastTargets, Caps.RUMBLE, rateHz)
+        val f = PhoneSessionFlow(keyPhoneId, host, ::broadcastTargets, Caps.RUMBLE, rateHz, onLink = ::onLink)
         session = f
         sessionHostId = hostIdHex
         takeover.started(SystemClock.elapsedRealtime())
@@ -1486,6 +1487,20 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         // Over USB a Wi-Fi change does not matter.
         if (!usbActive) session?.let { handleSessionOuts(it.reconnect(SystemClock.elapsedRealtime())) }
         publishState()
+    }
+
+    /** The Wi-Fi network's addresses arrived: a session reaching the PC through a detour looks for it here. */
+    private fun preferDirect() {
+        if (!usbActive) session?.let { handleSessionOuts(it.preferDirect()) }
+    }
+
+    /**
+     * Whether [addr] is on the Wi-Fi network's own subnet. Over USB, or while the subnet isn't known, every
+     * address counts as direct, so nothing moves.
+     */
+    private fun onLink(addr: InetSocketAddress): Boolean {
+        val subnets = binder.subnets
+        return usbActive || subnets.isEmpty() || NetAddresses.onSubnet(addr.address ?: return true, subnets)
     }
 
     /** The PC's RUMBLE: the game's rumble on the virtual controller, or a notice buzz. Called on the link's thread. */
