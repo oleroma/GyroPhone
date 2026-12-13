@@ -41,6 +41,7 @@ use crate::recorder::{ms1, HandOffCauses, InputRecorder, RecorderOut};
 use crate::flight::FlightRecorder;
 use crate::stall_watch::StallWatch;
 use crate::watchdog::TickSleepFactory;
+use crate::dsu::{self, DsuServer, DsuState};
 use crate::reports::{Ds4Motion, Ds4MotionFeed};
 use crate::session::{DatagramSender, HostSession, RandomFn, SessionManager, SessionSender};
 use crate::settings::{self, HostSettings, PairedPhone};
@@ -73,6 +74,8 @@ const PAD_EDGE_HOLD_US: i64 = 20_000;
 const PAD_RETRY_US: i64 = 100_000;
 /// A pad lost underneath is plugged again after 1 s, then less often while that fails, up to every 10 s.
 const PAD_REPLUG_US: i64 = 1_000_000;
+/// Motion for emulators: a cemuhook server that could not start is tried again after this long.
+const DSU_RETRY_US: i64 = 10_000_000;
 const PAD_REPLUG_MAX_US: i64 = 10_000_000;
 /// The pad stays plugged this long after a session ends, so a reconnect finds the same controller.
 const PAD_IDLE_UNPLUG_US: i64 = 5 * 60 * 1_000_000;
@@ -526,6 +529,16 @@ struct Inner {
     motion_frame: MotionFrame,
     ds4_motion: Ds4MotionFeed,
     motion_out: [Ds4Motion; motion::MAX_SAMPLES],
+    /// Motion for emulators: the cemuhook server, started on the watchdog's tick once a MOTION asks for it
+    /// (`dsu_wanted`) and kept until the program ends; its own feed, so it doesn't depend on the pad.
+    dsu: Option<DsuServer>,
+    dsu_wanted: bool,
+    dsu_port: u16,
+    dsu_state: DsuState,
+    dsu_retry_us: i64,
+    dsu_logged_failure: bool,
+    dsu_feed: Ds4MotionFeed,
+    dsu_out: [Ds4Motion; motion::MAX_SAMPLES],
     pc_presses: [u32; PC_PAD_PLACES],
     pc_reading: bool,
     pending: StateFrame,

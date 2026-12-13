@@ -80,6 +80,7 @@ public sealed partial class HostEngine
     /// <summary>How long a pad button pressed and released inside one receive burst stays visible to polling games.</summary>
     private const long PadEdgeHoldUs = 20_000;
     private const long PadRetryUs = 100_000; // a broken ViGEm bus is retried at 10 Hz, not per packet
+    private const long DsuRetryUs = 10_000_000; // a cemuhook server that could not start is tried again after 10 s
     private const long PadReplugUs = 1_000_000; // a pad lost underneath is plugged again after 1 s,
     private const long PadReplugMaxUs = 10_000_000; // then less often while that fails, up to every 10 s
     /// <summary>The pad stays plugged this long after a session ends, so a reconnect finds the same controller.</summary>
@@ -168,6 +169,16 @@ public sealed partial class HostEngine
     private readonly MotionFrame _motionFrame = new();
     private readonly Ds4MotionFeed _ds4Motion = new();
     private readonly Ds4Motion[] _motionOut = new Ds4Motion[MotionFrame.MaxSamples];
+    // Motion for emulators: the cemuhook server, started on the watchdog's tick once a MOTION asks for it
+    // (_dsuWanted) and kept until the program ends; its own feed, so it doesn't depend on the pad.
+    private DsuServer? _dsu;
+    private bool _dsuWanted;
+    private int _dsuPort = DsuServer.DefaultPort;
+    private DsuServer.DsuState _dsuState;
+    private long _dsuRetryUs = long.MinValue;
+    private bool _dsuLoggedFailure;
+    private readonly Ds4MotionFeed _dsuFeed = new();
+    private readonly Ds4Motion[] _dsuOut = new Ds4Motion[MotionFrame.MaxSamples];
     private readonly Func<long, uint> _pcHeldAt;
     private readonly uint[] _pcPresses = new uint[PadGyroConfig.Places];
     private bool _pcReading;
@@ -376,6 +387,18 @@ public sealed partial class HostEngine
     }
 
     /// <summary>The Performance page is shown or a Connection overlay is on: the link's seconds are counted for them (nothing is written without the input log).</summary>
+    /// <summary>Motion for emulators: the port the cemuhook server takes when it starts (0, any free port, for tests).</summary>
+    public void SetEmulatorMotionPort(int port)
+    {
+        using (Lock(ByUi)) _dsuPort = port;
+    }
+
+    /// <summary>The port the cemuhook server listens on, 0 while none runs.</summary>
+    public int EmulatorMotionPort
+    {
+        get { using (Lock(ByUi)) return _dsu?.Port ?? 0; }
+    }
+
     public void SetLinkWatch(bool on)
     {
         using (Lock(ByUi))

@@ -88,6 +88,14 @@ impl HostEngine {
             motion_frame: MotionFrame::default(),
             ds4_motion: Ds4MotionFeed::new(),
             motion_out: [Ds4Motion::NEUTRAL; motion::MAX_SAMPLES],
+            dsu: None,
+            dsu_wanted: false,
+            dsu_port: dsu::DEFAULT_PORT,
+            dsu_state: DsuState::Starting,
+            dsu_retry_us: i64::MIN,
+            dsu_logged_failure: false,
+            dsu_feed: Ds4MotionFeed::new(),
+            dsu_out: [Ds4Motion::NEUTRAL; motion::MAX_SAMPLES],
             pc_presses: [0; PC_PAD_PLACES],
             pc_reading: false,
             pending: StateFrame::default(),
@@ -460,6 +468,17 @@ impl HostEngine {
     /// HOST_STATUS.
     pub fn on_tick(&self, now_us: i64) {
         self.lock(Role::Watchdog).tick(now_us);
+    }
+
+    /// Motion for emulators: the port the cemuhook server takes when it starts (default `dsu::DEFAULT_PORT`; 0, any
+    /// free port, for tests).
+    pub fn set_emulator_motion_port(&self, port: u16) {
+        self.lock(Role::Ui).dsu_port = port;
+    }
+
+    /// The port the cemuhook server listens on, 0 while none runs.
+    pub fn emulator_motion_port(&self) -> u16 {
+        self.lock(Role::Ui).dsu.as_ref().map_or(0, |s| s.port())
     }
 
     /// The Performance page is shown or an FPS overlay is on: the link's seconds are counted for them (nothing is

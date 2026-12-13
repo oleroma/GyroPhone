@@ -283,6 +283,16 @@ internal fun WorkspaceSettings(
                     TextButton(onClick = { runtime.setOrientation(granular = false) }) { Text("Set orientation") }
                 }
             }
+            if (level.shows(g("emulatorMotion"))) {
+                OverrideSwitch(
+                    "Motion for emulators",
+                    "Sends the phone's gyro and accelerometer to emulators (Cemu, Dolphin, Ryujinx and Switch emulators) " +
+                        "for games with motion controls, while this workspace is open. In the emulator, pick DSU or cemuhook " +
+                        "as the motion source, server 127.0.0.1, port 26760. Buttons and sticks still come from GP's pad; " +
+                        "the PC pad axes below set which way the phone turns them.",
+                    ws.gyro.emulatorMotion, own(g("emulatorMotion")), reset(g("emulatorMotion")), children = kids(g("emulatorMotion")),
+                ) { v -> editWs { it.copy(gyro = it.gyro.copy(emulatorMotion = v)) } }
+            }
             if (level.shows(g("padYaw"))) {
                 // The PC's DualShock 4 or DualSense gyro: which phone axis each pad axis follows, and Invert.
                 val g0 = ws.gyro
@@ -302,7 +312,7 @@ internal fun WorkspaceSettings(
                         { level.reset(g(row.prop)); level.reset(g(row.prop + "Invert")) },
                         children = kids(g(row.prop), g(row.prop + "Invert")),
                         hint = if (n == 0) "With the companion's Gamepad output on DualShock 4 or DualSense, the pad's gyro and accelerometer carry the phone's turn " +
-                            "for games with their own controller gyro, whatever the gyro mouse does. Pick the phone axis each pad axis follows: " +
+                            "for games with their own controller gyro, whatever the gyro mouse does; Motion for emulators uses the same axes. Pick the phone axis each pad axis follows: " +
                             "by default yaw turns through the screen, pitch across it and roll along it. Turn the gyro mouse off where the game aims with it." else null,
                     ) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

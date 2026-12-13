@@ -1336,6 +1336,12 @@ data class GyroSettings(
     val padYawInvert: Boolean = false,
     val padPitchInvert: Boolean = false,
     val padRollInvert: Boolean = false,
+    /**
+     * Motion for emulators: the phone's raw motion also goes to the companion's cemuhook (DSU) server, which
+     * emulators read for their controller's gyro and accelerometer, whatever the PC's pad is. It follows the
+     * pad axes above. The workspace's (and Defaults') only.
+     */
+    val emulatorMotion: Boolean = false,
 ) {
     /** Axis [a]'s own acceleration, null when it follows [accel]. */
     fun ownAccel(a: MotionAxis): GyroCurve? = when (a) {

@@ -118,8 +118,9 @@ object WorkspaceDefaults {
         Direction.entries.flatMap { d -> DirField.entries.map { f -> dirKey(d, f) } } +
         MoveSlot.entries.flatMap { m -> MoveField.of(m).map { f -> moveKey(m, f) } }
 
-    /** The PC's DualShock 4 gyro axes ([GyroSettings.padYaw]...): the workspace's and Defaults' only. */
-    val PAD_GYRO_KEYS: List<String> = listOf("padYaw", "padPitch", "padRoll", "padYawInvert", "padPitchInvert", "padRollInvert").map(::gyroKey)
+    /** The PC's DualShock 4 gyro axes ([GyroSettings.padYaw]...) and Motion for emulators: the workspace's and Defaults' only. */
+    val PAD_GYRO_KEYS: List<String> =
+        listOf("padYaw", "padPitch", "padRoll", "padYawInvert", "padPitchInvert", "padRollInvert", "emulatorMotion").map(::gyroKey)
 
     /** The keys a layer ([MappingSet.settings]) may set: all but the controls' opacity, the game's turn, the gyro space, the base orientation and the PC pad's gyro axes. */
     val layerKeys: List<String> = keys - setOf(
