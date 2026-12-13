@@ -21,6 +21,8 @@ It connects two ways:
 
 The reference phone is a OnePlus 15. Android 15 or newer is needed.
 
+Join the [GyroPhone Discord](https://discord.gg/S49C6C5Ty4) for help, ideas and news of new builds.
+
 ## Guides
 
 - **[Quick start](docs/guide/quick-start.md)**: install, pair, play and change your first button, in pictures.
