@@ -10,6 +10,8 @@
 
 # GyroPhone
 
+[![Join the GyroPhone Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/S49C6C5Ty4)
+
 GyroPhone (GP) turns an Android phone into a game controller, keyboard, mouse and gyro aim for a Windows PC, in the spirit of the [Alpakka](https://github.com/inputlabs/alpakka_firmware) controller. The phone's gyro aims like a mouse. The touchscreen is a laptop-style touchpad plus any buttons and sticks you place on it. A controller, keyboard or mouse attached to the phone (such as a clip-on 8BitDo) can be remapped too. Any input can press any output.
 
 ![The pad in play](docs/guide/images/pad-play.png)
@@ -20,8 +22,6 @@ It connects two ways:
 - **Bluetooth** (nothing to install on the PC): the phone is a Bluetooth controller, keyboard and mouse, at 30 to 90 updates a second.
 
 The reference phone is a OnePlus 15. Android 15 or newer is needed.
-
-Join the [GyroPhone Discord](https://discord.gg/S49C6C5Ty4) for help, ideas and news of new builds.
 
 ## Guides
 
