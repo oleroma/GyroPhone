@@ -30,6 +30,8 @@ internal sealed class PerformancePage : Page
     private readonly SliderRow _keep;
     private readonly Button _save;
     private readonly Seg<int> _catchUp;
+    private readonly Seg<int> _holdGap;
+    private readonly CheckBox _pauseScans;
     private readonly CheckBox _useInputDriver;
     private readonly CheckBox _rustInput;
     private readonly TextBlock _programSub;
@@ -187,6 +189,23 @@ internal sealed class PerformancePage : Page
         mb.Children.Add(Parts.Text("When Wi-Fi loses or holds up a stretch of gyro or mouse movement, it is played out over up to this long instead of landing as one jump. New movement always goes out at once. Off: the old one-step jump.", "Hint"));
         _root.Children.Add(mouse);
 
+        // Link gaps: riding out a Wi-Fi pause, and keeping Windows' own Wi-Fi scans out of play
+        var (gaps, gb2) = Parts.Card("Link gaps");
+        gb2.Children.Add(Parts.Text("Hold keys through gaps"));
+        _holdGap = new Seg<int>(app.SetHoldThroughGapMs, false, ("0.25 s", 250), ("0.5 s", 500), ("1 s", 1000), ("2 s", 2000));
+        _holdGap.View.Margin = new Thickness(0, 8, 0, 4);
+        gb2.Children.Add(_holdGap.View);
+        gb2.Children.Add(Parts.Text("When the phone's packets stop for a moment (a router pausing its Wi-Fi, say), held keys, buttons and sticks " +
+            "stay held this long before they are let go, so a short pause doesn't drop a held sprint or aim, or flip a game's toggle twice. " +
+            "The aim moved during a gap over 0.25 s is dropped either way, never landed as one jump. Longer: also held this long when the phone really stops.", "Hint"));
+        _pauseScans = Parts.Toggle("Pause Wi-Fi scans while playing", app.TogglePauseWifiScans,
+            "Only when this PC reaches the phone over its own Wi-Fi (not a cable to the router, and not its Mobile hotspot): while the phone is connected, " +
+            "Windows' background Wi-Fi scans are paused, which on many Wi-Fi cards hold up packets for 50 to 150 ms. Windows takes it back when the phone " +
+            "disconnects or GP closes.");
+        _pauseScans.Margin = new Thickness(0, 10, 0, 0);
+        gb2.Children.Add(_pauseScans);
+        _root.Children.Add(gaps);
+
         // Keyboard and mouse: SendInput or the optional input driver
         var (km, kb) = Parts.Card("Keyboard and mouse");
         _routeSub = Parts.Text("", "Sub");
@@ -275,6 +294,8 @@ internal sealed class PerformancePage : Page
         Parts.SetChecked(_recordFrames, v.RecordFrames);
         _keep.Set(v.DiagnosticsMinutes);
         _catchUp.Set(v.CatchUpMs);
+        _holdGap.Set(v.HoldThroughGapMs);
+        Parts.SetChecked(_pauseScans, v.PauseWifiScans);
         Parts.SetChecked(_useInputDriver, v.UseInputDriver);
         Parts.Show(_useInputDriver, v.InputDriver != InputDriverState.NotInstalled);
         _routeSub.Text = v.InputDriver switch

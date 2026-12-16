@@ -194,7 +194,7 @@ public class SessionManagerTests
     }
 
     [Fact]
-    public void ReleaseAllExactlyOnceAt250Ms()
+    public void ReleaseAllExactlyOnceAfter1S()
     {
         var h = new Harness();
         var phone = h.NewPhone();
@@ -204,9 +204,9 @@ public class SessionManagerTests
         int calls = h.KeyMouse.Calls.Count;
         int padSubmits = h.Pad.X360.Count;
 
-        for (int i = 0; i < 4; i++) h.Tick(50); // 200 ms: nothing yet
+        for (int i = 0; i < 19; i++) h.Tick(50); // 950 ms: nothing yet
         Assert.Equal(calls, h.KeyMouse.Calls.Count);
-        h.Tick(50); // 250 ms
+        h.Tick(50); // 1 s
         Assert.Equal(calls + 1, h.KeyMouse.Calls.Count);
         Assert.True(h.KeyMouse.NothingHeld);
         Assert.Equal(X360Frame.Neutral, h.Pad.X360[^1]);
@@ -217,6 +217,28 @@ public class SessionManagerTests
         Assert.Equal(calls + 1, h.KeyMouse.Calls.Count);
 
         // Traffic resumes: the held state comes back, mouse rebases (no jump).
+        long mx = h.KeyMouse.MouseX;
+        h.Send(phone, phone.State(f => f.MouseTotalX += 5000));
+        Assert.Contains((ushort)0x11, h.KeyMouse.HeldKeys);
+        Assert.Equal(mx, h.KeyMouse.MouseX);
+    }
+
+    [Fact]
+    public void ShortGapKeepsHeldInputAndDropsTheGapsAim()
+    {
+        // A router going quiet for ~0.6 s (its channel scan): nothing is let go, so a held key, click or stick
+        // isn't released and pressed again; the gap's mouse motion is dropped, not landed as one jump.
+        var h = new Harness();
+        var phone = h.NewPhone();
+        h.Connect(phone);
+        h.Send(phone, phone.State(f => { f.SetKey(UsageW, true); f.MouseButtons = 1; f.Lx = 20000; }));
+        int calls = h.KeyMouse.Calls.Count;
+        int padSubmits = h.Pad.X360.Count;
+        for (int i = 0; i < 12; i++) h.Tick(50); // 600 ms
+        Assert.Equal(calls, h.KeyMouse.Calls.Count);
+        Assert.Contains((ushort)0x11, h.KeyMouse.HeldKeys);
+        Assert.Equal(padSubmits, h.Pad.X360.Count);
+
         long mx = h.KeyMouse.MouseX;
         h.Send(phone, phone.State(f => f.MouseTotalX += 5000));
         Assert.Contains((ushort)0x11, h.KeyMouse.HeldKeys);
@@ -451,7 +473,7 @@ public class SessionManagerTests
         Assert.Single(h.Events.Logs, l => l.StartsWith("pad submit failed"));
 
         // Silence still releases the keys, and the session still ends cleanly.
-        h.Tick(Wire.ReleaseTimeoutMs + 10);
+        h.Tick(Wire.HoldThroughGapMs + 10);
         Assert.True(h.KeyMouse.NothingHeld);
         h.Tick(Wire.SessionTimeoutMs);
         Assert.False(h.Engine.Snapshot().Connected);

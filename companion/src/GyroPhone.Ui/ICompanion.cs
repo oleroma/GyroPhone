@@ -59,7 +59,10 @@ public sealed record CompanionView(
     string? OverlayGpuInUse = "",
     // What Diagnostics records besides the link: the PC's load with memory and graphics cards, the game's frames.
     bool RecordLoad = true,
-    bool RecordFrames = true);
+    bool RecordFrames = true,
+    // "Hold keys through gaps" (ms) and "Pause Wi-Fi scans while playing" on Performance › Link gaps.
+    int HoldThroughGapMs = 1000,
+    bool PauseWifiScans = true);
 
 /// <summary>"Use the Rust input program" on Performance › Input program.</summary>
 public enum RustInputState
@@ -137,6 +140,10 @@ public interface ICompanion
     void TogglePressKeyNotice();
     /// <summary>"Catch-up time", ms (0 = off).</summary>
     void SetCatchUpMs(int ms);
+    /// <summary>"Hold keys through gaps", ms.</summary>
+    void SetHoldThroughGapMs(int ms);
+    /// <summary>"Pause Wi-Fi scans while playing".</summary>
+    void TogglePauseWifiScans();
     /// <summary>"Use input driver" (Performance › Keyboard and mouse): the input driver instead of SendInput, when it is installed.</summary>
     void ToggleUseInputDriver();
     /// <summary>"Graphics card" (Performance › Overlays): which card draws the overlays; they move to it at once.</summary>

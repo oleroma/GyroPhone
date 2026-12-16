@@ -94,7 +94,7 @@ public sealed class HeldKeysMarkerTests : IDisposable
         Assert.False(File.Exists(PathName)); // nor the tick: the writer thread does
         wd.WriteFiles();
         Assert.True(File.Exists(PathName));
-        h.Clock.AdvanceMs(300);
+        h.Clock.AdvanceMs(Wire.HoldThroughGapMs + 50);
         wd.Tick(); // silence release
         wd.WriteFiles();
         Assert.False(File.Exists(PathName));
@@ -112,8 +112,8 @@ public sealed class HeldKeysMarkerTests : IDisposable
         wd.Start();
         // The writer writes the marker within its half-second turn.
         Assert.True(WaitFor(() => File.Exists(PathName)));
-        // 250 ms of silence: the tick lets go, and the writer deletes the marker.
-        h.Clock.AdvanceMs(300);
+        // A second of silence: the tick lets go, and the writer deletes the marker.
+        h.Clock.AdvanceMs(Wire.HoldThroughGapMs + 50);
         Assert.True(WaitFor(() => !File.Exists(PathName)));
     }
 

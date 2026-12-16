@@ -1344,6 +1344,14 @@ impl InputControl for InputHost {
         self.engine.set_catch_up_ms(ms);
     }
 
+    fn set_hold_through_gap_ms(&self, ms: i32) {
+        self.engine.set_hold_through_gap_ms(ms);
+    }
+
+    fn set_pause_wifi_scans(&self, on: bool) {
+        self.engine.set_pause_wifi_scans(on);
+    }
+
     fn set_use_input_driver(&self, on: bool) {
         self.engine.set_use_input_driver(on, |on| self.key_mouse.set_use_input_driver(on));
     }

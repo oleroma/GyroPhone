@@ -641,7 +641,7 @@ fn watchdog_writes_marker_off_rx_thread() {
     assert!(!path.exists()); // nor the tick: the writer thread does
     wd.write_files();
     assert!(path.exists());
-    h.clock.advance_ms(300);
+    h.clock.advance_ms(wire::HOLD_THROUGH_GAP_MS + 50);
     wd.tick(); // silence release
     wd.write_files();
     assert!(!path.exists());
@@ -660,8 +660,8 @@ fn started_watchdog_ticks_and_writes_on_its_own_threads() {
     assert!(wd.start());
     // The writer writes the marker within its half-second turn.
     assert!(wait_for(5000, || path.exists()));
-    // 250 ms of silence: the tick lets go, and the writer deletes the marker.
-    h.clock.advance_ms(300);
+    // A second of silence: the tick lets go, and the writer deletes the marker.
+    h.clock.advance_ms(wire::HOLD_THROUGH_GAP_MS + 50);
     assert!(wait_for(5000, || !path.exists()));
     assert!(h.key_mouse.nothing_held());
     let stopping = Instant::now();

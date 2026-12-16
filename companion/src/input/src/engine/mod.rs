@@ -57,7 +57,6 @@ mod rx;
 mod watchdog;
 
 
-const RELEASE_TIMEOUT_US: i64 = wire::RELEASE_TIMEOUT_MS * 1000;
 const SESSION_TIMEOUT_US: i64 = wire::SESSION_TIMEOUT_MS * 1000;
 const STATUS_INTERVAL_US: i64 = wire::STATUS_INTERVAL_MS * 1000;
 /// RUMBLE goes out at most 100 times a second.

@@ -365,7 +365,7 @@ fn fire_reads_the_newest_state_even_when_it_was_never_flushed() {
     // silence drops the pending STATE, and Fire still shows what the phone sent last.
     let d = phone.state(|f| f.mouse_buttons = 1);
     h.burst(&phone, &d);
-    h.tick(wire::RELEASE_TIMEOUT_MS + 50);
+    h.tick(wire::HOLD_THROUGH_GAP_MS + 50);
     assert_eq!(1, h.engine.shared().held().read().mouse_buttons);
 }
 

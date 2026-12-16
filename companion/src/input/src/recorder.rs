@@ -151,7 +151,7 @@ pub enum Ev {
     SlowHandOff { took_us: i64, causes: HandOffCauses },
     Refused,
     CatchUp { px: i32, backlog_us: i64, spread_us: i64 },
-    Release { held: u32 },
+    Release { held: u32, after_ms: i32 },
 }
 
 /// An event and when it happened, µs into the session.
@@ -198,8 +198,8 @@ impl Event {
                     ms1(*spread_us)
                 ),
             ),
-            Ev::Release { held } => {
-                ("release", format!("phone silent {} ms: let go of {held} held keys or buttons", wire::RELEASE_TIMEOUT_MS))
+            Ev::Release { held, after_ms } => {
+                ("release", format!("phone silent {after_ms} ms: let go of {held} held keys or buttons"))
             }
         };
         let us = self.at_us;
@@ -725,14 +725,14 @@ impl InputRecorder {
     }
 
     /// Everything let go after the phone was silent (the release timeout).
-    pub fn released_for_silence(&mut self, held: u32, now_us: i64) {
+    pub fn released_for_silence(&mut self, held: u32, after_ms: i32, now_us: i64) {
         if !self.active {
             return;
         }
         self.t_releases += 1;
         self.s_releases = self.s_releases.saturating_add(1);
         if self.event_allowed() {
-            self.event(now_us, Ev::Release { held });
+            self.event(now_us, Ev::Release { held, after_ms });
         }
     }
 

@@ -200,7 +200,7 @@ fn unknown_session_gets_session_unknown() {
 }
 
 #[test]
-fn release_all_exactly_once_at_250_ms() {
+fn release_all_exactly_once_after_1_s() {
     let h = Harness::new();
     let mut phone = h.new_phone();
     h.connect(&mut phone);
@@ -213,11 +213,11 @@ fn release_all_exactly_once_at_250_ms() {
     let calls = h.key_mouse.calls();
     let pad_submits = h.pad.x360().len();
 
-    for _ in 0..4 {
-        h.tick(50); // 200 ms: nothing yet
+    for _ in 0..19 {
+        h.tick(50); // 950 ms: nothing yet
     }
     assert_eq!(calls, h.key_mouse.calls());
-    h.tick(50); // 250 ms
+    h.tick(50); // 1 s
     assert_eq!(calls + 1, h.key_mouse.calls());
     assert!(h.key_mouse.nothing_held());
     assert_eq!(X360Frame::NEUTRAL, *h.pad.x360().last().unwrap());
@@ -234,6 +234,34 @@ fn release_all_exactly_once_at_250_ms() {
     state(&h, &mut phone, |f| f.mouse_total_x += 5000);
     assert!(h.key_mouse.holds_key(SCAN_W));
     assert_eq!(mx, h.key_mouse.mouse_x());
+}
+
+#[test]
+fn short_gap_keeps_held_input_and_drops_the_gaps_aim() {
+    // A router going quiet for ~0.6 s (its channel scan): nothing is let go, so a held key, click or stick
+    // isn't released and pressed again; the gap's mouse motion is dropped, not landed as one jump.
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    state(&h, &mut phone, |f| {
+        f.set_key(USAGE_W, true);
+        f.mouse_buttons = 1;
+        f.lx = 20000;
+    });
+    let calls = h.key_mouse.calls();
+    let pad_submits = h.pad.x360().len();
+    for _ in 0..12 {
+        h.tick(50); // 600 ms
+    }
+    assert_eq!(calls, h.key_mouse.calls());
+    assert!(h.key_mouse.holds_key(SCAN_W));
+    assert_eq!(pad_submits, h.pad.x360().len());
+
+    let mx = h.key_mouse.mouse_x();
+    state(&h, &mut phone, |f| f.mouse_total_x += 5000);
+    assert!(h.key_mouse.holds_key(SCAN_W));
+    assert_eq!(mx, h.key_mouse.mouse_x());
+    assert!(!h.key_mouse.nothing_held());
 }
 
 #[test]
@@ -487,7 +515,7 @@ fn pad_failure_never_stops_keyboard_mouse_or_release() {
     assert_eq!(1, h.events.logged("pad submit failed"));
 
     // Silence still releases the keys, and the session still ends cleanly.
-    h.tick(wire::RELEASE_TIMEOUT_MS + 10);
+    h.tick(wire::HOLD_THROUGH_GAP_MS + 10);
     assert!(h.key_mouse.nothing_held());
     h.tick(wire::SESSION_TIMEOUT_MS);
     assert!(!h.engine.snapshot().connected);

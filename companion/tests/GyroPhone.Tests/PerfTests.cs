@@ -148,7 +148,7 @@ public class PerfTests
         rec.Timeline = tl;
         rec.SessionStarted("phone", 0);
         rec.Lost(4, 10, 500_000);
-        rec.ReleasedForSilence(2, 600_000);
+        rec.ReleasedForSilence(2, 1000, 600_000);
         rec.Second(new LinkStats(), 1_000_000);
         rec.Second(new LinkStats(), 2_000_000);
         var secs = tl.Between(0, 3_000_000);

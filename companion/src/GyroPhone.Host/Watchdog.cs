@@ -27,6 +27,7 @@ public sealed class Watchdog : IDisposable
     private readonly Func<bool>? _publicProbe;
     private readonly Func<KeyLabels?>? _keyLabelsProbe;
     private readonly Func<System.Net.IPAddress?, byte>? _pcSetupProbe;
+    private readonly Func<System.Net.IPAddress?, bool, string?>? _wifiScanPause;
     private readonly Func<ITickSleep> _sleep;
     private readonly Action<string> _log;
     private readonly byte[] _held = new byte[StateFrame.KeyBitmapSize];
@@ -42,7 +43,8 @@ public sealed class Watchdog : IDisposable
     public Watchdog(HostEngine engine, IClock clock, HeldKeysMarker? marker = null, SettingsStore? store = null,
         Func<bool>? elevatedForegroundProbe = null, Func<bool>? networkPublicProbe = null, Action<string>? log = null,
         Func<KeyLabels?>? keyLabelsProbe = null, Func<ITickSleep>? tickSleep = null,
-        Func<System.Net.IPAddress?, byte>? pcSetupProbe = null)
+        Func<System.Net.IPAddress?, byte>? pcSetupProbe = null,
+        Func<System.Net.IPAddress?, bool, string?>? wifiScanPause = null)
     {
         _engine = engine;
         _clock = clock;
@@ -52,6 +54,7 @@ public sealed class Watchdog : IDisposable
         _publicProbe = networkPublicProbe;
         _keyLabelsProbe = keyLabelsProbe;
         _pcSetupProbe = pcSetupProbe;
+        _wifiScanPause = wifiScanPause;
         _sleep = tickSleep ?? (() => new PlainTickSleep());
         _log = log ?? (_ => { });
     }
@@ -139,7 +142,7 @@ public sealed class Watchdog : IDisposable
         {
             long now = _clock.NowUs;
             _engine.OnTick(now);
-            if (now - _lastProbeUs >= ProbeIntervalUs && (_elevatedProbe != null || _publicProbe != null || _keyLabelsProbe != null) &&
+            if (now - _lastProbeUs >= ProbeIntervalUs && (_elevatedProbe != null || _publicProbe != null || _keyLabelsProbe != null || _wifiScanPause != null) &&
                 Interlocked.Exchange(ref _probing, 1) == 0)
             {
                 _lastProbeUs = now;
@@ -194,6 +197,13 @@ public sealed class Watchdog : IDisposable
                 byte setup = 0;
                 try { setup = _pcSetupProbe(phone); } catch (Exception) { }
                 _engine.SetPcSetup(setup);
+            }
+            // "Pause Wi-Fi scans while playing": asked or let go for the phone's adapter.
+            if (_wifiScanPause != null)
+            {
+                string? line = null;
+                try { line = _wifiScanPause(phone, _engine.PauseWifiScans()); } catch (Exception) { }
+                if (line != null) _log(line);
             }
         }
         finally

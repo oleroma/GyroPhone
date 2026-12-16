@@ -552,6 +552,7 @@ Measured only while this page is open or Diagnostics is on.
 - **Diagnostics**: the same switch as the phone's (they follow each other), **Keep**, **Save**, **Open debug folder**, and the **A/B test** (**A/B input program** or **A/B overlays**, **Switch every** 1 to 10 min, **Stop A/B**): it switches one thing back and forth while you play, so you can compare the two on the same day. A warning names programs keeping the PC busy.
 - **Results**: one row per saved record (loss, late packets, latency, frame rate, CPU), with **Open results** and **Open folder**.
 - **Mouse**: **Catch-up time** (16 ms): a late stretch of mouse motion is spread over at most this long instead of jumping.
+- **Link gaps**: **Hold keys through gaps** (1 s): when the phone's packets stop for a moment (a router pausing its Wi-Fi), held keys, buttons and sticks stay held this long instead of being let go and pressed again. **Pause Wi-Fi scans while playing** (on): only when this PC itself is on Wi-Fi; stops Windows' background Wi-Fi scans while the phone is connected, since they hold up packets on many Wi-Fi cards.
 - **Keyboard and mouse**: **Use input driver** (off, only shown with the optional driver installed) and **Delivery test** (times each mouse move from GP to a window in front, like a game).
 - **Input program**: **Use the Rust input program** (on): which of GP's two input programs runs. Rust is the main one; the original C# one is only a fallback, and GP switches to it by itself if Rust fails.
 - **Log**: **Open log folder**.

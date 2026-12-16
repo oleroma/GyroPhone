@@ -410,13 +410,13 @@ public sealed class InputRecorder
         if (EventAllowed()) Event(nowUs, EvKind.CatchUp, px, backlogUs, spreadUs);
     }
 
-    /// <summary>Everything let go after the phone was silent (Wire.ReleaseTimeoutMs).</summary>
-    public void ReleasedForSilence(int held, long nowUs)
+    /// <summary>Everything let go after the phone was silent (after Performance › Hold keys through gaps).</summary>
+    public void ReleasedForSilence(int held, int afterMs, long nowUs)
     {
         if (!_active) return;
         _tReleases++;
         _sReleases++;
-        if (EventAllowed()) Event(nowUs, EvKind.Release, held, 0);
+        if (EventAllowed()) Event(nowUs, EvKind.Release, held, afterMs);
     }
 
     /// <summary>The once-a-second line, with the link numbers the engine rolled just before.</summary>
@@ -605,7 +605,7 @@ public sealed class InputRecorder
             case EvKind.CatchUp:
                 return Stamp(e.AtUs, "catch-up", string.Create(ci, $"{e.A} px from {e.B / 1000.0:0.0} ms of late or lost motion spread over {e.C / 1000.0:0.0} ms"));
             case EvKind.Release:
-                return Stamp(e.AtUs, "release", string.Create(ci, $"phone silent {Wire.ReleaseTimeoutMs} ms: let go of {e.A} held keys or buttons"));
+                return Stamp(e.AtUs, "release", string.Create(ci, $"phone silent {e.B} ms: let go of {e.A} held keys or buttons"));
             default:
                 return Stamp(e.AtUs, e.What ?? "", e.Text ?? "");
         }

@@ -587,7 +587,7 @@ fn the_status_and_hello_have_the_csharp_records_names() {
     assert_eq!(
         camel(&[
             "HostName", "OutputMode", "StartWithWindows", "UsbDirect", "MeasureButtons", "Diagnostics", "DiagnosticsMinutes", "UseInputDriver",
-            "PressKeyListen", "PressKeyNotice", "CatchUpMs",
+            "PressKeyListen", "PressKeyNotice", "CatchUpMs", "HoldThroughGapMs", "PauseWifiScans",
         ]),
         keys(&v["settings"])
     );
@@ -651,6 +651,12 @@ impl InputControl for Recording {
     }
     fn set_catch_up_ms(&self, ms: i32) {
         self.note(format!("catch-up {ms}"));
+    }
+    fn set_hold_through_gap_ms(&self, ms: i32) {
+        self.note(format!("hold {ms}"));
+    }
+    fn set_pause_wifi_scans(&self, on: bool) {
+        self.note(format!("pause scans {on}"));
     }
     fn set_use_input_driver(&self, on: bool) {
         self.note(format!("input driver {on}"));

@@ -605,7 +605,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             _overlays.Ui.OverlayGpu,
             GpuDevice.NoCard ? null : GpuDevice.InUse,
             _overlays.Ui.RecordLoad,
-            _overlays.Ui.RecordFrames);
+            _overlays.Ui.RecordFrames,
+            set.HoldThroughGapMs,
+            set.PauseWifiScans);
     }
 
     private string? AbText()
@@ -654,6 +656,18 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     public void SetCatchUpMs(int ms)
     {
         In.SetCatchUpMs(ms);
+        Refresh();
+    }
+
+    public void SetHoldThroughGapMs(int ms)
+    {
+        In.SetHoldThroughGapMs(ms);
+        Refresh();
+    }
+
+    public void TogglePauseWifiScans()
+    {
+        In.SetPauseWifiScans(!Set.PauseWifiScans);
         Refresh();
     }
 

@@ -117,7 +117,7 @@ fn second_line_and_session_summary_count_without_naming_keys() {
     r.rec.inject(3, -2, Some(10_000), 10_100, false, &NONE);
     r.rec.inject(70, 0, Some(10_000), 13_000, false, &NONE);
     r.rec.lost(5, 42, 20_000);
-    r.rec.released_for_silence(2, 300_000);
+    r.rec.released_for_silence(2, 250, 300_000);
     r.rec.second(&LinkStats::default(), 1_000_000);
     r.rec.session_ended("timed out", 2_000_000);
     r.drain();
@@ -227,7 +227,7 @@ fn any_numbers_are_taken_without_a_panic_and_the_queue_stays_small() {
                 rec.inject(x, y, if a & 256 == 0 { Some(next() as i64) } else { None }, t, a & 512 == 0, &c)
             }
             6 => rec.catch_up(t, x, next() as i64, t),
-            7 => rec.released_for_silence(x as u32, t),
+            7 => rec.released_for_silence(x as u32, 1000, t),
             _ => rec.second(&stats, t),
         }
         if a & 0xFF00_0000 == 0 {
