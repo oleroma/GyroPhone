@@ -3,6 +3,8 @@ package com.oleroma.gyrophone.core
 import com.oleroma.gyrophone.core.model.AttachedPad
 import com.oleroma.gyrophone.core.model.BuiltinProfiles
 import com.oleroma.gyrophone.core.model.GyroSettings
+import com.oleroma.gyrophone.core.model.InheritCard
+import com.oleroma.gyrophone.core.model.SurfaceInput
 import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.Mapping
 import com.oleroma.gyrophone.core.model.OutputTarget
@@ -12,6 +14,9 @@ import com.oleroma.gyrophone.core.model.TouchpadSettings
 import com.oleroma.gyrophone.core.model.Workspace
 import com.oleroma.gyrophone.core.model.WorkspaceDefaults
 import com.oleroma.gyrophone.core.model.isTouch
+
+/** Every card's Inherit on ([TouchControl.inherit]): a button that takes all of the touchpad's chips. */
+val INHERIT_ALL: Set<InheritCard> = (1..4).flatMap { n -> SurfaceInput.entries.map { InheritCard(n, it) } }.toSet()
 
 /** A one-workspace profile: touch mappings in the workspace, the rest on an "any gamepad" pad. */
 fun profileOf(

@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.InheritCard
 import com.oleroma.gyrophone.core.model.Inheritance
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.Mapping
@@ -18,6 +19,9 @@ class InheritanceTest {
     private val left = OutputTarget.Mouse(MouseButton.LEFT)
     private val right = OutputTarget.Mouse(MouseButton.RIGHT)
     private val key = OutputTarget.Key(0x04)
+
+    /** A button with Inherit on for every card these tests map: one and two fingers, and the Swipe card. */
+    private val every = setOf(InheritCard(1, SurfaceInput.HOLD), InheritCard(2, SurfaceInput.HOLD), InheritCard(1, SurfaceInput.HOLD_ANY))
 
     private fun pad(n: Int, i: SurfaceInput, t: OutputTarget, set: Int = 0) = Mapping(InputSource.Surface(n, i), t, set)
     private fun btn(id: String, n: Int, i: SurfaceInput, t: OutputTarget, set: Int = 0) = Mapping(InputSource.Surface(n, i, id), t, set)
@@ -53,17 +57,17 @@ class InheritanceTest {
             btn("b", 1, SurfaceInput.TAP, key),
         )
         // Chip by chip: its own beside the touchpad's.
-        val out = Inheritance.toButtons(inUse, listOf("b"))
+        val out = Inheritance.toButtons(inUse, mapOf("b" to every))
         assertEquals(listOf<OutputTarget>(key, left), targetOf(out, InputSource.Surface(1, SurfaceInput.TAP, "b")))
         assertEquals(listOf<OutputTarget>(right), targetOf(out, InputSource.Surface(2, SurfaceInput.TAP, "b")))
         // An Off stops that one chip; a copy of its own replaces it.
-        val off = Inheritance.toButtons(inUse + btn("b", 1, SurfaceInput.TAP, OutputTarget.Off(left)), listOf("b"))
+        val off = Inheritance.toButtons(inUse + btn("b", 1, SurfaceInput.TAP, OutputTarget.Off(left)), mapOf("b" to every))
         assertEquals(listOf<OutputTarget>(key, OutputTarget.Off(left)), targetOf(off, InputSource.Surface(1, SurfaceInput.TAP, "b")))
-        val copy = Inheritance.toButtons(inUse + btn("b", 1, SurfaceInput.TAP, left), listOf("b"))
+        val copy = Inheritance.toButtons(inUse + btn("b", 1, SurfaceInput.TAP, left), mapOf("b" to every))
         assertEquals(listOf<OutputTarget>(key, left), targetOf(copy, InputSource.Surface(1, SurfaceInput.TAP, "b")))
         // What the touchpad runs for a finger on it, and what it must not.
-        assertEquals(setOf(inUse[0]), Inheritance.passedOn(inUse + btn("b", 1, SurfaceInput.TAP, OutputTarget.Off(left)), "b"))
-        assertEquals(null, Inheritance.passedOn(listOf(pad(1, SurfaceInput.TAP, left), btn("b", 1, SurfaceInput.TAP, OutputTarget.NoOutput)), "b"))
+        assertEquals(setOf(inUse[0]), Inheritance.passedOn(inUse + btn("b", 1, SurfaceInput.TAP, OutputTarget.Off(left)), "b", every))
+        assertEquals(null, Inheritance.passedOn(listOf(pad(1, SurfaceInput.TAP, left), btn("b", 1, SurfaceInput.TAP, OutputTarget.NoOutput)), "b", every))
     }
 
     @Test fun aButtonsBaseOffStopsTheWorkspacesLayerChip() {
@@ -73,9 +77,9 @@ class InheritanceTest {
             btn("b", 1, SurfaceInput.TAP, key),
         )
         // Layer 1 laid over Base.
-        val out = Inheritance.toButtons(layered(all, 0, listOf(1), keepNothing = true), listOf("b"))
+        val out = Inheritance.toButtons(layered(all, 0, listOf(1), keepNothing = true), mapOf("b" to every))
         assertEquals(listOf<OutputTarget>(key, right), targetOf(out, InputSource.Surface(1, SurfaceInput.TAP, "b")))
-        val off = Inheritance.toButtons(layered(all + btn("b", 1, SurfaceInput.TAP, OutputTarget.Off(right)), 0, listOf(1), keepNothing = true), listOf("b"))
+        val off = Inheritance.toButtons(layered(all + btn("b", 1, SurfaceInput.TAP, OutputTarget.Off(right)), 0, listOf(1), keepNothing = true), mapOf("b" to every))
         assertEquals(listOf<OutputTarget>(key, OutputTarget.Off(right)), targetOf(off, InputSource.Surface(1, SurfaceInput.TAP, "b")))
         assertEquals(listOf<OutputTarget>(right), targetOf(out, InputSource.Surface(1, SurfaceInput.TAP)))
     }
@@ -96,14 +100,21 @@ class InheritanceTest {
         assertEquals(listOf(btn("b", 1, SurfaceInput.TAP, key), btn("b", 2, SurfaceInput.TAP, OutputTarget.NoOutput)), Inheritance.tidy(ms))
     }
 
-    @Test fun anEmptyButtonClearsEverythingItWouldTake() {
-        val touchpad = listOf(pad(1, SurfaceInput.HOLD, left), pad(2, SurfaceInput.TAP, right), pad(2, SurfaceInput.TAP, left, set = 1))
-        val empty = Inheritance.cleared(touchpad, "b")
-        assertEquals(setOf(InputSource.Touch("b"), InputSource.Surface(2, SurfaceInput.HOLD, "b")), empty.mapTo(HashSet()) { it.source })
-        assertTrue(empty.all { it.target == OutputTarget.NoOutput && it.set == 0 })
-        assertTrue(Inheritance.toButtons(touchpad.filter { it.set == 0 } + empty, listOf("b")).none { m ->
-            (m.source as? InputSource.Surface)?.id == "b" && m.target != OutputTarget.NoOutput
-        })
+    @Test fun aButtonTakesOnlyTheCardsItInherits() {
+        val inUse = listOf(pad(1, SurfaceInput.TAP, left), pad(2, SurfaceInput.TAP, right), btn("b", 1, SurfaceInput.HOLD, key))
+        // Inherit off everywhere (a new button): a tap on it presses nothing of the touchpad's.
+        val none = Inheritance.toButtons(inUse, mapOf("b" to emptySet()))
+        assertEquals(inUse, none)
+        assertEquals(null, Inheritance.passedOn(inUse, "b", emptySet()))
+        // Only its two-finger card on: the two-finger tap, not the one-finger tap.
+        val two = setOf(InheritCard(2, SurfaceInput.HOLD))
+        val out = Inheritance.toButtons(inUse, mapOf("b" to two))
+        assertEquals(emptyList<OutputTarget>(), targetOf(out, InputSource.Surface(1, SurfaceInput.TAP, "b")))
+        assertEquals(listOf<OutputTarget>(right), targetOf(out, InputSource.Surface(2, SurfaceInput.TAP, "b")))
+        // The touchpad runs the two-finger tap for a finger on it and must not run the one-finger tap.
+        assertEquals(setOf(inUse[0]), Inheritance.passedOn(inUse, "b", two))
+        assertEquals(InheritCard(1, SurfaceInput.HOLD), Inheritance.inheritCardOf(InputSource.Surface(1, SurfaceInput.TAP, "b")))
+        assertEquals(InheritCard(1, SurfaceInput.HOLD_ANY), Inheritance.inheritCardOf(InputSource.Surface(1, SurfaceInput.SWIPE_UP, "b")))
     }
 
     @Test fun mappingOneTriggerLeavesTheOtherChipsInherited() {
@@ -124,7 +135,7 @@ class InheritanceTest {
         assertEquals(old, Inheritance.chipByChip(old, d))
         // A button that maps only Release on Swipe up still takes the touchpad's Swipe up.
         val inUse = listOf(pad(1, SurfaceInput.HOLD_UP, key), Mapping(release.copy(id = "b"), left))
-        val buttons = Inheritance.toButtons(inUse, listOf("b"))
+        val buttons = Inheritance.toButtons(inUse, mapOf("b" to every))
         assertEquals(listOf<OutputTarget>(key), targetOf(buttons, InputSource.Surface(1, SurfaceInput.HOLD_UP, "b")))
         assertEquals(listOf<OutputTarget>(left), targetOf(buttons, release.copy(id = "b")))
     }
@@ -142,7 +153,7 @@ class InheritanceTest {
         )
         val c = Inheritance.chipByChip(w, WorkspaceDefaults.builtin.copy(mappings = emptyList()))
         assertTrue(c.chipInherit)
-        val out = Inheritance.toButtons(c.mappings, listOf("b")).filterNot { it.target.let { t -> t is OutputTarget.Off } }
+        val out = Inheritance.toButtons(c.mappings, mapOf("b" to every)).filterNot { it.target.let { t -> t is OutputTarget.Off } }
         assertEquals(listOf<OutputTarget>(key), targetOf(out, InputSource.Surface(1, SurfaceInput.TAP, "b")))
         assertEquals(listOf<OutputTarget>(right), targetOf(out, InputSource.Surface(2, SurfaceInput.TAP, "b")))
     }

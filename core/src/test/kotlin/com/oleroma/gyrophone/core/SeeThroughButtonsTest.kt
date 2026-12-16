@@ -1,6 +1,7 @@
 package com.oleroma.gyrophone.core
 
 import com.oleroma.gyrophone.core.engine.MappingEngine
+import com.oleroma.gyrophone.core.model.InheritCard
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.Mapping
 import com.oleroma.gyrophone.core.model.MouseButton
@@ -21,9 +22,9 @@ class SeeThroughButtonsTest {
     private val FRAME = 8_333_333L
     private val left = OutputTarget.Mouse(MouseButton.LEFT)
 
-    private fun engine(vararg own: Mapping, now: () -> Long): MappingEngine = MappingEngine(single(Workspace(
+    private fun engine(vararg own: Mapping, inherit: Set<InheritCard> = INHERIT_ALL, now: () -> Long): MappingEngine = MappingEngine(single(Workspace(
         id = "w", name = "w",
-        touchControls = listOf(TouchControl("b", TouchKind.BUTTON, "b", 0.5f, 0.5f)),
+        touchControls = listOf(TouchControl("b", TouchKind.BUTTON, "b", 0.5f, 0.5f, inherit = inherit)),
         mappings = listOf(
             Mapping(InputSource.Surface(1, SurfaceInput.MOTION_X), OutputTarget.MouseAxis(MouseMotion.MOVE_X)),
             Mapping(InputSource.Surface(1, SurfaceInput.MOTION_Y), OutputTarget.MouseAxis(MouseMotion.MOVE_Y)),
@@ -55,6 +56,25 @@ class SeeThroughButtonsTest {
         assertTrue(dx > 50) // the touchpad's Move moves the cursor
         now[0] += 500 * MS; e.snapshot()
         assertEquals(1 shl MouseButton.LEFT.bit, tap(e, now) and (1 shl MouseButton.LEFT.bit)) // and its tap clicks
+    }
+
+    @Test fun aButtonWithInheritOffFiresOnlyItsOwnChips() {
+        val now = longArrayOf(0)
+        val key = OutputTarget.Key(0x04)
+        // Olex's case: the workspace taps Left, the button presses a key; with its Inherit off the tap no longer clicks too.
+        val e = engine(Mapping(InputSource.Touch("b"), key), inherit = emptySet(), now = { now[0] })
+        e.buttonDown(1, "b", 500f, 500f)
+        assertTrue("b" in e.pressedTouches())
+        var dx = 0
+        var x = 500f
+        for (i in 1..20) { now[0] += FRAME; x += 12f; e.buttonMove(1, x, 500f); dx += e.snapshot().mouse.dx }
+        e.buttonUp(1)
+        assertEquals(0, dx) // no Move either
+        now[0] += 500 * MS; e.snapshot()
+        assertEquals(0, tap(e, now) and (1 shl MouseButton.LEFT.bit))
+        // Only its press card inherited: the tap clicks again, the Move still doesn't move.
+        val tapOnly = engine(Mapping(InputSource.Touch("b"), key), inherit = setOf(InheritCard(1, SurfaceInput.HOLD)), now = { now[0] })
+        assertEquals(1 shl MouseButton.LEFT.bit, tap(tapOnly, now) and (1 shl MouseButton.LEFT.bit))
     }
 
     @Test fun anOverriddenChipNeverFiresFromTheButton() {

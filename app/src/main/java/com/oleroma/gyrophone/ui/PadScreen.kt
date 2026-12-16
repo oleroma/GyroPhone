@@ -2581,25 +2581,18 @@ fun PadScreen(
 
                         @Composable
                         fun AddChips() {
-                            /** Adds a button; [empty]: with every action it would take from the workspace cleared. */
-                            fun addButton(empty: Boolean, at: Offset?) {
+                            /** Adds a button: it takes none of the workspace's touch actions until a card's Inherit is on. */
+                            fun addButton(at: Offset?) {
                                 val d = draft ?: return
                                 val wk = d.workspace(editIndex)
                                 val id = freshId(wk, "btn", takenIds(d))
                                 val c = newControl(wk, id, TouchKind.BUTTON, NEW_BUTTON_SIZE, portrait)
-                                val cleared = if (empty) Inheritance.cleared(Inheritance.workspace(wk, d.defaults), id) else emptyList()
-                                editWorkspace {
-                                    it.copy(
-                                        touchControls = it.touchControls + addAt(at, c),
-                                        mappings = it.mappings + cleared,
-                                    )
-                                }
+                                editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
                                 // Only added (and selected): Map opens its mappings.
                                 selected = id
                                 addOpen = false
                             }
-                            AddChip("Button", false) { addButton(false, it) }
-                            AddChip("Empty button", false) { addButton(true, it) }
+                            AddChip("Button", false) { addButton(it) }
                             AddChip("Stick", false) addStick@{ at ->
                                 val d = draft ?: return@addStick
                                 val wk = d.workspace(editIndex)

@@ -311,7 +311,7 @@ class WorkspaceEngineTest {
         var now = 0L
         val p = single(Workspace(
             id = "w", name = "w",
-            touchControls = listOf(TouchControl("a", TouchKind.BUTTON, "a", 0.5f, 0.5f)),
+            touchControls = listOf(TouchControl("a", TouchKind.BUTTON, "a", 0.5f, 0.5f, inherit = INHERIT_ALL)),
             mappings = listOf(touch("a", OutputTarget.Key(A))),
         ))
         val e = MappingEngine(p) { now }.apply { touchpadPxPerDp = 2f; touchpadMinPulseNanos = 40 * MS }
@@ -331,7 +331,7 @@ class WorkspaceEngineTest {
         var now = 0L
         val p = single(Workspace(
             id = "w", name = "w",
-            touchControls = listOf(TouchControl("a", TouchKind.BUTTON, "a", 0.5f, 0.5f)),
+            touchControls = listOf(TouchControl("a", TouchKind.BUTTON, "a", 0.5f, 0.5f, inherit = INHERIT_ALL)),
             mappings = listOf(
                 touch("a", OutputTarget.Key(A)),
                 Mapping(InputSource.Surface(1, SurfaceInput.MOTION_X, "a"), OutputTarget.NoOutput),

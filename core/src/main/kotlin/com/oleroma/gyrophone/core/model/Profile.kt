@@ -153,6 +153,12 @@ data class TouchControl(
     val layer: TouchLayer = TouchLayer.AUTO,
     /** A finger landing here while another control is in front also works this control. */
     val sharesTouches: Boolean = false,
+    /**
+     * BUTTON: the touchpad's actions (editor cards) it takes, its Inherit switches on: a finger on
+     * it also does what the touchpad maps on them ([Inheritance.toButtons]). Empty = it does only
+     * what it maps itself.
+     */
+    val inherit: Set<InheritCard> = emptySet(),
     /** BUTTON: its own gyro sensitivities while held, per mapping set ([gyroIn]); none = the workspace's. */
     val gyro: List<ButtonGyro> = emptyList(),
     /** DISPLAY: what it shows and how. */
