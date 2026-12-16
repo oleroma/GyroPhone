@@ -1,14 +1,15 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./media/logo_light.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./media/logo_dark.svg">
-    <!-- The fallback image for older browsers -->
-    <img alt="gyrophone" src="./media/logo_light.svg" width="200">
+    <source media="(prefers-color-scheme: dark)" srcset="./media/gp-icon.svg">
+    <source media="(prefers-color-scheme: light)" srcset="./media/gp-icon-light-theme.svg">
+    <img alt="GP app icon" src="./media/gp-icon.svg" width="240">
   </picture>
   <br>
 </h1>
 
 # GyroPhone
+
+[![Join the GyroPhone community on Discord](media/discord-banner.svg)](https://discord.gg/S49C6C5Ty4)
 
 GyroPhone (GP) turns an Android phone into a game controller, keyboard, mouse and gyro aim for a Windows PC, in the spirit of the [Alpakka](https://github.com/inputlabs/alpakka_firmware) controller. The phone's gyro aims like a mouse. The touchscreen is a laptop-style touchpad plus any buttons and sticks you place on it. A controller, keyboard or mouse attached to the phone (such as a clip-on 8BitDo) can be remapped too. Any input can press any output.
 
