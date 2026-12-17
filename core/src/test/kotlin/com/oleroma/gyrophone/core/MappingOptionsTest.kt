@@ -648,8 +648,8 @@ class MappingOptionsTest {
             fun m(t: Trigger, key: Int) = Mapping(Triggers.with(src, t)!!, OutputTarget.Key(key))
             val w = Workspace(id = "w", name = "w", touchControls = listOf(c), mappings = listOf(
                 m(Trigger.HOLD, E), m(Trigger.TAP, A), m(Trigger.LONG_PRESS, B), m(Trigger.DOUBLE_TAP, C), m(Trigger.RELEASE, D)) +
-                // As a new button: the touchpad's tap-drag cleared, not taken over.
-                Inheritance.cleared(Bindings.defaultTouchpadMappings(TouchpadSettings()), "b"))
+                // A new button takes none of the touchpad's (its Inherit switches off).
+                Bindings.defaultTouchpadMappings(TouchpadSettings()))
             val e = MappingEngine(single(w)) { t }.apply { touchpadPxPerDp = 1f; touchpadMinPulseNanos = 10 * MS }
             fun on(v: Boolean) = if (kind == null) { if (v) e.buttonDown(1, "b", 10f, 10f) else e.buttonUp(1) } else e.setTouchArea("b", kind, v)
             fun run(ms: Int): Set<Int> { val seen = HashSet<Int>(); repeat(ms / 10) { t += 10 * MS; seen.addAll(e.keys()) }; return seen }

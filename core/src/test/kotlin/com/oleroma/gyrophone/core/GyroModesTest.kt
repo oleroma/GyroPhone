@@ -125,8 +125,8 @@ class GyroModesTest {
         val ws = Workspace(
             id = "w", name = "w",
             touchControls = listOf(
-                TouchControl("plain", TouchKind.BUTTON, "p", 0.2f, 0.5f),
-                TouchControl("rat", TouchKind.BUTTON, "r", 0.8f, 0.5f),
+                TouchControl("plain", TouchKind.BUTTON, "p", 0.2f, 0.5f, inherit = INHERIT_ALL),
+                TouchControl("rat", TouchKind.BUTTON, "r", 0.8f, 0.5f, inherit = INHERIT_ALL),
             ),
             mappings = listOf(
                 Mapping(InputSource.Surface(1, SurfaceInput.HOLD), OutputTarget.GyroPause),

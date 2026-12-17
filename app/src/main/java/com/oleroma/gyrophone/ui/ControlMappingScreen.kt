@@ -134,6 +134,7 @@ import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.Describe
 import com.oleroma.gyrophone.core.model.HoldMode
 import com.oleroma.gyrophone.core.model.HoldZone
+import com.oleroma.gyrophone.core.model.InheritCard
 import com.oleroma.gyrophone.core.model.Inheritance
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.Mapping
@@ -586,7 +587,14 @@ internal fun ControlMappingScreen(
         val space = own?.ownSpace(src.axis) ?: parent.spaceOf(src.axis)
         return space.title(src.axis)
     }
-    val parentView = remember(inherited) { inherited.map { it.copy(set = MappingSet.BASE) }.distinct() }
+    // A touch button has an Inherit switch per card ([TouchControl.inherit]): it takes the
+    // workspace's touch chips only on the cards whose switch is on (gyro axes always).
+    val inheritSwitches = control.kind == TouchKind.BUTTON && physicalInputs == null && !control.isTouchpadStandIn
+    val inheritable = remember(inherited) { inherited.map { it.copy(set = MappingSet.BASE) }.distinct() }
+    val parentView = remember(inheritable, inheritSwitches, control.inherit) {
+        if (!inheritSwitches) inheritable
+        else inheritable.filter { m -> Inheritance.inheritCardOf(m.source).let { it == null || it in control.inherit } }
+    }
 
     /** [input] firing on [t] (itself for Hold). */
     fun trig(input: BindableInput, t: Trigger): BindableInput = Bindings.triggerInput(input, t) ?: input
@@ -1109,6 +1117,30 @@ internal fun ControlMappingScreen(
             (if (on) "Buzz on for " else "Buzz off for ") + actionTitle(currentControl, input),
             keepBuzz = false,
         )
+    }
+
+    /** The workspace's actions [card] shows (the Move card's X and Y), as its Inherit switch names them. */
+    fun inheritCards(card: BindableInput): Set<InheritCard> =
+        linesOf(card).flatMap(::withOuter).mapNotNullTo(HashSet()) { Inheritance.inheritCardOf(it.sources.first()) }
+
+    /**
+     * Whether [card] takes the workspace's chips (its Inherit switch), or null when it has none: not
+     * a touch button's, in a layer (which shows only its own), or the workspace maps nothing on it.
+     */
+    fun inheritOf(card: BindableInput): Boolean? {
+        if (!inheritSwitches || editSet != MappingSet.BASE) return null
+        val keys = inheritCards(card)
+        if (inheritable.none { Inheritance.inheritCardOf(it.source) in keys }) return null
+        return currentControl.inherit.containsAll(keys)
+    }
+
+    /** Turns [card]'s Inherit switch over, as one Undo step. */
+    fun toggleInherit(card: BindableInput) {
+        val keys = inheritCards(card)
+        val before = currentControl
+        val on = !before.inherit.containsAll(keys)
+        onControlChange?.invoke { c -> c.copy(inherit = if (on) c.inherit + keys else c.inherit - keys) }
+        change(currentMappings, (if (on) "Inherits the workspace: " else "Stopped inheriting: ") + actionTitle(before, card), controlBefore = before)
     }
 
     /** Every input the cards show chips of: each card's Wheres and zones, on each trigger. */
@@ -2006,6 +2038,8 @@ internal fun ControlMappingScreen(
                                 scope.launch { snackbar.showSnackbar("Saved card preset " + name + " (Presets)") }
                             }
                         }) else null,
+                        inherit = inheritOf(input),
+                        onInherit = { toggleInherit(input) },
                         buzz = if (own.any { !it.nothing && !Describe.isHaptic(it) }) Bindings.buzzes(view, all) else null,
                         onBuzz = { toggleBuzz(input) },
                         onHandleDrag = { at -> startCardDrag(input, at) },
@@ -2869,6 +2903,9 @@ private class CardButtons(
     val onFollow: (() -> Unit)?,
     /** Saves the card as a card preset (its icon with a +, before ✕ and ↺). */
     val onSavePreset: (() -> Unit)?,
+    /** The Inherit switch: the card takes the workspace's chips ([TouchControl.inherit]); null = not shown. */
+    val inherit: Boolean?,
+    val onInherit: () -> Unit,
     /** The Buzz switch: every chip of the card ticks the phone as it presses (nothing of its own to buzz: none). */
     val buzz: Boolean?,
     val onBuzz: () -> Unit,
@@ -2956,7 +2993,30 @@ private fun ActionCard(
     }
 }
 
-/** A card's title row: ⚙, the title, Buzz, save as preset, ✕ and ↺, the zone a drag lands in, and the ⠿ handle. */
+/** A switch pill in a card's title row ([label], filled while [on]): Inherit, Buzz. */
+@Composable
+private fun CardPill(label: String, on: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .padding(start = 4.dp)
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (on) colors.primary else Color.Transparent)
+            .border(1.dp, if (on) colors.primary else colors.outlineVariant, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (on) colors.onPrimary else colors.onSurfaceVariant,
+        )
+    }
+}
+
+/** A card's title row: ⚙, the title, Inherit, Buzz, save as preset, ✕ and ↺, the zone a drag lands in, and the ⠿ handle. */
 @Composable
 private fun ActionCardTitle(title: String, main: CardLine, buttons: CardButtons, hover: Boolean, lifted: Boolean) {
     val colors = MaterialTheme.colorScheme
@@ -2982,24 +3042,8 @@ private fun ActionCardTitle(title: String, main: CardLine, buttons: CardButtons,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (buzz != null) {
-            Box(
-                Modifier
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (buzz) colors.primary else Color.Transparent)
-                    .border(1.dp, if (buzz) colors.primary else colors.outlineVariant, RoundedCornerShape(14.dp))
-                    .clickable(onClick = buttons.onBuzz)
-                    .padding(horizontal = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "Buzz",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (buzz) colors.onPrimary else colors.onSurfaceVariant,
-                )
-            }
-        }
+        buttons.inherit?.let { on -> CardPill("Inherit", on, buttons.onInherit) }
+        if (buzz != null) CardPill("Buzz", buzz, buttons.onBuzz)
         buttons.onSavePreset?.let { onSavePreset ->
             Row(
                 Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onSavePreset).padding(horizontal = 6.dp),

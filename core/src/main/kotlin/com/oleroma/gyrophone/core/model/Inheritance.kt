@@ -1,5 +1,14 @@
 package com.oleroma.gyrophone.core.model
 
+import kotlinx.serialization.Serializable
+
+/**
+ * One touch action (an editor card) a button takes from the touchpad while its Inherit switch is
+ * on ([TouchControl.inherit]): a finger count and its held input ([Inheritance.cardOf]).
+ */
+@Serializable
+data class InheritCard(val fingers: Int, val input: SurfaceInput)
+
 /**
  * How touch mappings pass down the levels: Defaults ([Profile.defaults]) → workspace
  * → button, one chip at a time. A level takes each of its parent's chips unless it has
@@ -11,7 +20,8 @@ package com.oleroma.gyrophone.core.model
  * press ([InputSource.Touch]).
  *
  * Defaults have no layers: their mappings fill in the Base of a workspace. A button takes the
- * workspace's chips of the layers in use unless it overrides them in one of those layers
+ * workspace's chips of the layers in use only on the cards whose Inherit switch is on
+ * ([TouchControl.inherit]; none by default), unless it overrides them in one of those layers
  * ([toButtons]); the engine runs the ones it takes on the touchpad itself ([passedOn]).
  */
 object Inheritance {
@@ -41,6 +51,13 @@ object Inheritance {
             // Every swipe direction is a chip of the one Swipe row: one action.
             if (t.input.heldSwipe) t.copy(input = SurfaceInput.HOLD_ANY) else t
         }
+
+    /** The card [s] maps, as a button's Inherit switch names it; null for a source that is not a touch input. */
+    fun inheritCardOf(s: InputSource): InheritCard? = cardOf(s)?.let { InheritCard(it.fingers, it.input) }
+
+    /** [pad] (touchpad mappings) as button [id]'s, only those on a card in [inherit] ([TouchControl.inherit]). */
+    private fun takenBy(pad: List<Mapping>, id: String, inherit: Set<InheritCard>): List<Mapping> =
+        if (inherit.isEmpty()) emptyList() else pad.map { forButton(it, id) }.filter { inheritCardOf(it.source) in inherit }
 
     /** The held source of the action [s] maps (its Hold in zone 0; a button's one-finger Hold is its press). */
     fun holdOf(s: InputSource): InputSource = when (val b = Triggers.base(s)) {
@@ -120,42 +137,46 @@ object Inheritance {
 
     /**
      * The touch mappings in use [inUse] (the layers in use applied, [OutputTarget.NoOutput] and
-     * [OutputTarget.Off] kept) with each of [buttons] taking the touchpad's chips it does not
-     * override in the layers in use, as its own inputs. (The engine runs those on the touchpad
-     * instead, [passedOn]; the editor shows them faded, [inherited].)
+     * [OutputTarget.Off] kept) with each of [buttons] (id → its Inherit cards, [TouchControl.inherit])
+     * taking the touchpad's chips of those cards it does not override in the layers in use, as its
+     * own inputs. (The engine runs those on the touchpad instead, [passedOn]; the editor shows them
+     * faded, [inherited].)
      */
-    fun toButtons(inUse: List<Mapping>, buttons: Collection<String>): List<Mapping> {
+    fun toButtons(inUse: List<Mapping>, buttons: Map<String, Set<InheritCard>>): List<Mapping> {
         val pad = inUse.filter { it.source.isTouchpad && !it.target.nothing }
         if (pad.isEmpty() || buttons.isEmpty()) return inUse
         val out = ArrayList(inUse)
-        for (id in buttons) {
+        for ((id, inherit) in buttons) {
             val covers = coversOf(inUse, id)
-            for (m in pad) forButton(m, id).let { b -> if (!covers.covers(b.source, b.target)) out.add(b) }
+            for (b in takenBy(pad, id, inherit)) if (!covers.covers(b.source, b.target)) out.add(b)
         }
         return out
     }
 
     /**
-     * For button [id], with the touch mappings in use [inUse] (as [toButtons] gets them): the
-     * touchpad's chips it overrides (they must not fire for a finger on it), or null when it takes
-     * none of the touchpad's (its fingers stay its own). A finger on a button that takes any is
-     * also a touchpad finger: the touchpad runs what the button inherits, the button its own.
+     * For button [id] with Inherit cards [inherit], with the touch mappings in use [inUse] (as
+     * [toButtons] gets them): the touchpad's chips it does not take (they must not fire for a finger
+     * on it), or null when it takes none of the touchpad's (its fingers stay its own). A finger on a
+     * button that takes any is also a touchpad finger: the touchpad runs what the button inherits,
+     * the button its own.
      */
-    fun passedOn(inUse: List<Mapping>, id: String): Set<Mapping>? {
+    fun passedOn(inUse: List<Mapping>, id: String, inherit: Set<InheritCard>): Set<Mapping>? {
+        if (inherit.isEmpty()) return null
         val covers = coversOf(inUse, id)
         var any = false
         val blocked = HashSet<Mapping>()
         for (m in inUse) {
             if (!m.source.isTouchpad || m.target.nothing) continue
             val b = forButton(m, id)
-            if (covers.covers(b.source, b.target)) blocked.add(m) else any = true
+            if (inheritCardOf(b.source) !in inherit || covers.covers(b.source, b.target)) blocked.add(m) else any = true
         }
         return if (any) blocked else null
     }
 
     /**
-     * The touchpad's mappings button [id] takes in mapping set [set] (as the editor shows them):
-     * those of each action it maps nothing on in neither [set] nor Base. [touchpad] is the workspace's
+     * The touchpad's mappings button [id] could take in mapping set [set] (as the editor shows them):
+     * those it overrides in neither [set] nor Base, whatever its Inherit switches (the
+     * editor shows them faded only on cards whose switch is on). [touchpad] is the workspace's
      * touch mappings with its inherited ones ([workspace]).
      */
     fun inherited(touchpad: List<Mapping>, mappings: List<Mapping>, id: String, set: Int): List<Mapping> {
@@ -235,13 +256,4 @@ object Inheritance {
         val own = ms.filter { !it.target.nothing }.mapTo(HashSet()) { Triple(it.source, it.target, it.set) }
         return ms.filterNot { m -> (m.target as? OutputTarget.Off)?.let { Triple(m.source, it.of, m.set) in own } == true }
     }
-
-    /**
-     * Button [id]'s mappings for an empty button: every action it would take from the workspace
-     * ([touchpad], as in [inherited]) cleared in Base (on its Hold).
-     */
-    fun cleared(touchpad: List<Mapping>, id: String): List<Mapping> =
-        inherited(touchpad, emptyList(), id, MappingSet.BASE).map {
-            it.copy(source = holdOf(it.source), target = OutputTarget.NoOutput, set = MappingSet.BASE, options = null)
-        }.distinct()
 }

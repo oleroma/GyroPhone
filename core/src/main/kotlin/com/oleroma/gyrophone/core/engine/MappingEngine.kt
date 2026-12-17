@@ -31,6 +31,7 @@ import com.oleroma.gyrophone.core.model.GyroMode
 import com.oleroma.gyrophone.core.model.GyroSettings
 import com.oleroma.gyrophone.core.model.HapticEdge
 import com.oleroma.gyrophone.core.model.HapticFeel
+import com.oleroma.gyrophone.core.model.InheritCard
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.KeyMode
 import com.oleroma.gyrophone.core.model.How
@@ -1297,8 +1298,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     private var passFull = 0
 
     /**
-     * Per button that takes any of the touchpad's chips: the touchpad's chips it overrides, which must
-     * not fire while one of its fingers is in the touchpad's gesture. Buttons not here keep their fingers.
+     * Per button that takes any of the touchpad's chips: the touchpad's chips it overrides or does
+     * not inherit, which must not fire while one of its fingers is in the touchpad's gesture. Buttons not here keep their fingers.
      */
     private var passBlocks: Map<String, Set<Mapping>> = emptyMap()
 
@@ -1351,8 +1352,11 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     private fun layerEff(c: LayerCache, full: Int = layerSet, overrides: List<Int> = layerOverrides): Workspace =
         c.eff ?: WorkspaceDefaults.layered(ws, full, overrides).also { c.eff = it }
 
-    /** The workspace's touch buttons: each takes the touchpad's mappings it does not map itself. */
-    private var buttonIds: List<String> = emptyList()
+    /**
+     * The workspace's touch buttons that inherit any touchpad action, with those actions
+     * ([TouchControl.inherit]): each takes the touchpad's mappings of them it does not override.
+     */
+    private var buttonInherits: Map<String, Set<InheritCard>> = emptyMap()
 
     /** Touch controls that take the new set's mappings at once when it changes while they are held. */
     private var followLayerIds: Set<String> = emptySet()
@@ -1765,7 +1769,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         }
         touchMappings = allTouch
         padMappings = allPads
-        buttonIds = w.touchControls.filter { it.kind == TouchKind.BUTTON }.map { it.id }
+        buttonInherits = w.touchControls.filter { it.kind == TouchKind.BUTTON && it.inherit.isNotEmpty() }.associate { it.id to it.inherit }
         followLayerIds = w.touchControls.filter { it.followLayers }.mapTo(HashSet()) { it.id }
         fingerCfgs = w.touchControls.filter { it.fingers.isNotEmpty() }.associate { it.id to it.fingers }
         controlsById = w.touchControls.associateBy { it.id }
@@ -3997,8 +4001,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         tc.blocks?.let { passBlocks = it; seeThrough = tc.seeThrough } ?: run {
             val blocks = HashMap<String, Set<Mapping>>()
             val clear = HashSet<String>()
-            for (id in buttonIds) {
-                val b = Inheritance.passedOn(touchInUse, id) ?: continue
+            for ((id, inherit) in buttonInherits) {
+                val b = Inheritance.passedOn(touchInUse, id, inherit) ?: continue
                 blocks[id] = b
                 if (touchMappings.none { MappingProfiles.touchId(it.source) == id }) clear.add(id)
             }

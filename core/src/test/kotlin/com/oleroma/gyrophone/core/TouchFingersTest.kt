@@ -5,6 +5,7 @@ import com.oleroma.gyrophone.core.hid.HidUsage
 import com.oleroma.gyrophone.core.model.BuiltinProfiles
 import com.oleroma.gyrophone.core.model.GyroMode
 import com.oleroma.gyrophone.core.model.GyroSettings
+import com.oleroma.gyrophone.core.model.InheritCard
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.KeyMode
 import com.oleroma.gyrophone.core.model.Mapping
@@ -44,7 +45,10 @@ class TouchFingersTest {
         val moves = listOf(SurfaceInput.MOTION_X, SurfaceInput.MOTION_Y)
         val p = single(Workspace(
             id = "w", name = "w", gyro = gyro,
-            touchControls = listOf("a", "shift").map { TouchControl(it, TouchKind.BUTTON, it, 0.5f, 0.5f) },
+            // An aim button inherits the touchpad's one-finger Move.
+            touchControls = listOf("a", "shift").map {
+                TouchControl(it, TouchKind.BUTTON, it, 0.5f, 0.5f, inherit = if (aimButton) moves.mapTo(HashSet()) { i -> InheritCard(1, i) } else emptySet())
+            },
             mappings = listOf(
                 m(InputSource.Surface(1, SurfaceInput.MOTION_X), OutputTarget.MouseAxis(MouseMotion.MOVE_X)),
                 m(InputSource.Surface(1, SurfaceInput.MOTION_Y), OutputTarget.MouseAxis(MouseMotion.MOVE_Y)),
@@ -52,9 +56,7 @@ class TouchFingersTest {
                 else m(InputSource.Touch("a"), OutputTarget.Key(A)),
                 if (nextShift) m(InputSource.Surface(1, SurfaceInput.TAP, "shift"), OutputTarget.Key(HidUsage.LEFT_SHIFT, KeyMode.NEXT_KEY))
                 else m(InputSource.Touch("shift"), OutputTarget.Key(HidUsage.LEFT_SHIFT)),
-            ) + if (aimButton) emptyList() else listOf("a", "shift").flatMap { id ->
-                moves.map { m(InputSource.Surface(1, it, id), OutputTarget.NoOutput) }
-            },
+            ),
         )).noTouchpadDefaults()
         return MappingEngine(p, now).apply { touchpadPxPerDp = 3f; touchpadMinPulseNanos = 40 * MS }
     }

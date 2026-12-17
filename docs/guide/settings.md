@@ -41,7 +41,7 @@ Pages that belong to a workspace add a few things:
 Settings and mappings pass down four levels: the **Defaults** → each **workspace** → its **layers** → each **button**. A level stores only what it changes; everything else follows the level above. So change something once in the Defaults and every workspace that hasn't set its own picks it up.
 
 - In settings, a highlighted value with **↺** is set at that level.
-- In the mapping editor, faded chips come from the level above. Tap one to **Override** it (it stops working here) or **Replace** it (make your own copy).
+- In the mapping editor, faded chips come from the level above. Tap one to **Override** it (it stops working here) or **Replace** it (make your own copy). On a button, the level above's chips show and work only on cards whose **Inherit** pill (beside the card's title) is on; it starts off.
 - The **App** page is outside this chain: its settings are for the whole app.
 
 ## App page
@@ -163,7 +163,7 @@ Haptics play only while a PC is connected.
 ![Edit mode with the Add list open](images/add-list.png)
 
 1. **Add ▴**: the open Add list. Tap it again to close it.
-2. **Button** (and **Empty button**, **Stick**): tap to put one on the pad.
+2. **Button** (and **Stick**): tap to put one on the pad. A new button does only what you map on it: the background's taps, swipes and moves don't work on it until you turn on **Inherit** on that card in its mapping editor.
 3. **Display…**: the [gyro displays](#gyro-displays).
 
 **Curve frame** (also in the Add list) puts a rectangle on the pad that holds its own gyro acceleration curve. While it's on the pad, its curve replaces the workspace's acceleration (the curve in Settings stays as it is; delete the frame to get it back). A held button with its own acceleration still uses its own. **Easy to miss:** you edit the curve in play, right on the frame. It starts locked (hollow points) so a stray touch can't change it: hold an empty spot to unlock it (a border shows) and hold one again to lock it. Unlocked, drag a point to move it (the gyro follows as you drag), hold a point to remove it, or hold near the curve to add one there. Tap a selected frame in edit mode for its settings: which axis it sets (all, or yaw, pitch or roll), its range across (°/s) and up (×), Lines or Smooth, and Start again. Each line on it says what that multiplier gives at the sensitivity in effect now, the yellow line is how fast you're turning, and the dimmer dashed one is the fastest you've turned since the frame showed. The frame grays out while something else drives the curve, such as a held button with its own.
