@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
 /**
  * Settings › Performance › **Diagnostics**: one switch for every log on the phone. On, the [DebugTrace] keeps
  * what came in and what it did, what went out, ratchet timings ([GamepadRuntime.ratchetTiming]), the gyro
- * displays' draw times and a link line each second, for the last [keepMinutes] minutes, in memory only;
+ * displays' draw times, a link line each second and the phone's Wi-Fi ([PhoneWifiWatch]: readings, scans, channel changes), for the last [keepMinutes] minutes, in memory only;
  * [save] writes them to a file (and the PC saves its side). Off, there is no trace and nothing is measured.
  *
  * The switch follows the PC's (HOST_STATUS `PC_LOGGING`, see [WifiLink]) and the PC follows it (LINK_INFO
@@ -53,6 +53,7 @@ class PhoneDebug(context: Context, private val runtime: GamepadRuntime, private 
     private var job: Job? = null
     private var worker: Thread? = null
     private val setupReader = PhoneSetupReader(context)
+    private val wifiWatch = PhoneWifiWatch(context)
     /** The setup line last logged, and the parts of it whose change is logged as an event. */
     @Volatile private var setupLine: String? = null
     private var setupKey: String? = null
@@ -100,6 +101,8 @@ class PhoneDebug(context: Context, private val runtime: GamepadRuntime, private 
         runtime.wifi.gyroTiming = t.gyroTiming
         runtime.wifi.flight = newFlight(_keepMinutes.value)
         runtime.ratchetTiming.enabled = true
+        wifiWatch.start { line -> t.note(line) }
+        t.note("wifi scanning setting (scans even with Wi-Fi off): " + when (wifiWatch.scanningAlwaysOn()) { true -> "on"; false -> "off"; null -> "unknown" })
         fileServer.start()
         job = scope.launch {
             var last: String? = null
@@ -119,8 +122,9 @@ class PhoneDebug(context: Context, private val runtime: GamepadRuntime, private 
                     if (now >= nextSecond) {
                         nextSecond = now + 1_000_000_000L
                         readSetup(t)
+                        val wifi = if (runtime.transport.value == com.oleroma.gyrophone.link.TransportKind.WIFI) wifiWatch.sample() else null
                         val connected = runtime.linkState.value is LinkState.Connected
-                        t.secondTick(if (connected) linkLine(runtime.linkStats()) + (runtime.wifi.clockLine()?.let { " · $it" } ?: "") else null)
+                        t.secondTick(if (connected) linkLine(runtime.linkStats(), wifi) + (runtime.wifi.clockLine()?.let { " · $it" } ?: "") else null)
                     }
                 }
             } catch (_: InterruptedException) {
@@ -147,6 +151,7 @@ class PhoneDebug(context: Context, private val runtime: GamepadRuntime, private 
     @Synchronized
     private fun turnOff() {
         fileServer.stop()
+        wifiWatch.stop()
         job?.cancel(); job = null
         worker?.interrupt(); worker = null
         runtime.engine.trace = null
@@ -257,6 +262,7 @@ class PhoneDebug(context: Context, private val runtime: GamepadRuntime, private 
         add("transport: ${runtime.transport.value.name.lowercase()} · ${describe(runtime.linkState.value)}")
         add("connection: " + if (runtime.transport.value == com.oleroma.gyrophone.link.TransportKind.WIFI) runtime.wifi.connectionLine() else "Bluetooth")
         add("link: " + linkLine(runtime.linkStats()) + (runtime.wifi.clockLine()?.let { " · $it" } ?: ""))
+        wifiWatch.scanCount?.let { add("wifi scans seen since diagnostics went on: $it") }
         add("setup: " + (setupLine ?: runCatching { setupReader.read(runtime.wifi.wifiGenerationNow()).second }.getOrDefault("unknown")))
         val g = runtime.gyroInfo.value
         add("gyro: ${g.source} · ${g.rateHz} Hz · " + if (g.active) "moving the mouse" else "idle")
@@ -295,7 +301,8 @@ class PhoneDebug(context: Context, private val runtime: GamepadRuntime, private 
             is LinkState.Failed -> "failed: ${s.reason}"
         }
 
-        fun linkLine(s: LinkStats): String = buildString {
+        /** The link line; [wifi] is the phone's fresh Wi-Fi reading ([PhoneWifiWatch.sample]), shown instead of the link's last-reported one. */
+        fun linkLine(s: LinkStats, wifi: String? = null): String = buildString {
             append("sent ${s.sentPerSecond}/s")
             if (s.failedPerSecond > 0) append(", failed ${s.failedPerSecond}/s")
             s.hostRxPerSecond?.let { append(" · PC got $it/s") }
@@ -305,9 +312,12 @@ class PhoneDebug(context: Context, private val runtime: GamepadRuntime, private 
             if (s.latP50Ms != null && s.latP99Ms != null) append(" · latency ${f1(s.latP50Ms)} / ${f1(s.latP99Ms)} ms (p50/p99)")
             s.rttMs?.let { append(" · round trip ${f1(it)} ms") }
             if (s.usb) append(if (s.hotspot) " · phone hotspot" else if (s.ethernet) " · Ethernet" else if (s.usbDirect) " · USB direct" else " · USB tethering")
-            else if (s.band != null && s.band != 0) append(" · ${s.band} GHz")
-            s.rssi?.let { if (!s.usb) append(" $it dBm") }
-            s.linkMbps?.let { if (!s.usb) append(" $it Mbps") }
+            else if (wifi != null) append(" · wifi $wifi")
+            else {
+                if (s.band != null && s.band != 0) append(" · ${s.band} GHz")
+                s.rssi?.let { append(" $it dBm") }
+                s.linkMbps?.let { append(" $it Mbps") }
+            }
             if (s.lowLatencyLock == false) append(" · no low-latency lock")
             if (s.vigemOk == false) append(" · PC has no ViGEm driver")
         }

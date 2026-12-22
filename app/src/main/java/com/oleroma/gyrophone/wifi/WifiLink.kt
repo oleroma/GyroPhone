@@ -1726,14 +1726,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         }
 
         /** The Wi-Fi channel of a centre frequency, or null. */
-        fun wifiChannel(mhz: Int?): Int? = when (mhz) {
-            null -> null
-            in 2412..2472 -> (mhz - 2407) / 5
-            2484 -> 14
-            in 5160..5885 -> (mhz - 5000) / 5
-            in 5955..7115 -> (mhz - 5950) / 5
-            else -> null
-        }
+        fun wifiChannel(mhz: Int?): Int? = mhz?.let { com.oleroma.gyrophone.core.debug.WifiReading.channel(it) }
 
         private fun PairState.isFinished(): Boolean = this is PairState.Done || this is PairState.Failed
     }
