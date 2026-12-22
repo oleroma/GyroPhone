@@ -6,7 +6,7 @@ Read this before installing on, or reading data from, Olex's phone or PC. The sh
 
 Olex allows agents to install builds of this repository on his own Android phone and Windows PC. No per-install approval is needed. This covers:
 
-- **Phone**: the APK of a build made the way the shared rules say (on the PC by `agent-build pc`, or in CI or the cloud when Olex asked for that), installed over adb as an in-place update (`adb install -r`). Settings and pairings must survive, so never uninstall, clear app data or change the signing key (`~/.android-keys/gyrophone.jks` on the PC, the repo's secrets in CI).
+- **Phone**: the APK of a build made the way the shared rules say (on the PC by `agent-build pc`, or in CI), installed over adb as an in-place update (`adb install -r`). Settings and pairings must survive, so never uninstall, clear app data or change the signing key (`~/.android-keys/gyrophone.jks` on the PC, the repo's secrets in CI).
 - **PC**: the companion from the same build, installed to `%LOCALAPPDATA%\Programs\GyroPhone` by `.agents/hooks/install` (which `agent-build pc` runs after each PC build), plus the key file exchange that hook does.
 
 Limits:
