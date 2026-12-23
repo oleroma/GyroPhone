@@ -60,15 +60,19 @@ fn nodes_are_told_apart() {
 
 #[test]
 fn the_waits_follow_the_state() {
-    assert_eq!(wait_ms(UsbState::Switching, true), 250);
-    assert_eq!(wait_ms(UsbState::Switching, false), 250);
+    assert_eq!(wait_ms(UsbState::Switching, true, None), 250);
+    assert_eq!(wait_ms(UsbState::Switching, false, None), 250);
     for s in [UsbState::Off, UsbState::NoPhone, UsbState::NeedsDriver] {
-        assert_eq!(wait_ms(s, true), 30_000);
-        assert_eq!(wait_ms(s, false), 1000);
+        assert_eq!(wait_ms(s, true, None), 30_000);
+        assert_eq!(wait_ms(s, false, None), 1000);
     }
     for s in [UsbState::AdbBusy, UsbState::WrongUsbMode, UsbState::Connected, UsbState::Failed] {
-        assert_eq!(wait_ms(s, true), 1000);
+        assert_eq!(wait_ms(s, true, None), 1000);
     }
+    // A phone waiting for its next try is looked at when that is due, not up to 30 s later.
+    let due = Some(Duration::from_secs(10));
+    assert_eq!(wait_ms(UsbState::NoPhone, true, due), 10_001);
+    assert_eq!(wait_ms(UsbState::Switching, true, due), 250);
 }
 
 struct Pipe {
@@ -182,6 +186,17 @@ impl Rig {
         let r = Rig::new(nodes);
         r.link.set_enabled(true);
         r.link.start();
+        r
+    }
+
+    /// Started with `phone` on the cable, which doesn't answer the first request.
+    fn started_deaf(phone: UsbNode) -> Rig {
+        let r = Rig::new(vec![phone]);
+        r.system.aoa_version.store(u32::MAX, Ordering::SeqCst);
+        r.link.set_enabled(true);
+        r.link.start();
+        assert!(r.becomes("NoPhone"));
+        assert_eq!(r.logged("did not switch: no AOA answer (error 31)"), 1);
         r
     }
 
@@ -306,5 +321,38 @@ fn a_phone_that_refuses_is_left_alone_for_a_while() {
     assert!(r.becomes("NoPhone"));
     assert_eq!(r.logged("did not switch: the phone does not support accessory mode"), 1);
     r.link.stop();
+    r.link.stop();
+}
+
+#[test]
+fn a_failed_switch_is_tried_again_after_replugging_or_switching_the_setting() {
+    let r = Rig::started_deaf(adb_phone(None));
+    // Plugged in again, it is asked at once.
+    r.changed(vec![]);
+    std::thread::sleep(Duration::from_millis(50));
+    r.system.aoa_version.store(2, Ordering::SeqCst);
+    r.changed(vec![adb_phone(None)]);
+    assert!(r.becomes("Switching"));
+    r.link.stop();
+
+    // So is it when the person turns the setting off and on.
+    let r = Rig::started_deaf(adb_phone(None));
+    r.link.set_enabled(false);
+    assert!(r.becomes("Off"));
+    r.system.aoa_version.store(2, Ordering::SeqCst);
+    r.link.set_enabled(true);
+    assert!(r.becomes("Switching"));
+    r.link.stop();
+}
+
+#[test]
+fn a_phone_that_was_asked_is_not_asked_again_when_it_comes_back_unswitched() {
+    let r = Rig::started(vec![adb_phone(None)]);
+    assert!(r.becomes("Switching"));
+    r.changed(vec![]);
+    std::thread::sleep(Duration::from_millis(50));
+    r.changed(vec![adb_phone(None)]);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(r.logged("to switch to accessory mode"), 1);
     r.link.stop();
 }

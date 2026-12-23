@@ -11,6 +11,7 @@ import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.util.Log
 import com.oleroma.gyrophone.core.net.NetAddresses
+import com.oleroma.gyrophone.core.net.NetworkStack
 import java.io.IOException
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -51,43 +52,47 @@ class WifiNetworkBinder(
 ) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
 
-    @Volatile var network: Network? = null
-        private set
-    @Volatile var info = WifiRadioInfo()
-        private set
+    /** What is known about one Wi-Fi network. */
+    private data class Known(
+        val info: WifiRadioInfo = WifiRadioInfo(),
+        val broadcast: InetAddress? = null,
+        val subnets: List<Pair<InetAddress, Int>> = emptyList(),
+        val interfaceName: String? = null,
+        /** The IPv4 addresses at the last callback ([NetAddresses.ipv4Key]); null until the first one. */
+        val addresses: String? = null,
+    )
+
+    /**
+     * Every Wi-Fi network that is up. A phone can have two for a while (dual Wi-Fi, or Android trying
+     * another one); when the one in use goes, the other takes over.
+     */
+    private val networks = NetworkStack<Network, Known>(Known())
+
+    val network: Network? get() = networks.current
+    val info: WifiRadioInfo get() = networks.state.info
     /** The subnet-directed broadcast address of the Wi-Fi network (e.g. 192.168.1.255). */
-    @Volatile var broadcast: InetAddress? = null
+    val broadcast: InetAddress? get() = networks.state.broadcast
 
     /** The Wi-Fi network's IPv4 addresses with prefix lengths: what the phone reaches without a router. Empty: not known. */
-    @Volatile var subnets: List<Pair<InetAddress, Int>> = emptyList()
-        private set
+    val subnets: List<Pair<InetAddress, Int>> get() = networks.state.subnets
 
     /** The Wi-Fi network's interface (e.g. wlan0), so the phone's own hotspot isn't mistaken for it. */
-    @Volatile var interfaceName: String? = null
-        private set
+    val interfaceName: String? get() = networks.state.interfaceName
 
     @Volatile private var socket: DatagramSocket? = null
     private var registered = false
-    /** The IPv4 addresses at the last callback ([NetAddresses.ipv4Key]); null until the first one. */
-    private var lastAddresses: String? = null
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            val changed = network != this@WifiNetworkBinder.network
-            this@WifiNetworkBinder.network = network
-            if (changed) {
-                lastAddresses = null
-                subnets = emptyList()
-            }
+            val changed = networks.available(network)
             bind()
             if (changed) onChanged()
         }
 
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-            if (network != this@WifiNetworkBinder.network) return
             val wi = caps.transportInfo as? WifiInfo ?: return
             val tx = wi.txLinkSpeedMbps
-            info = WifiRadioInfo(
+            val info = WifiRadioInfo(
                 rssiDbm = wi.rssi.takeIf { it > -127 && it < 0 },
                 linkMbps = (if (tx > 0) tx else wi.linkSpeed).takeIf { it > 0 },
                 freqMhz = wi.frequency.takeIf { it > 0 },
@@ -100,34 +105,32 @@ class WifiNetworkBinder(
                     else -> null
                 },
             )
+            networks.update(network, networks.stateOf(network).copy(info = info))
         }
 
         override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
-            if (network != this@WifiNetworkBinder.network) return
-            broadcast = directedBroadcast(lp)
-            interfaceName = lp.interfaceName
             val all = lp.linkAddresses.map { it.address to it.prefixLength }
-            val addresses = NetAddresses.ipv4Key(all)
-            val first = lastAddresses == null
-            val changed = !first && addresses != lastAddresses
-            lastAddresses = addresses
-            subnets = all.filter { it.first is Inet4Address }
-            if (changed) {
-                bind()
-                onChanged()
-            } else if (first) {
-                onAddresses()
+            val old = networks.stateOf(network)
+            val now = old.copy(
+                broadcast = directedBroadcast(lp),
+                subnets = all.filter { it.first is Inet4Address },
+                interfaceName = lp.interfaceName,
+                addresses = NetAddresses.ipv4Key(all),
+            )
+            networks.update(network, now)
+            if (network != networks.current) return
+            when {
+                old.addresses == null -> onAddresses()
+                old.addresses != now.addresses -> {
+                    bind()
+                    onChanged()
+                }
             }
         }
 
         override fun onLost(network: Network) {
-            if (network != this@WifiNetworkBinder.network) return
-            this@WifiNetworkBinder.network = null
-            info = WifiRadioInfo()
-            broadcast = null
-            interfaceName = null
-            lastAddresses = null
-            subnets = emptyList()
+            if (!networks.lost(network)) return
+            bind() // the socket was on the network that went: on to the one still up, if any
             onChanged()
         }
     }
@@ -152,11 +155,7 @@ class WifiNetworkBinder(
         if (registered) runCatching { cm?.unregisterNetworkCallback(callback) }
         registered = false
         socket = null
-        network = null
-        info = WifiRadioInfo()
-        broadcast = null
-        lastAddresses = null
-        subnets = emptyList()
+        networks.clear()
     }
 
     private fun bind() {

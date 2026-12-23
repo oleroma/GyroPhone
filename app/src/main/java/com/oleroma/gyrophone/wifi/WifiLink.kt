@@ -21,9 +21,12 @@ import com.oleroma.gyrophone.core.net.ClockSync
 import com.oleroma.gyrophone.core.net.Crypto
 import com.oleroma.gyrophone.core.net.Discover
 import com.oleroma.gyrophone.core.net.EnrollResult
+import com.oleroma.gyrophone.core.net.HostAction
 import com.oleroma.gyrophone.core.net.HostFlags
 import com.oleroma.gyrophone.core.net.HostStatus
 import com.oleroma.gyrophone.core.net.LinkPath
+import com.oleroma.gyrophone.core.net.LinkRoutes
+import com.oleroma.gyrophone.core.net.LinkVia
 import com.oleroma.gyrophone.core.net.Rumble
 import com.oleroma.gyrophone.core.net.HostStatusFlags
 import com.oleroma.gyrophone.core.net.HostStatusFlags2
@@ -93,7 +96,10 @@ data class DiscoveredHost(
     /** Seen only on the USB cable so far: [address] is the cable's, not the PC's on Wi-Fi. */
     val viaUsb: Boolean = false,
 ) {
-    val pairingOpen: Boolean get() = flags and AnnounceFlags.PAIRING_OPEN != 0
+    /** What to offer for it. */
+    val action: HostAction get() = HostAction.of(flags, paired, keyStatus)
+    /** This phone holds a pairing for it, but the PC has none any more. */
+    val forgotPhone: Boolean get() = HostAction.forgotPhone(flags, paired)
     val vigemOk: Boolean get() = flags and AnnounceFlags.VIGEM_OK != 0
     val busy: Boolean get() = flags and AnnounceFlags.BUSY != 0
 }
@@ -340,6 +346,8 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
     // Volatile: the Diagnostics file server reads it ([logFileKey]).
     @Volatile private var live: LiveSession? = null
     private var pairFlow: PhonePairingFlow? = null
+    /** The way to the PC [pairFlow] pairs with: the one it was found on. */
+    private var pairVia = LinkVia.WIFI
     private val clock = ClockSync()
     private val foundSeen = HashMap<String, Long>()
     private val foundMap = LinkedHashMap<String, DiscoveredHost>()
@@ -730,12 +738,10 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
                     Log.e(TAG, "command failed", e)
                 }
             }
-            val s = socket ?: break
             pollUsbProbe()
-            // Moving to USB: the live session still runs on Wi-Fi until the WELCOME there, so its
-            // replies (PONG, HOST_STATUS, RUMBLE) are read too, not left queued.
             val w = wifiSocket
-            if (usbPending && w != null && w !== s) drainWifi(w, packet, buf)
+            if (readsWifiToo() && w != null) drainWifi(w, packet, buf)
+            val s = socket ?: break // after the reads above, which may move the session to another socket
             try {
                 packet.setLength(buf.size)
                 s.receive(packet)
@@ -758,11 +764,19 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         }
     }
 
-    /** Reads what waits on the Wi-Fi socket [w] while the main receive is on the USB one ([usbPending]). */
+    /**
+     * Over USB the Wi-Fi socket is read too while something is expected there: the live session's replies
+     * (PONG, HOST_STATUS, RUMBLE) until the USB one's WELCOME, a PC's answer while the session is down, or
+     * pairing. Not in play over USB: only the USB socket is waited on then.
+     */
+    private fun readsWifiToo(): Boolean =
+        usbActive && (usbPending || LinkRoutes.looksOnWifi(session?.status) || pairFlow != null || qrFlow != null)
+
+    /** Reads what waits on the Wi-Fi socket [w] while the main receive is on the USB one ([readsWifiToo]). */
     private fun drainWifi(w: DatagramSocket, packet: DatagramPacket, buf: ByteArray) {
         try {
             w.soTimeout = 1
-            while (usbPending && running) {
+            while (readsWifiToo() && running) {
                 packet.setLength(buf.size)
                 w.receive(packet)
                 val from = packet.socketAddress as? InetSocketAddress ?: continue
@@ -782,21 +796,40 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
     private fun onDatagram(buf: ByteArray, len: Int, from: InetSocketAddress, nowMs: Long, viaUsb: Boolean = usbActive) {
         val type = WireCodec.classify(buf, len)
         if (type < 0 && type != WireCodec.BAD_VERSION) return // a newer host's ERROR VERSION goes to the session
-        when (type) {
+        if (type == PacketType.ANNOUNCE) {
             // On the USB socket the sender's address is the cable's, not the PC's on Wi-Fi.
-            PacketType.ANNOUNCE -> (WireCodec.decodePlain(buf, len) as? Announce)?.let { onAnnounce(it, from, nowMs, viaUsb = viaUsb) }
-            PacketType.KEY_ENROLL_ACK -> {
-                qrFlow?.let { handleQrOuts(it, it.onDatagram(buf, len, from)) }
+            val a = WireCodec.decodePlain(buf, len) as? Announce ?: return
+            if (usbActive && !viaUsb) {
+                onWifiAnnounceOverUsb(a, from, nowMs)
                 return
             }
-            PacketType.PAIR_HOST, PacketType.PAIR_ACK, PacketType.PAIR_DONE -> {
-                val f = pairFlow ?: return
-                val p = WireCodec.decodePlain(buf, len) ?: return
-                handlePairOuts(f.onPacket(p, nowMs, from))
-                return
-            }
+            onAnnounce(a, from, nowMs, viaUsb = viaUsb)
         }
+        if (onPairingDatagram(type, buf, len, from, nowMs)) return
         session?.let { handleSessionOuts(it.onDatagram(buf, len, from, nowMs)) }
+    }
+
+    /**
+     * An ANNOUNCE on Wi-Fi while the session belongs to USB. The session flow never sees it: its HELLOs go out
+     * on the USB socket, which can't reach that address. A PC that exited and is back on Wi-Fi takes the session there.
+     */
+    private fun onWifiAnnounceOverUsb(a: Announce, from: InetSocketAddress, nowMs: Long) {
+        onAnnounce(a, from, nowMs, viaUsb = false)
+        if (usbActive && LinkRoutes.returnsToWifi(session?.status, a.hostId.toHex() == sessionHostId)) useWifi()
+    }
+
+    /** A pairing answer (by code or QR), whichever socket it came on; false for any other packet. */
+    private fun onPairingDatagram(type: Int, buf: ByteArray, len: Int, from: InetSocketAddress, nowMs: Long): Boolean {
+        when (type) {
+            PacketType.KEY_ENROLL_ACK -> qrFlow?.let { handleQrOuts(it, it.onDatagram(buf, len, from)) }
+            PacketType.PAIR_HOST, PacketType.PAIR_ACK, PacketType.PAIR_DONE -> {
+                val f = pairFlow ?: return true
+                val p = WireCodec.decodePlain(buf, len) ?: return true
+                handlePairOuts(f.onPacket(p, nowMs, from))
+            }
+            else -> return false
+        }
+        return true
     }
 
     private fun tick(nowMs: Long) {
@@ -869,7 +902,8 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
             val hostKeyId = t?.key?.keyId ?: ByteArray(Wire.KEY_ID_SIZE)
             val n = WireCodec.encodeDiscover(Discover(reqId, store.phoneId, 0, hostKeyId, phoneKeyId), txBuf)
             for (target in targets) send(txBuf, n, target)
-            if (!usbActive) probeSend(txBuf, n) // a PC only on the cable is found too, by key
+            // The other way too: a PC only on the cable, or, with the session's cable or hotspot quiet, only on Wi-Fi.
+            if (usbActive) for (target in wifiTargets()) send(txBuf, n, target, LinkVia.WIFI) else probeSend(txBuf, n)
         }
     }
 
@@ -979,23 +1013,30 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
     }
 
     private fun broadcastTargets(): List<InetSocketAddress> {
-        val list = ArrayList<InetSocketAddress>(4)
         val u = usb
-        if (usbActive && u != null) {
-            list.add(u.target)
-            list.addAll(manualTargets)
-            return list
-        }
+        return if (usbActive && u != null) listOf(u.target) + manualTargets else wifiTargets()
+    }
+
+    /** Where DISCOVER goes on the Wi-Fi network. */
+    private fun wifiTargets(): List<InetSocketAddress> {
+        val list = ArrayList<InetSocketAddress>(4)
         list.add(InetSocketAddress(LIMITED_BROADCAST, Wire.PORT))
         binder.broadcast?.let { list.add(InetSocketAddress(it, Wire.PORT)) }
         list.addAll(manualTargets)
         return list
     }
 
-    private fun send(bytes: ByteArray, len: Int, to: InetSocketAddress) {
-        val s = socket ?: return
+    /** The way the session goes now. */
+    private fun sessionVia(): LinkVia = if (usbActive) LinkVia.SIDE else LinkVia.WIFI
+
+    /** Sends one datagram [via] the socket that reaches [to]; on USB with no session there, that is the probe's. */
+    private fun send(bytes: ByteArray, len: Int, to: InetSocketAddress, via: LinkVia = sessionVia()) {
         try {
-            s.send(DatagramPacket(bytes, len, to))
+            when {
+                via == LinkVia.WIFI -> wifiSocket?.send(DatagramPacket(bytes, len, to))
+                usbActive -> usbSocket?.send(DatagramPacket(bytes, len, to))
+                else -> usbProbe?.send(ByteBuffer.wrap(bytes, 0, len), to)
+            }
         } catch (e: IOException) {
             Log.d(TAG, "send to $to failed: ${e.message}")
         }
@@ -1114,7 +1155,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
                 if (manualTargets.add(t)) qrTargets.add(t)
             }
         }
-        val f = QrEnrollFlow(invite, k.publicKey, phoneName(), ::broadcastTargets)
+        val f = QrEnrollFlow(invite, k.publicKey, phoneName(), { LinkRoutes.qrTargets(wifiTargets(), usb?.target) })
         qrFlow = f
         _qrPairing.value = QrPairView(name, "Pairing with $name…")
         handleQrOuts(f, f.start(SystemClock.elapsedRealtime()))
@@ -1122,7 +1163,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
 
     private fun handleQrOuts(f: QrEnrollFlow, outs: List<QrEnrollFlow.Out>) {
         for (o in outs) when (o) {
-            is QrEnrollFlow.Out.Send -> send(o.bytes, o.bytes.size, o.addr)
+            is QrEnrollFlow.Out.Send -> send(o.bytes, o.bytes.size, o.addr, LinkRoutes.qrVia(o.addr, usb?.target))
             is QrEnrollFlow.Out.Done -> onQrDone(f.invite, o.result)
         }
     }
@@ -1173,13 +1214,14 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         val addr = runCatching { InetSocketAddress(InetAddress.getByName(host.address), host.port) }.getOrNull() ?: return
         val f = PhonePairingFlow(store.phoneId, phoneName(), addr)
         pairFlow = f
+        pairVia = if (host.viaUsb) LinkVia.SIDE else LinkVia.WIFI
         _pairing.value = PairingView(host.name, PairState.Idle)
         handlePairOuts(f.start(SystemClock.elapsedRealtime()))
     }
 
     private fun handlePairOuts(outs: List<PhonePairingFlow.Out>) {
         for (o in outs) when (o) {
-            is PhonePairingFlow.Out.Send -> send(o.bytes, o.bytes.size, o.addr)
+            is PhonePairingFlow.Out.Send -> send(o.bytes, o.bytes.size, o.addr, pairVia)
             is PhonePairingFlow.Out.State -> onPairState(o.state)
         }
     }
@@ -1190,7 +1232,10 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         when (s) {
             is PairState.Done -> {
                 pairFlow = null
-                if (store.save(s.host)) {
+                // An address on the cable or hotspot isn't the PC's to remember: the link may come and go.
+                val paired = if (pairVia == LinkVia.SIDE) s.host.copy(addr = null) else s.host
+                if (pairVia == LinkVia.SIDE) usbBackoffUntilMs = 0L // it just answered there: the session may go there at once
+                if (store.save(paired)) {
                     val id = s.host.hostId.toHex()
                     foundMap[id]?.let { foundMap[id] = it.copy(paired = true); publishFound() }
                     connectTo(id)
@@ -1381,7 +1426,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         accessory.allowFrom(wifiSocket?.localPort ?: 0, probe, usbSocket?.localPort ?: 0)
     }
 
-    /** Reads the probe's ANNOUNCEs without waiting: the PC that answered and its USB address. */
+    /** Reads the probe's answers without waiting: ANNOUNCEs (the PC that answered and its USB address) and pairing's. */
     private fun pollUsbProbe() {
         val nowMs = SystemClock.elapsedRealtime()
         val probe = usbProbe ?: return
@@ -1393,6 +1438,10 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
                 null
             } ?: return
             val len = usbProbeBuf.position()
+            if (onPairingDatagram(WireCodec.classify(usbProbeBuf.array(), len), usbProbeBuf.array(), len, from, nowMs)) {
+                if (usbProbe !== probe) return // paired: the link moved on
+                continue
+            }
             val a = WireCodec.decodePlain(usbProbeBuf.array(), len) as? Announce ?: continue
             usbHostId = a.hostId.toHex()
             usbHostAddr = from
@@ -1484,6 +1533,11 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
 
     private fun onNetworkChanged() {
         nextScanMs = 0L // look around the new network at once
+        // What was found on the old network is asked again: its addresses may not be reached any more.
+        if (foundMap.values.removeAll { !it.viaUsb }) {
+            foundSeen.keys.retainAll(foundMap.keys)
+            publishFound()
+        }
         // Over USB a Wi-Fi change does not matter.
         if (!usbActive) session?.let { handleSessionOuts(it.reconnect(SystemClock.elapsedRealtime())) }
         publishState()
@@ -1581,11 +1635,11 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
                 SessionStatus.HOST_SILENT -> LinkState.HostSilent(sessionHostName)
                 SessionStatus.NOT_PAIRED -> LinkState.Failed(
                     if (sessionKeyId != null) "$sessionHostName no longer has this phone's key. Run update.cmd or pair with a code"
-                    else "$sessionHostName no longer knows this phone. Pair again?",
+                    else "$sessionHostName no longer knows this phone. On the PC choose Pair new phone, then pair again",
                 )
                 SessionStatus.VERSION_MISMATCH -> LinkState.Failed("Update GyroPhone / the PC app")
                 SessionStatus.REPLACED -> LinkState.Failed("Another phone took over $sessionHostName")
-                SessionStatus.FORGOTTEN -> LinkState.Failed("$sessionHostName forgot this phone. Pair again?")
+                SessionStatus.FORGOTTEN -> LinkState.Failed("$sessionHostName forgot this phone. On the PC choose Pair new phone, then pair again")
                 SessionStatus.IDLE, SessionStatus.CONNECTING, SessionStatus.DISCOVERING, SessionStatus.HOST_EXITED ->
                     LinkState.Connecting(sessionHostName)
             }

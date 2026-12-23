@@ -19,6 +19,7 @@ pub const MANUFACTURER: &str = "GyroPhone";
 pub const MODEL: &str = "GyroPhone Companion";
 
 const RETRY_SWITCH: Duration = Duration::from_secs(10);
+/// A phone that said it has no accessory mode is asked again only this late.
 const RETRY_NO_AOA: Duration = Duration::from_secs(60);
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_SHARING_VIOLATION: u32 = 32;
@@ -60,13 +61,16 @@ impl UsbState {
 
 /// How long gp-usb sleeps between looks. Each look without a bridge lists every USB device, so with device
 /// notifications working the states that only a device change (or the switch in the menu) can end sleep long; a
-/// phone held by adb, or one waiting for its next try, still gets looked at each second.
-pub fn wait_ms(state: UsbState, notified: bool) -> u64 {
-    match state {
+/// phone held by adb still gets looked at each second, and one waiting for its next try (`next_try` from now) when
+/// that is due.
+pub fn wait_ms(state: UsbState, notified: bool, next_try: Option<Duration>) -> u64 {
+    let wait = match state {
         UsbState::Switching => 250,
         UsbState::Off | UsbState::NoPhone | UsbState::NeedsDriver if notified => 30_000,
         _ => 1000,
-    }
+    };
+    // 1 ms more than what is left, so the look doesn't come just before the try is due.
+    next_try.map_or(wait, |d| wait.min(d.as_millis() as u64 + 1))
 }
 
 /// A USB device node (a device, or one interface of a composite device).
@@ -168,33 +172,78 @@ pub trait UsbSystem: Send + Sync {
     }
 }
 
+/// Why a phone did not switch to accessory mode; the text is for the log.
+#[derive(Debug)]
+pub enum SwitchError {
+    /// It didn't answer the first question, so nothing changed on it.
+    NoAnswer(String),
+    /// It answered that it has no accessory mode.
+    Unsupported,
+    /// It answered, then refused one of the requests: it may be on its way to accessory mode all the same.
+    Refused(String),
+}
+
+impl std::fmt::Display for SwitchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SwitchError::NoAnswer(why) | SwitchError::Refused(why) => f.write_str(why),
+            SwitchError::Unsupported => f.write_str("the phone does not support accessory mode"),
+        }
+    }
+}
+
 /// Android Open Accessory requests (protocol v1): asks the phone to come back as an accessory.
-pub fn aoa_switch(dev: &dyn UsbDevice, machine_name: &str) -> Result<(), String> {
+pub fn aoa_switch(dev: &dyn UsbDevice, machine_name: &str) -> Result<(), SwitchError> {
     const GET_PROTOCOL: u8 = 51;
     const SEND_STRING: u8 = 52;
     const START_ACCESSORY: u8 = 53;
     let mut version = [0u8; 2];
     match dev.control(0xC0, GET_PROTOCOL, 0, 0, &mut version) {
         Ok(got) if got >= 2 => {}
-        Ok(_) => return Err("no AOA answer (error 0)".to_string()),
-        Err(e) => return Err(format!("no AOA answer (error {e})")),
+        Ok(_) => return Err(SwitchError::NoAnswer("no AOA answer (error 0)".to_string())),
+        Err(e) => return Err(SwitchError::NoAnswer(format!("no AOA answer (error {e})"))),
     }
     if u16::from_le_bytes(version) < 1 {
-        return Err("the phone does not support accessory mode".to_string());
+        return Err(SwitchError::Unsupported);
     }
     let strings = [MANUFACTURER, MODEL, "Gamepad, keyboard and mouse for this PC", "1", "https://github.com/oleroma/GyroPhone", machine_name];
     for (i, s) in strings.iter().enumerate() {
         let mut bytes: Vec<u8> = s.bytes().chain(std::iter::once(0)).collect();
-        dev.control(0x40, SEND_STRING, 0, i as u16, &mut bytes).map_err(|e| format!("string {i} refused (error {e})"))?;
+        dev.control(0x40, SEND_STRING, 0, i as u16, &mut bytes).map_err(|e| SwitchError::Refused(format!("string {i} refused (error {e})")))?;
     }
-    dev.control(0x40, START_ACCESSORY, 0, 0, &mut []).map_err(|e| format!("start refused (error {e})"))?;
+    dev.control(0x40, START_ACCESSORY, 0, 0, &mut []).map_err(|e| SwitchError::Refused(format!("start refused (error {e})")))?;
     Ok(())
+}
+
+/// How the last try to switch a phone ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// It was asked and should come back as an accessory.
+    Asked,
+    /// Windows doesn't pass the requests in the phone's USB mode.
+    WrongMode,
+    NoAnswer,
+    Refused,
+    Unsupported,
 }
 
 struct Tried {
     at: Instant,
-    wait: Duration,
-    wrong_mode: bool,
+    outcome: Outcome,
+}
+
+impl Tried {
+    /// What is left of its wait, or None when the phone may be asked again.
+    fn left(&self, now: Instant) -> Option<Duration> {
+        let wait = if self.outcome == Outcome::Unsupported { RETRY_NO_AOA } else { RETRY_SWITCH };
+        wait.checked_sub(now.duration_since(self.at)).filter(|d| !d.is_zero())
+    }
+
+    /// Still counts once the phone left the USB bus. One that was asked may come back by itself in normal mode, and
+    /// asking it at once would have it switch back and forth; any other one was plugged in again by the person.
+    fn outlives_unplugging(&self) -> bool {
+        matches!(self.outcome, Outcome::Asked | Outcome::Refused)
+    }
 }
 
 struct Status {
@@ -272,6 +321,7 @@ impl Inner {
         }
         if !self.enabled.load(Ordering::Acquire) {
             sc.bridge = None;
+            sc.tried.clear(); // switched on again, the phone is asked at once
             return self.set(sc, UsbState::Off, "");
         }
         if let Some(b) = &sc.bridge {
@@ -294,11 +344,12 @@ impl Inner {
         }
         let (mut busy, mut waiting, mut wrong_mode) = (false, false, false);
         let now = Instant::now();
+        sc.tried.retain(|key, t| t.outlives_unplugging() || nodes.iter().any(|n| n.instance_id.eq_ignore_ascii_case(key)));
         for n in nodes.iter().filter(|n| n.is_adb()) {
             let key = n.instance_id.to_ascii_uppercase();
-            if let Some(t) = sc.tried.get(&key).filter(|t| now.duration_since(t.at) < t.wait) {
-                waiting |= !t.wrong_mode && t.wait == RETRY_SWITCH;
-                wrong_mode |= t.wrong_mode;
+            if let Some(t) = sc.tried.get(&key).filter(|t| t.left(now).is_some()) {
+                waiting |= t.outcome == Outcome::Asked;
+                wrong_mode |= t.outcome == Outcome::WrongMode;
                 continue;
             }
             let Some(path) = self.system.interface_path(n) else { continue };
@@ -311,14 +362,20 @@ impl Inner {
             };
             match aoa_switch(dev.as_ref(), &self.system.machine_name()) {
                 Ok(()) => {
-                    sc.tried.insert(key, Tried { at: now, wait: RETRY_SWITCH, wrong_mode: false });
+                    sc.tried.insert(key, Tried { at: now, outcome: Outcome::Asked });
                     (self.log)(&format!("usb: asked {} to switch to accessory mode", n.name()));
                     return self.set(sc, UsbState::Switching, n.name());
                 }
                 Err(why) => {
                     // Windows hands device requests only from a composite device's first interface to it.
                     let not_first = n.interface().is_some_and(|mi| mi != 0);
-                    sc.tried.insert(key, Tried { at: now, wait: if not_first { RETRY_SWITCH } else { RETRY_NO_AOA }, wrong_mode: not_first });
+                    let outcome = match why {
+                        _ if not_first => Outcome::WrongMode,
+                        SwitchError::NoAnswer(_) => Outcome::NoAnswer,
+                        SwitchError::Refused(_) => Outcome::Refused,
+                        SwitchError::Unsupported => Outcome::Unsupported,
+                    };
+                    sc.tried.insert(key, Tried { at: now, outcome });
                     wrong_mode |= not_first;
                     (self.log)(&format!("usb: {} did not switch: {why}", n.name()));
                 }
@@ -365,7 +422,9 @@ impl Inner {
             self.scan(&mut sc);
             // Each step of the switch (the phone leaving, coming back as an accessory, its driver loading) is a
             // device arrival, which wakes this at once; the short wait only backs up a missed one.
-            self.wake.wait(wait_ms(self.state(), self.watching.load(Ordering::Acquire)));
+            let now = Instant::now();
+            let next_try = sc.tried.values().filter_map(|t| t.left(now)).min();
+            self.wake.wait(wait_ms(self.state(), self.watching.load(Ordering::Acquire), next_try));
         }
         sc.bridge = None;
     }
