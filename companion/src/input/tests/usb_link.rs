@@ -268,6 +268,26 @@ fn a_phone_is_asked_to_switch_and_then_bridged() {
 }
 
 #[test]
+fn a_switched_phone_that_never_shows_its_accessory_is_said_to_need_replugging() {
+    let system = Arc::new(System::default());
+    let phone = node(r"USB\VID_18D1&PID_2D01\serial", r"USB\VID_18D1&PID_2D01", &[], 0);
+    *system.nodes.lock().unwrap() = vec![phone.clone()];
+    let link = AoaUsbLink::with_accessory_wait(Arc::new(Sys(system.clone())), 9, Arc::new(|_| {}), Duration::from_millis(600));
+    let r = Rig { system, link };
+    r.link.set_enabled(true);
+    r.link.start();
+    assert!(r.becomes("Switching"));
+    assert!(r.becomes("Failed"));
+    assert!(r.link.detail().contains("plug it in again"), "{}", r.link.detail());
+    // Plugged in again, it gets its time again.
+    r.changed(vec![]);
+    assert!(r.becomes("NoPhone"));
+    r.changed(vec![phone]);
+    assert!(r.becomes("Switching"));
+    r.link.stop();
+}
+
+#[test]
 fn an_accessory_without_winusb_needs_its_driver() {
     let r = Rig::new(vec![node(r"USB\VID_18D1&PID_2D00\serial", r"USB\VID_18D1&PID_2D00", &[], 0)]);
     r.system.no_driver.store(true, Ordering::SeqCst);

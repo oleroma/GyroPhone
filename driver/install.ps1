@@ -5,7 +5,7 @@
      the computer's certificate store with a private key that can't be exported, valid 10 years.
   2. Trusts that certificate on this PC only (Trusted Root and Trusted Publishers), so Windows
      installs the driver without asking. No other PC trusts it.
-  3. Signs this driver package with it: a copy in %ProgramData%\GyroPhone\driver.
+  3. Signs this driver package with it: a copy in %ProgramFiles%\GyroPhone\driver.
   4. Creates the "GyroPhone virtual pad" device (Root\GyroPhonePad) if it isn't there yet and puts
      the driver on it.
 
@@ -38,19 +38,19 @@ try {
     }
 
     # 2. Trust it on this PC (public part only).
-    $cer = Join-Path $env:TEMP 'GyroPhonePad.cer'
-    Export-Certificate -Cert $cert -FilePath $cer -Force | Out-Null
+    $public = New-Object Security.Cryptography.X509Certificates.X509Certificate2(, $cert.RawData)
     foreach ($store in 'Root', 'TrustedPublisher') {
         if (-not (Test-Path "Cert:\LocalMachine\$store\$($cert.Thumbprint)")) {
-            Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null
+            $to = New-Object Security.Cryptography.X509Certificates.X509Store($store, 'LocalMachine')
+            $to.Open('ReadWrite')
+            try { $to.Add($public) } finally { $to.Close() }
             Write-Step "Trusted it in $store."
         }
     }
-    Remove-Item $cer -Force
 
     # 3. Sign a copy of the package.
     if (Test-Path $GpStage) { Remove-Item $GpStage -Recurse -Force }
-    New-Item -ItemType Directory -Path $GpStage | Out-Null
+    New-Item -ItemType Directory -Path $GpStage -Force | Out-Null
     foreach ($f in 'GyroPhonePad.inf', 'GyroPhonePad.dll', 'GyroPhonePad.cat', 'VERSION.txt') {
         $p = Join-Path $source $f
         if (Test-Path $p) { Copy-Item $p $GpStage }
@@ -99,6 +99,7 @@ try {
         $devices = @(Get-GpDevices)
     }
     foreach ($d in $devices) { Write-Step "  $($d.FriendlyName): $($d.Status)" }
+    try { Remove-GpOldStage } catch { Write-Step "  $GpOldStage could not be removed: $($_.Exception.Message)" }
     if ($reboot) { Write-Step 'Windows wants a restart to finish.' }
     Write-Done 'Done. Choose "DualSense" as the output in the GyroPhone companion.'
     $code = 0

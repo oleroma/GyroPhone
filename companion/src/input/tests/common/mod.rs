@@ -396,7 +396,7 @@ pub mod harness {
     use gp_input::engine::{EngineHooks, EngineOptions, HostEngine, PhoneSecond, TraceKind};
     use gp_input::mapping::{self, Ds4Frame, InjectEvent, InjectKind, X360Frame};
     use gp_input::pairing::KeyFn;
-    use gp_input::ports::{Clock, HostEvents, KeyMouseSink, KeyProtector, PadSink, PairPrompt, SinkError};
+    use gp_input::ports::{Clock, HostEvents, KeyMouseSink, KeyProtector, PadSink, PairPrompt, SinkError, UnprotectError};
     use gp_input::recorder::RecorderOut;
     use gp_input::reports::Ds4Motion;
     use gp_input::session::{DatagramSender, RandomFn};
@@ -498,7 +498,7 @@ pub mod harness {
         pub fn waiting(&self) -> i64 {
             self.waiting.load(Ordering::SeqCst)
         }
-        fn pass(&self) {
+        pub fn pass(&self) {
             let mut closed = self.closed.lock().unwrap();
             if !*closed {
                 return;
@@ -753,11 +753,11 @@ pub mod harness {
     pub struct PlainProtector;
 
     impl KeyProtector for PlainProtector {
-        fn protect(&self, plain: &[u8]) -> Vec<u8> {
-            plain.to_vec()
+        fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(plain.to_vec())
         }
-        fn unprotect(&self, blob: &[u8]) -> Option<Vec<u8>> {
-            Some(blob.to_vec())
+        fn unprotect(&self, blob: &[u8]) -> Result<Vec<u8>, UnprotectError> {
+            Ok(blob.to_vec())
         }
     }
 

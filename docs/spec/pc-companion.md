@@ -171,7 +171,7 @@ The companion starts only by hand or at sign-in with **Start with Windows** ([In
 
 **Companion start and the port.** The input process owns the port. If the port is taken, a gp-bind thread keeps trying, off the UI thread, every 25 ms for 5 s (the tray says Starting…), then every second for as long as the app runs (Home then shows the port as in use by another program); the server, watchdog, cable link, overlays and shortcuts start once it binds.
 
-**Locked files at start.** settings.json and host.key, when another program holds them (a scanner or backup tool), are retried for 3 s on a start by hand and 15 s on a start by an update. A settings.json still locked stops the start (starting on defaults would overwrite the pairings). A host.key still locked leaves key file and QR code pairing off only until a background retry (every 5 s) reads it; meanwhile Home shows it as a problem.
+**Locked files at start.** settings.json and host.key, when another program holds them (a scanner or backup tool), are retried for 3 s on a start by hand and 15 s on a start by an update. A settings.json still locked stops the start (starting on defaults would overwrite the pairings). A host.key still locked leaves key file and QR code pairing off only until a background retry (every 5 s) reads it; meanwhile Home shows it as a problem. The Rust input program treats a key that Windows (DPAPI) can't unlock or protect *right now* the same way: host.key is kept and tried again, never replaced or written empty, and so are the keys of phones paired by code. Only a key that is damaged or another Windows user's is moved aside.
 
 ## Settings and files
 

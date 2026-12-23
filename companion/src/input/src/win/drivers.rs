@@ -426,7 +426,7 @@ struct ViGEm {
 
 impl ViGEm {
     /// Connects to the bus driver; on failure a reason for the user (keyboard and mouse keep working).
-    fn connect(log: &Log) -> Result<ViGEm, String> {
+    fn connect(log: &Log, rumble: &Arc<RwLock<Option<RumbleHandler>>>) -> Result<ViGEm, String> {
         let (Some(submit_event), Some(control_event), Some(query_event)) = (manual_event(), manual_event(), manual_event()) else {
             return Err("ViGEmBus unavailable (no event)".to_string());
         };
@@ -451,7 +451,7 @@ impl ViGEm {
                 submit: Mutex::new(Submit { event: submit_event, ds4_simple: false, ds4_simple_last: None, ds4_full: [0; ds4_report::SIZE] }),
                 control: Mutex::new(Control { event: control_event, serial: 0, notifier: None }),
                 query: Mutex::new(query_event),
-                rumble: Arc::new(RwLock::new(None)),
+                rumble: rumble.clone(),
             });
         }
         Err(error.to_string())
@@ -650,13 +650,61 @@ impl Drop for ViGEm {
 
 /// ViGEmBus's pads and the GyroPhone pad driver's DualSense behind one sink; at most one of them plugged.
 struct Pads {
-    vigem: Option<ViGEm>,
+    log: Log,
+    /// Replaced, by the pad thread alone, when the bus was reset and this one's handle is dead. The input path only
+    /// reads it, and the write lock is held just for the swap.
+    vigem: RwLock<Option<ViGEm>>,
+    /// The bus could not be reached at the last plug: back once a plug works.
+    bus_gone: AtomicBool,
     dual_sense: Option<DualSense>,
+    rumble: Arc<RwLock<Option<RumbleHandler>>>,
+}
+
+impl Pads {
+    fn vigem(&self) -> std::sync::RwLockReadGuard<'_, Option<ViGEm>> {
+        self.vigem.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn plug_vigem(&self, mode: u8) -> bool {
+        match self.vigem().as_ref() {
+            None => return false,
+            Some(v) if v.plug(mode) => {
+                self.bus_gone.store(false, Ordering::Release);
+                return true;
+            }
+            Some(_) => {}
+        }
+        // ViGEmBus may have been reset (updated, or turned off and on in Device Manager): the open handle then never
+        // works again, while a new one does.
+        let fresh = match ViGEm::connect(&self.log, &self.rumble) {
+            Ok(v) => v,
+            Err(e) => {
+                if !self.bus_gone.swap(true, Ordering::AcqRel) {
+                    (self.log)(&format!("the gamepad driver is gone: {e}"));
+                }
+                return false;
+            }
+        };
+        self.bus_gone.store(false, Ordering::Release);
+        let plugged = fresh.plug(mode);
+        let old = self.vigem.write().unwrap_or_else(|e| e.into_inner()).replace(fresh);
+        drop(old); // off the lock: it still unplugs
+        plugged
+    }
 }
 
 impl PadSink for Pads {
     fn driver_ok(&self) -> bool {
-        self.vigem.is_some()
+        !self.bus_gone.load(Ordering::Acquire) && self.vigem().is_some()
+    }
+
+    /// Also while the bus is gone: the plug is what finds it again.
+    fn can_plug(&self, mode: u8) -> bool {
+        match mode {
+            output_mode::DUALSENSE => self.dual_sense_ok(),
+            output_mode::XBOX360 | output_mode::DUALSHOCK4 => self.vigem().is_some(),
+            _ => false,
+        }
     }
 
     fn dual_sense_ok(&self) -> bool {
@@ -667,7 +715,7 @@ impl PadSink for Pads {
         if self.dual_sense.as_ref().is_some_and(|d| d.plugged()) {
             return output_mode::DUALSENSE;
         }
-        self.vigem.as_ref().map_or(output_mode::NONE, |v| v.plugged())
+        self.vigem().as_ref().map_or(output_mode::NONE, |v| v.plugged())
     }
 
     fn plug(&self, mode: u8) -> Result<bool, SinkError> {
@@ -677,7 +725,7 @@ impl PadSink for Pads {
         self.unplug()?;
         Ok(match mode {
             output_mode::DUALSENSE => self.dual_sense.as_ref().is_some_and(|d| d.plug()),
-            output_mode::XBOX360 | output_mode::DUALSHOCK4 => self.vigem.as_ref().is_some_and(|v| v.plug(mode)),
+            output_mode::XBOX360 | output_mode::DUALSHOCK4 => self.plug_vigem(mode),
             _ => false,
         })
     }
@@ -686,14 +734,14 @@ impl PadSink for Pads {
         if let Some(d) = &self.dual_sense {
             d.unplug();
         }
-        if let Some(v) = &self.vigem {
+        if let Some(v) = self.vigem().as_ref() {
             v.unplug();
         }
         Ok(())
     }
 
     fn submit_x360(&self, frame: &X360Frame) -> Result<bool, SinkError> {
-        match &self.vigem {
+        match self.vigem().as_ref() {
             Some(v) => v.submit_x360(frame),
             None => Ok(true),
         }
@@ -703,27 +751,26 @@ impl PadSink for Pads {
         if let Some(d) = self.dual_sense.as_ref().filter(|d| d.plugged()) {
             return d.submit(frame, motion);
         }
-        match &self.vigem {
+        match self.vigem().as_ref() {
             Some(v) => v.submit_ds4(frame, motion),
             None => Ok(true),
         }
     }
 
     fn set_rumble_handler(&self, handler: Option<RumbleHandler>) {
-        if let Some(v) = &self.vigem {
-            *v.rumble.write().unwrap_or_else(|e| e.into_inner()) = handler;
-        }
+        *self.rumble.write().unwrap_or_else(|e| e.into_inner()) = handler;
     }
 
     fn xinput_slot(&self) -> i32 {
-        self.vigem.as_ref().map_or(-1, |v| v.xinput_slot())
+        self.vigem().as_ref().map_or(-1, |v| v.xinput_slot())
     }
 }
 
 /// The pad sink: ViGEmBus for Xbox 360 and DualShock 4, plus the DualSense when the GyroPhone pad driver is
 /// installed. The text says why ViGEmBus can't be used (None when it can).
 pub fn pads(log: &Log) -> (Arc<dyn PadSink>, Option<String>) {
-    let (vigem, error) = match ViGEm::connect(log) {
+    let rumble = Arc::new(RwLock::new(None));
+    let (vigem, error) = match ViGEm::connect(log, &rumble) {
         Ok(v) => (Some(v), None),
         Err(e) => {
             log(&e);
@@ -734,7 +781,7 @@ pub fn pads(log: &Log) -> (Arc<dyn PadSink>, Option<String>) {
     if vigem.is_none() && dual_sense.is_none() {
         return (Arc::new(NullPadSink), error);
     }
-    (Arc::new(Pads { vigem, dual_sense }), error)
+    (Arc::new(Pads { log: log.clone(), vigem: RwLock::new(vigem), bus_gone: AtomicBool::new(false), dual_sense, rumble }), error)
 }
 
 // =====================================================================================

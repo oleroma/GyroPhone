@@ -50,6 +50,7 @@ impl HostEngine {
             key_mouse,
             protector,
             phones: Vec::new(),
+            code_keys_waiting: false,
             host_key_id: host_key.as_ref().map(|k| key_pairing::key_id(k.public_key())),
             host_key_fingerprint: host_key.as_ref().map(|k| key_pairing::fingerprint(k.public_key())),
             host_key,
@@ -764,6 +765,65 @@ impl HostEngine {
     /// everything first. `change` must not call the engine.
     pub fn change_key_mouse_route(&self, change: impl FnOnce(), why: &str) {
         self.lock(Role::Ui).change_key_mouse_route(change, why);
+    }
+
+    /// Reads or protects the keys of paired phones that Windows could not handle before. Off the engine lock, which
+    /// only the results take. The host calls it every few seconds; with nothing waiting it returns at once.
+    pub fn retry_code_keys(&self) {
+        let (protector, read, save) = {
+            let g = self.lock(Role::Ui);
+            if !g.code_keys_waiting {
+                return;
+            }
+            let known = |id: &[u8]| g.phones.iter().find(|p| p.id == id);
+            let (mut read, mut save) = (Vec::new(), Vec::new());
+            for p in &g.settings.paired_phones {
+                match known(&p.phone_id) {
+                    None if !p.protected_key.is_empty() => read.push((p.phone_id.clone(), p.protected_key.clone())),
+                    Some(c) if p.protected_key.is_empty() => save.push((c.id, c.pair_key.clone())),
+                    _ => {}
+                }
+            }
+            (g.protector.clone(), read, save)
+        };
+        let mut waiting = false;
+        let mut keys = Vec::new();
+        for (id, blob) in read {
+            match protector.unprotect(&blob) {
+                Ok(key) => keys.push((id, blob, Zeroizing::new(key))),
+                Err(UnprotectError::NotNow(_)) => waiting = true,
+                Err(UnprotectError::Unusable) => {} // it needs pairing again
+            }
+        }
+        let mut blobs = Vec::new();
+        for (id, key) in save {
+            match protector.protect(&key) {
+                Ok(blob) => blobs.push((id, key, blob)),
+                Err(_) => waiting = true,
+            }
+        }
+        // Forgotten or paired anew meanwhile: only an entry that is still the one looked at takes its result.
+        let mut g = self.lock(Role::Ui);
+        for (id, blob, pair_key) in keys {
+            let Some(p) = g.settings.paired_phones.iter().find(|p| p.phone_id == id && p.protected_key == blob) else { continue };
+            let (Ok(id), name) = (Id::try_from(id.as_slice()), p.name.clone()) else { continue };
+            g.log(format!("paired phone '{name}' key read"));
+            g.phones.retain(|c| c.id != id);
+            g.phones.push(CodePhone { id, name, pair_key });
+        }
+        for (id, key, blob) in blobs {
+            if !g.phones.iter().any(|c| c.id == id && c.pair_key == key) {
+                continue;
+            }
+            if let Some(p) = g.settings.paired_phones.iter_mut().find(|p| p.phone_id == id && p.protected_key.is_empty()) {
+                p.protected_key = blob;
+                let line = format!("the key of '{}' is saved now", p.name);
+                g.settings_dirty = true;
+                g.log(line);
+            }
+        }
+        let anew = g.settings.paired_phones.iter().any(|p| p.protected_key.is_empty() && g.phones.iter().any(|c| c.id == *p.phone_id));
+        g.code_keys_waiting = waiting || anew;
     }
 
     pub fn set_usb_direct(&self, on: bool) {

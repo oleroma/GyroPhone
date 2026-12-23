@@ -26,7 +26,7 @@ Run `install.cmd` again to update the driver; exit the companion first, so insta
   can use it. It's made once and then reused.
 - Trusts that certificate on this PC (Trusted Root and Trusted Publishers), so Windows installs the
   driver without asking. No other PC trusts it, and no key is shared between PCs.
-- Signs the driver with it (a copy in `%ProgramData%\GyroPhone\driver`) and installs it on a
+- Signs the driver with it (a copy in `%ProgramFiles%\GyroPhone\driver`) and installs it on a
   "GyroPhone virtual pad" device (System devices in Device Manager).
 
 Test signing stays **off**. Windows requires Microsoft's signature only for kernel drivers. This one

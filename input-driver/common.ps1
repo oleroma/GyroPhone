@@ -4,7 +4,11 @@
 # driver is installed first makes it, and it is removed only when the last of the two is uninstalled.
 $GpSubject = 'CN=GyroPhone pad driver (this PC only)'
 $GpHardwareId = 'Root\GyroPhoneInput'
-$GpStage = Join-Path $env:ProgramData 'GyroPhone\input-driver'
+# The signed copy, in Program Files: only administrators can write there, so no other user of this PC can slip a file
+# into the package between the copy and its signing.
+$GpStage = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'GyroPhone\input-driver'
+# Where older versions kept it; other users could write there.
+$GpOldStage = Join-Path $env:ProgramData 'GyroPhone\input-driver'
 # The other GyroPhone driver, which shares the certificate.
 $GpOtherHardwareId = 'Root\GyroPhonePad'
 
@@ -31,6 +35,18 @@ function Assert-Admin([string]$Script, [string[]]$Arguments = @()) {
 # This PC's GyroPhone signing certificates in one LocalMachine store.
 function Get-GpCertificates([string]$Store) {
     @(Get-ChildItem "Cert:\LocalMachine\$Store" | Where-Object { $_.Subject -eq $GpSubject })
+}
+
+# Removes the copy an older version left: our own files by name and the folder once it is empty, never whatever else
+# is in it or behind a link (anyone may have written there).
+function Remove-GpOldStage {
+    $dir = Get-Item $GpOldStage -Force -ErrorAction SilentlyContinue
+    if (-not $dir -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    foreach ($f in 'GyroPhoneInput.inf', 'GyroPhoneInput.dll', 'GyroPhoneInput.cat', 'VERSION.txt') {
+        $p = Join-Path $GpOldStage $f
+        if (Test-Path $p -PathType Leaf) { Remove-Item $p -Force }
+    }
+    if (-not (Get-ChildItem $GpOldStage -Force)) { Remove-Item $GpOldStage -Force; Write-Step "Removed $GpOldStage." }
 }
 
 # The "GyroPhone virtual mouse and keyboard" devices (present or not).
