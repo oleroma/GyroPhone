@@ -55,6 +55,25 @@ public sealed class SettingsAndStatsTests : IDisposable
     }
 
     [Fact]
+    public void ABackupHoldsTheSettingsTheSaveReplaces()
+    {
+        var store = new SettingsStore(Path.Combine(_dir, "settings.json"));
+        var s = store.Load("PC");
+        // Two quick saves, as from a dragged slider: the second is what the settings end as.
+        foreach (var name in new[] { "Half way", "Finished" })
+        {
+            s.HostName = name;
+            store.Save(s);
+        }
+        store.MakeBackupDue();
+        s.HostName = "Later";
+        store.Save(s);
+        var files = Directory.GetFiles(store.BackupDir).Select(File.ReadAllText).ToList();
+        Assert.Contains(files, f => f.Contains("\"Finished\""));
+        Assert.DoesNotContain(files, f => f.Contains("\"Later\""));
+    }
+
+    [Fact]
     public void SnapshotCarriesThePhoneAddress()
     {
         var h = new Harness();

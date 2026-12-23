@@ -47,9 +47,32 @@ data class MappingPreset(
     val kind: InputSource,
     val chips: List<PresetChip>,
     val control: TouchControl? = null,
-)
+    /** The named sensitivities it uses, by the ids it uses them by, and their kept values. */
+    val namedSens: List<NamedSens> = emptyList(),
+    val sensValues: List<SliderOverride> = emptyList(),
+) {
+    /** This, made in [w], with the named sensitivities of [w] it uses. */
+    fun withSens(w: Workspace): MappingPreset {
+        val ids = NamedSensCarry.used(control, chips.map { Mapping(it.slot, it.target) })
+        return if (ids.isEmpty()) this else copy(namedSens = NamedSensCarry.definitions(w, ids), sensValues = NamedSensCarry.values(w, ids))
+    }
+}
+
+/** A preset's [chips] and the [control] whose settings it brings, as [workspace] names its sensitivities ([MappingPresets.bring]). */
+data class BroughtPreset(val workspace: Workspace, val chips: List<PresetChip>, val control: TouchControl?)
 
 object MappingPresets {
+    /**
+     * [chips] and [control] of a preset for use in [w], which gets the named sensitivities they use
+     * ([named], with kept [values]) where it doesn't have them.
+     */
+    fun bring(w: Workspace, chips: List<PresetChip>, control: TouchControl?, named: List<NamedSens>, values: List<SliderOverride>): BroughtPreset {
+        if (named.isEmpty()) return BroughtPreset(w, chips, control)
+        val used = NamedSensCarry.used(control, chips.map { Mapping(it.slot, it.target) })
+        val (to, ids) = NamedSensCarry.into(w, used, named, values)
+        return BroughtPreset(to, chips.map { it.copy(target = NamedSensCarry.target(it.target, ids)) }, control?.let { NamedSensCarry.control(it, ids) })
+    }
+
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
     private val listSerializer = ListSerializer(MappingPreset.serializer())
 
@@ -185,6 +208,8 @@ object MappingPresets {
     val BUTTON_SETTINGS: Set<String> = setOf(
         "deadzone", "zones", "outerRing", "longPressMs", "zoneInterrupt", "zoneResume", "followLayers", "surface",
         "sharesTouches", "gyro", "fingers",
+        "how", "repeat", "initialOn", "endsOnLetGo", "endsAfterMs", "endsOnNextInput", "endsOnSame",
+        "inherit", "haptics", "hapticEdge", "flick",
     )
 
     /** The settings of a touch control that belong to its card of kind [kind] ([kindOf]). */
@@ -215,6 +240,8 @@ object MappingPresets {
         if (c.swipes) c.surfaceSettings(w.touchpad) else null,
         (listOf(MappingSet.BASE) + w.sets.map { it.id }).map { s -> c.gyroIn(listOf(MappingSet.BASE, s)).over(w.gyro) },
         FingerAxis.entries.map { c.fingerOf(it) },
+        c.outerRing, c.how ?: How.HELD, c.repeat, c.initialOn, c.endsOnLetGo, c.endsAfterMs, c.endsOnNextInput, c.endsOnSame,
+        c.inherit, c.haptics ?: w.haptics, c.hapticEdge ?: w.hapticEdge, c.flick,
     )
 
     /**

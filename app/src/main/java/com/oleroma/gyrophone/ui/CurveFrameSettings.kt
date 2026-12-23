@@ -39,7 +39,7 @@ internal fun CurveFrameSettingsScreen(
     inPortrait: Boolean,
     workspaceOpacity: Float,
     onChange: (TouchControl) -> Unit,
-    onSize: (Float) -> Unit,
+    onSize: (width: Float, height: Float) -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit,

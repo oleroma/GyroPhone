@@ -283,6 +283,16 @@ object WorkspaceDefaults {
         takeAll(w, keys) { defaults }.copy(ownSettings = emptySet())
 
     /**
+     * [after], layer settings [before] with a link worked out: the layer sets the value itself now,
+     * and no longer the link where that is gone.
+     */
+    fun ownResult(before: Workspace, after: Workspace): Workspace {
+        val changed = differing(after, before)
+        if (changed.isEmpty()) return after
+        return after.copy(ownSettings = own(before) + changed - changed.filterTo(HashSet()) { (isLink(it) || isFactor(it)) && valueOf(it, after) == null })
+    }
+
+    /**
      * [after] (an edit of [before]) setting the keys the edit changed itself. A key whose
      * ownership the edit changed (a reset) stays as the edit has it.
      */

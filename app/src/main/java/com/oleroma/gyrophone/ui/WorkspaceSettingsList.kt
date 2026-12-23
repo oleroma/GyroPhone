@@ -176,6 +176,7 @@ internal fun WorkspaceSettings(
     level: WorkspaceLevel,
     key: String,
     extra: List<SectionItem> = emptyList(),
+    onSetOrientation: () -> Unit = { runtime.setOrientation(granular = false) },
 ) {
     val ws = level.ws
     fun editWs(change: (Workspace) -> Workspace) = level.edit(change)
@@ -280,7 +281,7 @@ internal fun WorkspaceSettings(
                             }, label = { Text("Flipped") })
                         }
                     }
-                    TextButton(onClick = { runtime.setOrientation(granular = false) }) { Text("Set orientation") }
+                    TextButton(onClick = onSetOrientation) { Text("Set orientation") }
                 }
             }
             if (level.shows(g("padYaw"))) {

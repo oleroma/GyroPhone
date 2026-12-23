@@ -192,7 +192,7 @@ Tap the capsule of the workspace you're on (**Easy to miss:** there is no Edit b
 
 **⚙ Settings** in a control's mapping editor, or **Configure** in edit mode. The tabs:
 
-- **Look**: shape (Circle or Square), layer (Auto, Front or Back), **Shares touches** (also fires when a finger lands on a control in front of it), **Own opacity**, **Fade when idle** (fades after 3 s without a touch, comes back at once) and size (width and height for a square). The label is typed in the mapping editor's title.
+- **Look**: shape (Circle or Square), layer (Auto, Front or Back), **Shares touches** (also fires when a finger lands on a control in front of it), **Own opacity**, **Fade when idle** (fades after 3 s without a touch, comes back at once) and size (width and height for a square; what is grouped or size-synced with it changes along). The label is typed in the mapping editor's title.
 - **Layers** (only when the workspace has layers): **Follows layers while held** (when a layer changes, a finger already on the button lets go and takes the new layer's mapping at once).
 - **Press**: **How** the button's chips work unless they set their own: **Held** (default), **Once**, **Toggle** or **Repeat**. A Toggle button also has **Initial state** (On or Off when the workspace opens) and **Also ends on** (a Let go mapping, the next input, the same keystroke, or a timer).
 - **Gyro** and **Touchpad**: the gyro's sensitivity and acceleration, and the touchpad's speed, while this button is held (for example, slower aim while scoped).
