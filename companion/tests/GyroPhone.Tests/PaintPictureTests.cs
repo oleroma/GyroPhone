@@ -124,6 +124,29 @@ public class PaintPictureTests
     }
 
     [Fact]
+    public void PaintFromBeforeColourByWayKeepsTheColourOfWhereItIs()
+    {
+        var where = new OverlaySettings { Kind = OverlayKind.Laser };
+        var byWay = new OverlaySettings { Kind = OverlayKind.Laser, LaserColourByWay = true };
+        var lp = new LaserPaint(512, 256);
+        Line(lp, -10f, 10f, 0f, 5f, LaserPaint.PaintKind);
+        var old = new PaintPicture();
+        Check(old, lp, where, false, 96, null, "where it is");
+        // One stroke by way elsewhere: the old one looks as it did, not black.
+        Line(lp, 40f, 50f, -30f, -30f, LaserPaint.PaintKind, way: 0x80C040);
+        var now = new PaintPicture();
+        Check(now, lp, byWay, false, 96, null, "by way");
+        int seen = 0;
+        for (int k = 0; k < old.Pixels.Length; k++)
+        {
+            if (old.Pixels[k] == 0) continue;
+            seen++;
+            Assert.Equal(old.Pixels[k], now.Pixels[k]);
+        }
+        Assert.True(seen > 0);
+    }
+
+    [Fact]
     public void DroppedTablesAreMadeAgainAndEmptyClearsThePaint()
     {
         var s = new OverlaySettings { Kind = OverlayKind.Laser };
@@ -279,16 +302,14 @@ public class PaintPictureTests
                     float gx = sx.X * px + sx.Y * py + sx.Z * pz;
                     float gy = sy.X * px + sy.Y * py + sy.Z * pz;
                     float gz = sz.X * px + sz.Y * py + sz.Z * pz;
-                    float br, bg, bb, ba;
+                    uint argb = DirectionColor((gx, gy, gz), moves);
+                    float br = (argb >> 16 & 0xFF) / 255f, bg = (argb >> 8 & 0xFF) / 255f, bb = (argb & 0xFF) / 255f, ba = (argb >> 24) / 255f;
                     if (way != null)
                     {
                         float Ch(int sh) => ((way[k00] >> sh & 0xFF) * w00 + (way[k10] >> sh & 0xFF) * w10 + (way[k01] >> sh & 0xFF) * w01 + (way[k11] >> sh & 0xFF) * w11) / 255f / cs;
-                        br = Math.Min(Ch(16), 1f); bg = Math.Min(Ch(8), 1f); bb = Math.Min(Ch(0), 1f); ba = moveAlpha;
-                    }
-                    else
-                    {
-                        uint argb = DirectionColor((gx, gy, gz), moves);
-                        br = (argb >> 16 & 0xFF) / 255f; bg = (argb >> 8 & 0xFF) / 255f; bb = (argb & 0xFF) / 255f; ba = (argb >> 24) / 255f;
+                        float rest = 1f - Math.Min(Ch(24), 1f);
+                        br = Math.Min(Ch(16) + br * rest, 1f); bg = Math.Min(Ch(8) + bg * rest, 1f); bb = Math.Min(Ch(0) + bb * rest, 1f);
+                        ba = moveAlpha + (ba - moveAlpha) * rest;
                     }
                     float kb = LaserTrace.Behind(gz);
                     float fr = (fa.R + (fb.R - fa.R) * kb) / 255f, fg = (fa.G + (fb.G - fa.G) * kb) / 255f;

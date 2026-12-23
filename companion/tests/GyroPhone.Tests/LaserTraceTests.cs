@@ -140,6 +140,20 @@ public class LaserTraceTests
         Assert.True(t.Strokes.Gap(0));
     }
 
+    [Theory]
+    [InlineData(true)] // a ratchet press with Clear on ratchet
+    [InlineData(false)] // Draw turned off
+    public void HitsAloneAreClearedToo(bool ratchet)
+    {
+        var t = new LaserTrace();
+        // Aim shake painted as Snake only: the hits are all there is.
+        t.Add(0, 0, -1, 0, false, new LaserTrace.Style { Draw = false, SnakeDeg = 90f });
+        t.AddHit(0f, 0f, -1f, 0.01f);
+        Assert.Equal(1, t.HitCount);
+        t.Add(0, 0, -1, 10, ratchet, new LaserTrace.Style { Draw = ratchet, SnakeDeg = 90f, ClearOnPress = ratchet });
+        Assert.Equal(0, t.HitCount);
+    }
+
     [Fact]
     public void RingDropsTheOldestWhenFull()
     {

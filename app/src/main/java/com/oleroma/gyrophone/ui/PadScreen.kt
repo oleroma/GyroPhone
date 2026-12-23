@@ -3,6 +3,7 @@ package com.oleroma.gyrophone.ui
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.View
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -802,6 +803,9 @@ fun PadScreen(
         }
     }
     LaunchedEffect(editing, hidden) { if (editing || hidden) black = false }
+    // Back leaves or enters fullscreen in play only (MainActivity): in edit mode it does nothing (a bar's Done or
+    // Cancel ends it), and on a black pad it wakes it, as a tap does.
+    BackHandler(enabled = !hidden && (editing || black)) { black = false }
     // A Fullscreen mapping fired: the pad goes fullscreen, or back.
     val fullscreenRequests by runtime.fullscreenRequests.collectAsStateWithLifecycle()
     val seenFullscreen = remember { IntArray(1) { fullscreenRequests } }
@@ -2007,8 +2011,6 @@ fun PadScreen(
 
         val calibratePopup by runtime.calibratePopup.collectAsStateWithLifecycle()
         calibratePopup?.let { if (!editing) CalibratePopup(it) }
-
-        if (black) BlackScreen { black = false }
 
         if (!editing) {
             // Not while hidden: its popups would show over the menu page.
@@ -3224,6 +3226,8 @@ fun PadScreen(
             // Toggle, the sliders icon on the buttons (and the touchpad). The values outside a button are behind the buttons.
             valueBars?.let { ValueBarsOverlay(it, Color(visuals.rulerColor.toInt()), Modifier.fillMaxSize()) }
         }
+        // Last, over the top row and everything else.
+        if (black) BlackScreen { black = false }
     }
 }
 
@@ -3401,7 +3405,9 @@ private fun LiveControl(
 ) {
     val isPressed by remember(control.id, editing) { derivedStateOf { !editing && pressed() } }
     val isLatched by remember(control.id, editing) { derivedStateOf { !editing && latched() } }
-    val live by remember(control.id, editing) { derivedStateOf { if (editing) null else liveLabel() } }
+    // The newest lambda: it holds the value bars of the last recomposition (none once "Show mappings on buttons" is off).
+    val liveLabelNow by rememberUpdatedState(liveLabel)
+    val live by remember(control.id, editing) { derivedStateOf { if (editing) null else liveLabelNow() } }
     val tint = when {
         selectedTint != null -> selectedTint
         isPressed -> Color(0xFF7CC4FF)

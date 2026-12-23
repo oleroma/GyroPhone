@@ -28,7 +28,8 @@ import kotlin.math.sqrt
  * shots, Fire colours), [aim] (the amount painted while aiming, Aim colours) and [glow] (a wide
  * faint halo, built up the same way), with [glowFire] and [glowAim] the shares of the glow that are
  * shots' and aiming's (premultiplied by the glow), so theirs can shine stronger. With way colours kept,
- * [way] holds each texel's colour times its amount (RGB, alpha 255).
+ * [way] holds each texel's colour times its amount (RGB), its alpha the amount painted with one: the rest of
+ * the paint was laid without (colour by way was off) and shows the colour of where it is.
  */
 class LaserPaint(val width: Int = WIDTH, val height: Int = HEIGHT) {
     private val n = width * height
@@ -39,7 +40,7 @@ class LaserPaint(val width: Int = WIDTH, val height: Int = HEIGHT) {
     val glowFire = ByteArray(n)
     val glowAim = ByteArray(n)
 
-    /** Each texel's way colour times its amount (RGB, alpha 255), made at the first stamp that keeps one. */
+    /** Each texel's way colour times its amount (RGB) and the amount painted with one (alpha), made at the first stamp that keeps one. */
     var way: IntArray? = null
         private set
 
@@ -203,6 +204,7 @@ class LaserPaint(val width: Int = WIDTH, val height: Int = HEIGHT) {
         val wr = if (wayRgb == null) 0f else (wayRgb shr 16 and 0xFF).toFloat()
         val wg = if (wayRgb == null) 0f else (wayRgb shr 8 and 0xFF).toFloat()
         val wb = if (wayRgb == null) 0f else (wayRgb and 0xFF).toFloat()
+        val wa = if (wayRgb == null) 0f else 255f
         val ways = way
         val f = if (kind == FIRE) 1f else 0f
         val ai = if (kind == AIM) 1f else 0f
@@ -288,13 +290,14 @@ class LaserPaint(val width: Int = WIDTH, val height: Int = HEIGHT) {
                 aim[k] = (newI.coerceAtMost(newA - newF.coerceAtMost(newA)) * 255f + 0.5f).toInt().toByte()
                 glowFire[k] = (newGF.coerceAtMost(newG) * 255f + 0.5f).toInt().toByte()
                 glowAim[k] = (newGI.coerceAtMost(newG - newGF.coerceAtMost(newG)) * 255f + 0.5f).toInt().toByte()
-                if (ways != null && wayRgb != null) {
+                if (ways != null) {
                     val o = ways[k]
                     val under = keep * (1f - pa)
-                    val r = ((o shr 16 and 0xFF) * under + wr * pa).toInt().coerceIn(0, 255)
-                    val g = ((o shr 8 and 0xFF) * under + wg * pa).toInt().coerceIn(0, 255)
-                    val bl = ((o and 0xFF) * under + wb * pa).toInt().coerceIn(0, 255)
-                    ways[k] = (0xFF shl 24) or (r shl 16) or (g shl 8) or bl
+                    val share = ((o ushr 24) * under + wa * pa + 0.5f).toInt().coerceIn(0, 255)
+                    val r = ((o shr 16 and 0xFF) * under + wr * pa).toInt().coerceIn(0, share)
+                    val g = ((o shr 8 and 0xFF) * under + wg * pa).toInt().coerceIn(0, share)
+                    val bl = ((o and 0xFF) * under + wb * pa).toInt().coerceIn(0, share)
+                    ways[k] = (share shl 24) or (r shl 16) or (g shl 8) or bl
                 }
                 lineTag[k] = line
                 lineAlong[k] = along.toShort()

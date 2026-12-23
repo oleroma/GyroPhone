@@ -192,7 +192,7 @@ public sealed class HostSettings
                 Width = f.Width,
                 Height = 110,
                 X = f.X,
-                Y = f.X < 0 && f.Y < 0 ? -1 : f.Y + f.Height + 8,
+                Y = f.Placed ? f.Y + f.Height + 8 : -1,
             };
             if (f.Colors.TryGetValue("panel", out var panel)) c.Colors["panel"] = panel;
             if (f.Colors.TryGetValue("text", out var text)) c.Colors["text"] = text;

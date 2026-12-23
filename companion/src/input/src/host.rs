@@ -1334,10 +1334,13 @@ impl InputControl for InputHost {
         // The engine unplugs and drops the old sink on its pad thread.
         self.engine.set_pad_sink(pad.clone());
         *self.pad.lock().unwrap_or_else(|e| e.into_inner()) = pad;
-        *self.pad_error.lock().unwrap_or_else(|e| e.into_inner()) = error;
-        self.log("gamepad driver found");
+        *self.pad_error.lock().unwrap_or_else(|e| e.into_inner()) = error.clone();
+        if error.is_none() {
+            self.log("gamepad driver found");
+        }
         self.state_changed();
-        String::new()
+        // Only the DualSense's driver works: the new pad is taken for it, and the other one is still missing.
+        error.unwrap_or_default()
     }
 
     fn set_catch_up_ms(&self, ms: i32) {

@@ -41,6 +41,8 @@ internal sealed class OverlaysPage : Page
     private readonly TextBlock _empty;
     /// <summary>The picked overlay's label, and the name it has without one greyed behind it.</summary>
     private readonly TextBox _label;
+    // The overlay whose label the box shows.
+    private string? _labelOf;
     private readonly TextBlock _labelHint;
     private readonly Seg<int> _tabs;
     private int _tab;
@@ -1112,8 +1114,9 @@ internal sealed class OverlaysPage : Page
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private void ShowSettings(OverlaySettings o)
     {
-        // Not while typing in it: the caret would jump.
-        if (!_label.IsKeyboardFocused && _label.Text != o.Label) _label.Text = o.Label;
+        // Not while typing in it: the caret would jump. Another overlay's label always, or the next key would save this text on it.
+        if ((o.Id != _labelOf || !_label.IsKeyboardFocused) && _label.Text != o.Label) _label.Text = o.Label;
+        _labelOf = o.Id;
         _labelHint.Text = o.Label.Length == 0 ? _app.OverlayName(o) : "";
         Parts.Show(_labelHint, _label.Text.Length == 0);
         Parts.SetChecked(_shown, o.Shown);

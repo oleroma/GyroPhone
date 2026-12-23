@@ -101,6 +101,19 @@ public class LogFileTests
     }
 
     [Fact]
+    public void APhoneThatRefusesTheConnectionIsSaidNotThrown()
+    {
+        // A port nobody listens on, as an older phone app without the file server.
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        var lines = new List<string>();
+        Assert.Null(PhoneLogFetch.Fetch(new LogFileKey(1, new byte[16], "127.0.0.1"), Path.GetTempPath(), lines.Add, port, waitMs: 0));
+        Assert.Contains("no answer from the phone", lines.Single());
+    }
+
+    [Fact]
     public void TheDirectCableIsSaidAndSkipped()
     {
         var lines = new List<string>();

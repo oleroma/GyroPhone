@@ -280,6 +280,25 @@ public class OverlayTests
     }
 
     [Fact]
+    public void KeysStayOnWhenTheTableIsSentAgain()
+    {
+        var x = new OverlayKey(2, OverlayKey.Toggle, "X", "C");
+        var held = new OverlayKey(0, OverlayKey.LongPress, "A", "Space");
+        var t = OverlayMarks.Decode(9, Hex.B(KeysBlob))!.Keys! with { Keys = [x, held], Touch = [] };
+        var r = new OverlayKeysReader();
+        var f = new OverlayFrame { PadButtons = OverlayFrame.PadWest };
+        r.Read(t, f, 1000);
+        f.PadButtons = OverlayFrame.PadSouth;
+        r.Read(t, f, 1100);
+        // The same mappings with another one before them and another text: X stays toggled on, A's long press goes on.
+        var again = t with { Keys = [new OverlayKey(1, OverlayKey.Held, "B", "Ctrl"), new OverlayKey(2, OverlayKey.Toggle, "X", "C"), new OverlayKey(0, OverlayKey.LongPress, "A", "Space")] };
+        Assert.Equal([("X", "C on")], r.Read(again, f, 1200)!.Rows.Select(k => (k.Name, k.Target)));
+        Assert.Equal(["A", "X"], r.Read(again, f, 1100 + t.TapMs)!.Rows.Select(k => k.Name).Order());
+        // Another mapping on X starts off.
+        Assert.DoesNotContain(r.Read(t with { Keys = [x with { Target = "V" }] }, f, 1400)!.Rows, k => k.Name == "X");
+    }
+
+    [Fact]
     public void PiecesInAnyOrderAndANewVersionStartsOver()
     {
         var blob = Hex.B(LayoutBlob);

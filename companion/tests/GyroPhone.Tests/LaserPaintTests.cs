@@ -88,7 +88,21 @@ public class LaserPaintTests
         var p = new LaserPaint();
         Line(p, 0f, 20f, way: 0x804020);
         Assert.NotNull(p.Way);
-        Assert.Equal(0x804020, p.Way![K(p, At(10f))] & 0xFFFFFF);
+        Assert.Equal(unchecked((int)0xFF804020), p.Way![K(p, At(10f))]);
+    }
+
+    [Fact]
+    public void PaintWithoutAWayColourSaysSo()
+    {
+        var p = new LaserPaint();
+        Line(p, 0f, 20f);
+        // By way from here on, over the first line's end only.
+        Line(p, 12f, 30f, way: 0x804020);
+        Assert.Equal(0, p.Way![K(p, At(5f))]);
+        Assert.Equal(unchecked((int)0xFF804020), p.Way[K(p, At(20f))]);
+        // Painted over without one again: the way colour goes.
+        Line(p, 12f, 30f);
+        Assert.InRange(p.Way[K(p, At(20f))] >>> 24, 0, 5);
     }
 
     [Fact]

@@ -306,7 +306,7 @@ public sealed class LaserPaint
         // Within the same line, a stamp this far along from the last one at a texel is the same pass over it.
         int samePass = (int)(brush.Extent * 2 * 180 / Math.PI / AlongUnit) + SamePassExtra;
         int w = wayRgb ?? 0;
-        float wr = w >> 16 & 0xFF, wg = w >> 8 & 0xFF, wb = w & 0xFF;
+        float wr = w >> 16 & 0xFF, wg = w >> 8 & 0xFF, wb = w & 0xFF, wa = wayRgb == null ? 0f : 255f;
         var ways = Way;
         float f = kind == FireKind ? 1f : 0f;
         float ai = kind == AimKind ? 1f : 0f;
@@ -388,14 +388,15 @@ public sealed class LaserPaint
                 Aim[k] = (byte)(MathF.Max(0f, MathF.Min(newI, newA - MathF.Min(newF, newA))) * 255f + 0.5f);
                 GlowFire[k] = (byte)(MathF.Min(newGF, newG) * 255f + 0.5f);
                 GlowAim[k] = (byte)(MathF.Max(0f, MathF.Min(newGI, newG - MathF.Min(newGF, newG))) * 255f + 0.5f);
-                if (ways != null && wayRgb != null)
+                if (ways != null)
                 {
                     int o = ways[k];
                     float under = keep * (1f - pa);
-                    int r = Math.Clamp((int)((o >> 16 & 0xFF) * under + wr * pa), 0, 255);
-                    int g = Math.Clamp((int)((o >> 8 & 0xFF) * under + wg * pa), 0, 255);
-                    int bl = Math.Clamp((int)((o & 0xFF) * under + wb * pa), 0, 255);
-                    ways[k] = r << 16 | g << 8 | bl;
+                    int share = Math.Clamp((int)((o >>> 24) * under + wa * pa + 0.5f), 0, 255);
+                    int r = Math.Clamp((int)((o >> 16 & 0xFF) * under + wr * pa), 0, share);
+                    int g = Math.Clamp((int)((o >> 8 & 0xFF) * under + wg * pa), 0, share);
+                    int bl = Math.Clamp((int)((o & 0xFF) * under + wb * pa), 0, share);
+                    ways[k] = share << 24 | r << 16 | g << 8 | bl;
                 }
                 _lineTag[k] = _line;
                 _lineAlong[k] = (short)along;

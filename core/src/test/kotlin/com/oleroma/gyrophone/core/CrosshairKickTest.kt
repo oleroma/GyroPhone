@@ -32,6 +32,14 @@ class CrosshairKickTest {
         assertTrue(s.value > 0.3f)
     }
 
+    @Test fun aShotIsTakenOnce() {
+        val s = CrosshairKick.State()
+        assertFalse(s.takeShot()) // a new display has no shot to mark
+        s.step(10, true, CrosshairKick.ONCE, 100)
+        assertTrue(s.takeShot())
+        assertFalse(s.takeShot())
+    }
+
     @Test fun autoRifleKeepsKickingWhileHeld() {
         val s = CrosshairKick.State()
         s.step(0, true, CrosshairKick.AUTO, 100)

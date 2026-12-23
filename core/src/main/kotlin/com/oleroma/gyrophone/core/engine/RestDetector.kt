@@ -74,8 +74,9 @@ class RestDetector {
     }
 
     private var fingersDown = false
-    private val keysDown = HashSet<Int>()
-    private var sticksOff = false
+    // Each by its source (a USB pad, a captured mouse, 0 for what Android brings) in the high half.
+    private val keysDown = HashSet<Long>()
+    private val sticksOff = HashSet<Int>()
 
     /** Fingers on the screen ([down]) or the last one lifted: in use while any is down. */
     fun fingers(down: Boolean, nowNs: Long) {
@@ -85,20 +86,34 @@ class RestDetector {
         }
     }
 
-    /** A key (controller button, volume key) pressed or let go: in use while any is held. */
-    fun key(code: Int, down: Boolean, nowNs: Long) {
+    /** A key (controller button, mouse button, volume key) of [source] pressed or let go: in use while any is held. */
+    fun key(code: Int, down: Boolean, nowNs: Long, source: Int = 0) {
+        val key = source.toLong() shl 32 or (code.toLong() and 0xFFFFFFFFL)
         synchronized(lock) {
-            if (down) keysDown.add(code) else keysDown.remove(code)
+            if (down) keysDown.add(key) else keysDown.remove(key)
             busyNs = nowNs
         }
     }
 
-    /** A controller's sticks, triggers or d-pad moved: [off] while any is off centre (in use while so). */
-    fun sticks(off: Boolean, nowNs: Long) {
+    /** The sticks, triggers or d-pad of [source] moved: [off] while any is off centre (in use while so). */
+    fun sticks(off: Boolean, nowNs: Long, source: Int = 0) {
         synchronized(lock) {
-            if (!off && !sticksOff) return
-            sticksOff = off
+            if (!off && source !in sticksOff) return
+            if (off) sticksOff.add(source) else sticksOff.remove(source)
             busyNs = nowNs
+        }
+    }
+
+    /** A mouse moved or its wheel turned: input for a moment. */
+    fun moved(nowNs: Long) {
+        synchronized(lock) { busyNs = nowNs }
+    }
+
+    /** [source] is gone, or its releases go elsewhere now: nothing of it is held any more. */
+    fun released(source: Int, nowNs: Long) {
+        synchronized(lock) {
+            val keys = keysDown.removeAll { (it shr 32).toInt() == source }
+            if (sticksOff.remove(source) || keys) busyNs = nowNs
         }
     }
 
@@ -109,7 +124,7 @@ class RestDetector {
         synchronized(lock) {
             // No gyro lately: it can't be told still.
             if (gyroAtNs == Long.MIN_VALUE || nowNs - gyroAtNs > GYRO_STALE_NS) return false
-            if (fingersDown || keysDown.isNotEmpty() || sticksOff) return false
+            if (fingersDown || keysDown.isNotEmpty() || sticksOff.isNotEmpty()) return false
             val off = offLevelNs[id] ?: return false
             if (busyNs == Long.MIN_VALUE) return false
             return nowNs - maxOf(busyNs, off) >= s.quietMs * 1_000_000L
@@ -132,7 +147,7 @@ class RestDetector {
             sumYaw = 0f; sumPitch = 0f; sumRoll = 0f; sumDt = 0f
             hasUp = false
             offLevelNs.clear()
-            sticksOff = false
+            sticksOff.clear()
             keysDown.clear()
             fingersDown = false
             liveDps = Float.NaN

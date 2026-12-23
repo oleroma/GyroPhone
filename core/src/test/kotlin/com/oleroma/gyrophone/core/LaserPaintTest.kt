@@ -83,6 +83,18 @@ class LaserPaintTest {
         assertEquals(0xFF804020.toInt(), w!![k(p, at(10f))])
     }
 
+    @Test fun paintWithoutAWayColourSaysSo() {
+        val p = LaserPaint()
+        line(p, 0f, 20f)
+        // By way from here on, over the first line's end only.
+        line(p, 12f, 30f, way = 0x804020)
+        assertEquals(0, p.way!![k(p, at(5f))])
+        assertEquals(0xFF804020.toInt(), p.way!![k(p, at(20f))])
+        // Painted over without one again: the way colour goes.
+        line(p, 12f, 30f)
+        assertTrue(p.way!![k(p, at(20f))] ushr 24 <= 5)
+    }
+
     @Test fun traceStampsItsStrokes() {
         val t = LaserTrace()
         t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = true, brushDeg = 4f))

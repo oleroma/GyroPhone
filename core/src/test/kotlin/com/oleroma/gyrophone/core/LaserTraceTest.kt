@@ -20,6 +20,31 @@ class LaserTraceTest {
         assertEquals(1f, tick[1], 1e-6f)
     }
 
+    @Test fun hitsAloneAreClearedToo() {
+        // A ratchet press with Clear on ratchet, or Draw turned off: the hits are all there is.
+        for (ratchet in listOf(true, false)) {
+            val t = LaserTrace()
+            t.add(0f, 0f, -1f, 0, held = false, style = LaserTrace.Style(draw = false, snakeDeg = 90f))
+            t.addHit(0f, 0f, -1f, 0.01f)
+            t.add(0f, 0f, -1f, 10, held = ratchet, style = LaserTrace.Style(draw = ratchet, snakeDeg = 90f, clearOnPress = ratchet))
+            assertEquals(0, t.hitCount)
+        }
+    }
+
+    @Test fun hitsAfterAClearAreTheNewOnes() {
+        val t = LaserTrace()
+        val style = LaserTrace.Style(draw = true, brushDeg = 4f, clearOnPress = true)
+        t.add(0f, 0f, -1f, 0, held = false, style = style)
+        t.addHit(0f, 0f, -1f, 0.01f)
+        t.addHit(0f, 0f, -1f, 0.01f)
+        t.add(0f, 0f, -1f, 10, held = true, style = style)
+        assertEquals(0, t.hitCount)
+        t.addHit(1f, 0f, 0f, 0.02f)
+        assertEquals(1, t.hitCount)
+        assertEquals(1f, t.hits[0], 1e-6f)
+        assertEquals(0.02f, t.hits[3], 0f)
+    }
+
     @Test fun viewSeesTheFarSideAboveAndRightOfTheCentre() {
         val p = FloatArray(3)
         LaserTrace.view(0f, 0f, -1f, p)

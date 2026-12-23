@@ -385,7 +385,7 @@ internal static class Gpu3D
     }
 
     /// <summary>The device-wide parts: shaders, states, the draw constants and the geometry (made once per device).</summary>
-    internal sealed class Kit
+    internal sealed class Kit : IDisposable
     {
         public ID3D11VertexShader LineVs = null!, FaceVs = null!, DiskVs = null!, FullVs = null!, FlatVs = null!, PanelVs = null!;
         public ID3D11PixelShader LinePs = null!, FacePs = null!, DiskPs = null!, CopyPs = null!, FlatPs = null!, PanelPs = null!;
@@ -1118,6 +1118,7 @@ internal static class Gpu3D
                     gpu.Leave();
                 }
                 Kits.Add(gpu, kit);
+                gpu.Own(kit);
                 Status = "3D on GPU";
                 return kit;
             }

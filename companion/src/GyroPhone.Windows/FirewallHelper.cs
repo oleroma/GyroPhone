@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.NetworkInformation;
+using GyroPhone.Host;
 using GyroPhone.Protocol;
 
 namespace GyroPhone.Windows;
@@ -13,37 +15,32 @@ public static class FirewallHelper
     public const string RuleName = "GyroPhone Companion";
 
     /// <summary>
-    /// True when Windows Firewall lets this executable receive UDP on the networks it is connected to
-    /// now: Windows Firewall is off on all of them, or an enabled inbound Allow rule for its path (any name, so the rule Windows adds from its own
-    /// first-run prompt counts too) covering UDP and an active profile (Private, Public or Domain), and
-    /// no enabled inbound Block rule for it there (Block wins over Allow). Rules are per path, so a copy elsewhere needs its own. Reads the
-    /// rules through the firewall's COM API, which needs no elevation; falls back to netsh by our rule
-    /// name when that fails.
+    /// Whether Windows Firewall lets this executable receive UDP on a network it is connected to now: Windows
+    /// Firewall is off on all of them, or the enabled inbound rules for its path let it in there
+    /// (<see cref="FirewallRules.Judge"/>; any name, so the rule Windows adds from its own first-run prompt
+    /// counts too). Rules are per path, so a copy elsewhere needs its own. Reads the rules through the firewall's
+    /// COM API, which needs no elevation; falls back to netsh by our rule name when that fails.
     /// </summary>
-    public static bool RuleExists(string exePath)
+    public static FirewallState State(string exePath)
     {
         try
         {
-            return ComRuleAllows(exePath) ?? NetshRuleExists(exePath);
+            return ComState(exePath) ?? (NetshRuleExists(exePath) ? FirewallState.Allowed : FirewallState.Missing);
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)
         {
-            return false;
+            return FirewallState.Missing;
         }
     }
 
     private const int DirectionIn = 1;
-    private const int ActionBlock = 0;
     private const int ActionAllow = 1;
     private const int ProtocolUdp = 17;
     private const int ProtocolAny = 256;
-    private const int ProfileDomain = 1;
-    private const int ProfilePrivate = 2;
-    private const int ProfilePublic = 4;
     private const int ProfileAll = 0x7FFFFFFF;
 
     /// <summary>The COM answer, or null when the firewall policy cannot be read that way.</summary>
-    private static bool? ComRuleAllows(string exePath)
+    private static FirewallState? ComState(string exePath)
     {
         try
         {
@@ -53,10 +50,10 @@ public static class FirewallHelper
             if (policy == null) return null;
             // The profiles of the connected networks; none connected: judge by Private, where pairing happens.
             int active = (int)policy.CurrentProfileTypes;
-            if ((active & ProfileAll) == 0) active = ProfilePrivate;
+            if ((active & ProfileAll) == 0) active = FirewallRules.Private;
             // Windows Firewall off on every active network (a security suite's own firewall instead): nothing to allow.
-            if (!AnyFirewallOn(policy, active)) return true;
-            bool allowed = false;
+            if (!AnyFirewallOn(policy, active)) return FirewallState.Allowed;
+            var rules = new List<FirewallRule>();
             foreach (dynamic rule in policy.Rules)
             {
                 string? app = rule.ApplicationName;
@@ -64,12 +61,10 @@ public static class FirewallHelper
                 if (!(bool)rule.Enabled || (int)rule.Direction != DirectionIn) continue;
                 int protocol = rule.Protocol;
                 if (protocol != ProtocolUdp && protocol != ProtocolAny) continue;
-                if (((int)rule.Profiles & active) == 0) continue;
-                int action = rule.Action;
-                if (action == ActionBlock) return false;
-                if (action == ActionAllow) allowed = true;
+                string? adapters = rule.InterfaceTypes;
+                rules.Add(new FirewallRule((int)rule.Action == ActionAllow, (int)rule.Profiles, adapters ?? FirewallRules.AllAdapters));
             }
-            return allowed;
+            return FirewallRules.Judge(active, ConnectedAdapters(), rules);
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException
                                        or InvalidCastException or UnauthorizedAccessException or PlatformNotSupportedException)
@@ -78,10 +73,23 @@ public static class FirewallHelper
         }
     }
 
+    /// <summary>The kinds of adapter, as firewall rules name them, that this PC is on a network through (one with a gateway: not a virtual switch).</summary>
+    private static List<string> ConnectedAdapters()
+    {
+        var kinds = new List<string>();
+        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (adapter.OperationalStatus != OperationalStatus.Up || adapter.GetIPProperties().GatewayAddresses.Count == 0) continue;
+            if (adapter.NetworkInterfaceType == NetworkInterfaceType.Wireless80211) kinds.Add("Wireless");
+            else if (adapter.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet) kinds.Add("Lan");
+        }
+        return kinds;
+    }
+
     /// <summary>Whether Windows Firewall is on for any of the <paramref name="profiles"/> bits (on when it can't tell).</summary>
     private static bool AnyFirewallOn(dynamic policy, int profiles)
     {
-        foreach (int profile in new[] { ProfileDomain, ProfilePrivate, ProfilePublic })
+        foreach (int profile in new[] { FirewallRules.Domain, FirewallRules.Private, FirewallRules.Public })
         {
             if ((profiles & profile) == 0) continue;
             try

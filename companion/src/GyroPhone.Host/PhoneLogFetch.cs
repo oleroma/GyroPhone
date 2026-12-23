@@ -50,7 +50,7 @@ public static class PhoneLogFetch
                 };
                 if (status is LogFileWire.Refused or LogFileWire.Off) break;
             }
-            catch (Exception e) when (e is SocketException or IOException or InvalidDataException or TimeoutException)
+            catch (Exception e) when (e is SocketException or IOException or InvalidDataException or TimeoutException or UnauthorizedAccessException)
             {
                 // An older phone app has no file server: the connection is refused.
                 why = e is SocketException se ? $"no answer from the phone ({se.SocketErrorCode}; an older phone app has no file server)" : e.Message;
@@ -65,7 +65,7 @@ public static class PhoneLogFetch
     private static (int Status, string? Path) TryOnce(LogFileKey access, IPAddress ip, int port, string folder)
     {
         using var tcp = new TcpClient(ip.AddressFamily) { NoDelay = true, ReceiveTimeout = IoTimeoutMs, SendTimeout = IoTimeoutMs };
-        if (!tcp.ConnectAsync(ip, port).Wait(IoTimeoutMs)) throw new TimeoutException("the phone didn't answer in time");
+        Connect(tcp, ip, port);
         using var s = tcp.GetStream();
         var reqId = RandomNumberGenerator.GetBytes(8);
         s.Write(LogFileWire.EncodeRequest(access.Key, LogFileWire.KindNewest, MaxAgeS, access.SessionId, reqId));
@@ -97,6 +97,20 @@ public static class PhoneLogFetch
         // The newest 20 phone recordings stay, as on the phone.
         foreach (var old in Directory.GetFiles(folder, "phone-*.txt").OrderByDescending(x => x, StringComparer.Ordinal).Skip(20)) File.Delete(old);
         return (status, path);
+    }
+
+    /// <summary>Connects within <see cref="IoTimeoutMs"/>; a refusal comes out as the SocketException it is (a task's Wait would wrap it).</summary>
+    private static void Connect(TcpClient tcp, IPAddress ip, int port)
+    {
+        using var timeout = new CancellationTokenSource(IoTimeoutMs);
+        try
+        {
+            tcp.ConnectAsync(ip, port, timeout.Token).AsTask().GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            throw new TimeoutException("the phone didn't answer in time");
+        }
     }
 
     private static byte[] ReadFrame(NetworkStream s, byte[] key, byte[] reqId, uint index)
