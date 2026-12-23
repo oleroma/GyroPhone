@@ -91,7 +91,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     private bool _firewallHintShown;
     // The phone's "Press a key" was open at the last refresh (its notification shows once per opening).
     private bool _captureShown;
-    private volatile bool _sessionLocked, _suspended;
+    private readonly LockKeeper _lockKeeper;
     private readonly PauseKeeper _pause;
     private int _exited;
 
@@ -216,6 +216,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             if (e.Button == MouseButtons.Left) TrayClicked();
         };
 
+        _lockKeeper = new LockKeeper(SessionLock.IsLocked, on => In.SetLocked(on));
         SystemEvents.SessionSwitch += OnSessionSwitch;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
         Application.ApplicationExit += OnApplicationExit;
@@ -295,8 +296,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     private void OnInputConnected()
     {
         _pause.Connected(Snap.Paused);
-        // Only told when on: a companion started while Windows was locked doesn't know that it is.
-        if (_sessionLocked || _suspended) In.SetLocked(true);
+        _lockKeeper.Connected();
         _overlays.StartAgain();
         _overlays.TellAgain();
         In.SetLinkWatch(_perf.ShowsLink);
@@ -382,6 +382,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         Volatile.Write(ref _refreshQueued, 0);
         if (Volatile.Read(ref _exited) != 0) return;
+        _lockKeeper.Check();
         SaveUiSettings();
         ApplyDiagnostics();
         if (!Set.Diagnostics) _ab.Stop(Environment.TickCount64, "Diagnostics off");
@@ -393,7 +394,12 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
 
         TrayState state;
         string status;
-        if (st == null || !_input.Attached)
+        if (!_input.Attached && _input.Blocked != InputBlocked.No)
+        {
+            state = TrayState.Error;
+            status = "Input can't start: open GyroPhone";
+        }
+        else if (st == null || !_input.Attached)
         {
             state = TrayState.Waiting;
             status = st == null ? "Starting…" : "Input restarting…";
@@ -557,6 +563,13 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         var list = new List<Problem>();
         var st = St;
+        if (!_input.Attached)
+        {
+            if (_input.Blocked == InputBlocked.SettingsLocked)
+                list.Add(new Problem("Another program holds GyroPhone's settings file (settings.json), so input can't start. It starts as soon as the file is free."));
+            else if (_input.Blocked == InputBlocked.OtherRights)
+                list.Add(new Problem("GyroPhone's input runs with administrator rights and this window doesn't, so they can't work together.", "Restart as administrator", RestartAsAdmin));
+        }
         if (st == null) return list;
         if (st.Server != nameof(ServerState.Running) && !(st.BindRetrying && !st.BindWaitLong))
             list.Add(new Problem(st.Server == nameof(ServerState.PortInUse)
@@ -604,7 +617,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             UsbDirectState.NeedsDriver => UsbHelp.NeedsDriver,
             _ => UsbHelp.None,
         };
-        string server = st == null ? "Starting the input process." : !_input.Attached ? "The input process is starting again."
+        string server = !_input.Attached && _input.Blocked != InputBlocked.No ? "Input can't start (see Home)." : st == null ? "Starting the input process." : !_input.Attached ? "The input process is starting again."
             : st.Server == nameof(ServerState.Running) ? $"Listening on UDP port {Wire.Port}."
             : st.Server == nameof(ServerState.PortInUse) ? $"Port {Wire.Port} is in use{(st.BindWaitLong ? " by another program" : "")}; retrying." : $"Not running ({st.Server}).";
         string hostKey = s.HostKeyFingerprint is { } fp ? $"This PC's key: {fp}"
@@ -2099,26 +2112,21 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             case SessionSwitchReason.SessionLogoff:
             case SessionSwitchReason.ConsoleDisconnect:
             case SessionSwitchReason.RemoteDisconnect:
-                _sessionLocked = true;
+                _lockKeeper.Session(locked: true);
                 break;
             case SessionSwitchReason.SessionUnlock:
             case SessionSwitchReason.SessionLogon:
             case SessionSwitchReason.ConsoleConnect:
             case SessionSwitchReason.RemoteConnect:
-                _sessionLocked = false;
+                _lockKeeper.Session(locked: false);
                 break;
-            default:
-                return;
         }
-        In.SetLocked(_sessionLocked || _suspended);
     }
 
     private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Suspend) _suspended = true;
-        else if (e.Mode == PowerModes.Resume) _suspended = false;
-        else return;
-        In.SetLocked(_sessionLocked || _suspended);
+        if (e.Mode == PowerModes.Suspend) _lockKeeper.Sleep(true);
+        else if (e.Mode == PowerModes.Resume) _lockKeeper.Sleep(false);
     }
 
     private void OnApplicationExit(object? sender, EventArgs e) => Shutdown();

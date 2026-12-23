@@ -314,6 +314,8 @@ internal static class GpuPaint
 
     private static Kit? KitFor(GpuDevice gpu)
     {
+        // First: a card that refused a picture has a kit too, and would refuse every next one.
+        if (Failed.TryGetValue(gpu, out _)) return null;
         if (Kits.TryGetValue(gpu, out var kit)) return kit;
         lock (KitGate)
         {

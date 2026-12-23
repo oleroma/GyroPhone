@@ -23,6 +23,11 @@ public sealed class FpsHelperSource : IFrameSource
     private bool _usingDirect;
     private CancellationTokenSource? _stop;
     private Task? _run;
+    private volatile FrameTrouble? _trouble;
+    /// <summary>The helper's task gets this long to start before the page says that it doesn't.</summary>
+    private const long NotRunningMs = 20_000;
+
+    public FrameTrouble? Trouble => _trouble;
 
     public FpsHelperSource(Action<string> log)
     {
@@ -34,6 +39,7 @@ public sealed class FpsHelperSource : IFrameSource
     {
         error = null;
         Stop();
+        _trouble = null;
         if (ElevationProbe.IsSelfElevated)
         {
             _usingDirect = true;
@@ -85,6 +91,7 @@ public sealed class FpsHelperSource : IFrameSource
         string name = FrameHelperWire.PipeName(sid);
         var lastTaskRun = DateTime.MinValue;
         string? lastTrouble = null;
+        long workedAt = Environment.TickCount64;
         var buf = new byte[FrameHelperWire.RecordSize * 256];
         while (!stop.IsCancellationRequested)
         {
@@ -115,16 +122,21 @@ public sealed class FpsHelperSource : IFrameSource
                     if (magic != FrameHelperWire.Magic || version != FrameHelperWire.Version)
                     {
                         _log($"frame watch: the FPS helper answers version {version}, not {FrameHelperWire.Version}: set it up again");
+                        _trouble = new FrameTrouble(FrameWatchState.NeedsPermission, OutdatedText);
                         return;
                     }
                     if (rc != 0)
                     {
-                        _log($"frame watch: the FPS helper can't watch frames: {new Win32Exception(rc).Message}");
+                        string why = new Win32Exception(rc).Message.TrimEnd('.');
+                        _log($"frame watch: the FPS helper can't watch frames: {why}");
+                        _trouble = new FrameTrouble(FrameWatchState.Failed, $"Windows refused the FPS helper: {why}");
                         return;
                     }
                     _log("frame watch: on, through the FPS helper");
                     lastTrouble = null;
+                    _trouble = null;
                     await Pass(pipe, buf, present, stop).ConfigureAwait(false);
+                    workedAt = Environment.TickCount64;
                     trouble = "the FPS helper closed the pipe";
                 }
             }
@@ -138,6 +150,8 @@ public sealed class FpsHelperSource : IFrameSource
             }
             if (trouble != null && trouble != lastTrouble) _log($"frame watch: {trouble}");
             lastTrouble = trouble;
+            if (trouble != null && Environment.TickCount64 - workedAt >= NotRunningMs)
+                _trouble ??= new FrameTrouble(FrameWatchState.NeedsPermission, "it doesn't answer");
             try { await Task.Delay(1000, stop).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
         }

@@ -44,7 +44,10 @@ internal sealed class PerformancePage : Page
     private readonly Button _abInput, _abOverlays, _abStop;
     private readonly SliderRow _abMinutes;
     private int _abEvery = GyroPhone.Host.Perf.AbTest.DefaultMinutes;
-    private int _savedShown;
+    private const long SavedTextMs = 10_000;
+    /// <summary>The Saves already told of (-1 before the first look), and when the last one was.</summary>
+    private int _savedSeen = -1;
+    private long _savedAt = -SavedTextMs;
     private readonly StackPanel _results = new();
     private string _resultsKey = "\0";
     private bool _setUpFailed, _wasConnected, _shown;
@@ -332,7 +335,7 @@ internal sealed class PerformancePage : Page
                 : _setUpFailed
                     ? "The FPS helper wasn't set up (the admin prompt was declined, or a step failed: see the log). Try again?"
                     : p.Error != null
-                        ? $"The FPS overlay needs its helper updated: {p.Error}. \"Set up FPS helper\" asks once for admin rights."
+                        ? $"The FPS overlay needs its helper set up again: {p.Error}. \"Set up FPS helper\" asks once for admin rights."
                         : "The FPS overlay needs a small helper that watches the game's frames. \"Set up FPS helper\" asks once for admin rights; " +
                           "after that Windows starts it at sign-in and GyroPhone never asks again.";
             Parts.Show(_setUp, p.State == FrameWatchState.NeedsPermission);
@@ -399,13 +402,14 @@ internal sealed class PerformancePage : Page
         // Diagnostics
         var r = p.Recording;
         _save.IsEnabled = v.Diagnostics;
+        if (_savedSeen >= 0 && v.DiagnosticsSaved != _savedSeen) _savedAt = Environment.TickCount64;
+        _savedSeen = v.DiagnosticsSaved;
         if (!v.Diagnostics)
             _diagSub.Text = "Off: nothing is logged.";
-        else if (v.DiagnosticsSaved != _savedShown)
+        else if (Environment.TickCount64 - _savedAt < SavedTextMs)
             _diagSub.Text = "Saved: this PC's side is at the top of Results and in the debug folder, the phone's in its Download folder.";
-        else if (r != null && !_diagSub.Text.StartsWith("Saved", StringComparison.Ordinal))
+        else if (r != null)
             _diagSub.Text = $"On for {Clock(r.Elapsed)}, keeping the last {v.DiagnosticsMinutes} min.";
-        _savedShown = v.DiagnosticsSaved;
         bool abOn = v.AbTest != null;
         _abInput.IsEnabled = v.Diagnostics && !abOn && v.RustInput != RustInputState.NotInBuild;
         _abOverlays.IsEnabled = v.Diagnostics && !abOn;
