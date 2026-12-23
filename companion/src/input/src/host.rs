@@ -199,8 +199,6 @@ pub struct Platform {
 /// which lets go of everything first, so no key stays held on the route it leaves.
 pub struct KeyMouseRouter {
     send_input: Arc<dyn SendInput>,
-    factory: Arc<dyn InputDriver>,
-    log: Log,
     // Read on every inject; written only under the engine lock, when the route changes.
     driver: RwLock<Option<Arc<dyn DriverSink>>>,
     use_input_driver: AtomicBool,
@@ -208,11 +206,9 @@ pub struct KeyMouseRouter {
 }
 
 impl KeyMouseRouter {
-    pub fn new(send_input: Arc<dyn SendInput>, factory: Arc<dyn InputDriver>, use_input_driver: bool, log: Log) -> KeyMouseRouter {
+    pub fn new(send_input: Arc<dyn SendInput>, use_input_driver: bool) -> KeyMouseRouter {
         KeyMouseRouter {
             send_input,
-            factory,
-            log,
             driver: RwLock::new(None),
             use_input_driver: AtomicBool::new(use_input_driver),
             via_driver: AtomicBool::new(false),
@@ -232,42 +228,28 @@ impl KeyMouseRouter {
         &self.send_input
     }
 
-    /// Switches "Use input driver". On plugs the driver's mouse and keyboard now (when it's installed); off
-    /// unplugs them. Called through `HostEngine::set_use_input_driver`, under the engine lock, after everything
-    /// held was let go.
-    pub fn set_use_input_driver(&self, on: bool) {
+    /// Switches "Use input driver". Called through `HostEngine::set_use_input_driver`, under the engine lock, after
+    /// everything held was let go. Plugging and unplugging block in the driver, so neither happens here: on only
+    /// allows the driver, for the host to plug and `adopt`; off returns its sink, to drop (which unplugs it) once the
+    /// lock is free.
+    #[must_use]
+    pub fn set_use_input_driver(&self, on: bool) -> Option<Arc<dyn DriverSink>> {
         self.use_input_driver.store(on, Ordering::Relaxed);
         if on {
-            self.retry();
-        } else {
-            *self.driver.write().unwrap_or_else(|e| e.into_inner()) = None;
+            return None;
         }
+        self.driver.write().unwrap_or_else(|e| e.into_inner()).take()
     }
 
-    /// Plugs the driver's mouse and keyboard when the switch is on and they aren't plugged yet.
-    pub fn retry(&self) -> bool {
-        if !self.use_input_driver() {
-            return false;
-        }
-        if self.driver_ready() {
-            return true;
-        }
-        let mut d = self.driver.write().unwrap_or_else(|e| e.into_inner());
-        *d = None;
-        *d = self.factory.create(&*self.log);
-        d.as_ref().is_some_and(|d| d.plugged())
-    }
-
-    /// Takes a driver sink plugged off the engine lock, when the switch is still on and no driver is ready yet;
-    /// otherwise drops it. True when the driver is ready. Called through `HostEngine::change_key_mouse_route`.
-    pub fn adopt(&self, plugged: Arc<dyn DriverSink>) -> bool {
+    /// Takes a driver sink plugged off the engine lock, when the switch is still on and no driver is ready yet.
+    /// Returns the sink left over (that one, or the dead one it replaces), to drop once the lock is free. Called
+    /// through `HostEngine::change_key_mouse_route`.
+    #[must_use]
+    pub fn adopt(&self, plugged: Arc<dyn DriverSink>) -> Option<Arc<dyn DriverSink>> {
         if !self.use_input_driver() || self.driver_ready() {
-            drop(plugged);
-            return self.driver_ready();
+            return Some(plugged);
         }
-        let mut d = self.driver.write().unwrap_or_else(|e| e.into_inner());
-        *d = Some(plugged);
-        d.as_ref().is_some_and(|d| d.plugged())
+        self.driver.write().unwrap_or_else(|e| e.into_inner()).replace(plugged)
     }
 
     /// Unplugs the driver's devices (exit).
@@ -779,7 +761,7 @@ impl InputHost {
         let store = SettingsStore::new(p.settings_path.clone(), locked_wait_ms);
         let settings = store.load(&p.machine_name, &*log)?;
         let key_mouse =
-            Arc::new(KeyMouseRouter::new(p.send_input.clone(), p.input_driver.clone(), settings.use_input_driver, log.clone()));
+            Arc::new(KeyMouseRouter::new(p.send_input.clone(), settings.use_input_driver));
         let (pad, pad_error) = (p.pads)();
         let key_files = Arc::new(KeyFiles::new(p.keys_dir.clone(), locked_wait_ms));
         let HostKeyLoad { host_key, key_error, key_retrying } = load_host_key(&key_files, &p, &settings.host_name);
@@ -1119,10 +1101,12 @@ impl InputHost {
         self.watchdog.start();
         self.p.usb.start();
         self.log(&format!("listening on UDP {} as '{}'", self.server.local_port(), self.engine.settings().host_name));
-        // The input driver: looked for every 5 s (installed later, or back after it went away).
+        // The input driver: looked for every 5 s (installed later, or back after it went away). And keys of paired
+        // phones that Windows could not unlock or protect at the time.
         self.spawn("gp-driver", Some(Priority::BelowNormal), |h| {
             while !h.stopping.wait(h.retry_ms()) && !h.is_exited() {
                 h.check_input_driver();
+                h.engine.retry_code_keys();
             }
         });
         self.state_changed();
@@ -1131,6 +1115,8 @@ impl InputHost {
     /// Notes whether the input driver is installed (Performance shows "Use input driver" only then) and, while
     /// that switch is on, plugs its mouse and keyboard when they aren't plugged (off the input path).
     fn check_input_driver(&self) {
+        // One at a time: the switch and the 5 s look must not both plug it.
+        let mut last_line = self.last_plug_line.lock().unwrap_or_else(|e| e.into_inner());
         if self.is_exited() || self.key_mouse.driver_ready() {
             return;
         }
@@ -1143,18 +1129,21 @@ impl InputHost {
         }
         // Plugged here, off the engine lock; the route changes (letting go of everything held first) only once it
         // did, so a driver that won't plug costs input nothing. The same failure is logged once, not every 5 s.
+        let said = std::cell::RefCell::new(last_line.take());
         let log_once = |line: &str| {
-            let mut last = self.last_plug_line.lock().unwrap_or_else(|e| e.into_inner());
-            if last.as_deref() != Some(line) {
-                *last = Some(line.to_string());
+            if said.borrow().as_deref() != Some(line) {
                 self.log(line);
+                *said.borrow_mut() = Some(line.to_string());
             }
         };
-        let Some(sink) = self.p.input_driver.create(&log_once) else { return };
-        *self.last_plug_line.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        let mut ok = false;
-        self.engine.change_key_mouse_route(|| ok = self.key_mouse.adopt(sink), "input driver plugged");
-        if ok {
+        let Some(sink) = self.p.input_driver.create(&log_once) else {
+            *last_line = said.into_inner();
+            return;
+        };
+        let mut left_over = None;
+        self.engine.change_key_mouse_route(|| left_over = self.key_mouse.adopt(sink), "input driver plugged");
+        drop(left_over);
+        if self.key_mouse.driver_ready() {
             self.state_changed();
         }
     }
@@ -1356,7 +1345,13 @@ impl InputControl for InputHost {
     }
 
     fn set_use_input_driver(&self, on: bool) {
-        self.engine.set_use_input_driver(on, |on| self.key_mouse.set_use_input_driver(on));
+        let mut left = None;
+        self.engine.set_use_input_driver(on, |on| left = self.key_mouse.set_use_input_driver(on));
+        // Off the engine lock, both: input goes on through SendInput while Windows removes or adds the devices.
+        drop(left);
+        if on {
+            self.check_input_driver();
+        }
     }
 
     fn open_pairing_window(&self) {

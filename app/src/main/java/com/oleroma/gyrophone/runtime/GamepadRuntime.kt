@@ -1483,6 +1483,17 @@ class GamepadRuntime(context: Context) {
         return saveEdit(before, GlobalControls.sync(before, WorkspaceDefaults.markOwn(before, change(before))))
     }
 
+    /**
+     * Saves [draft], the pad's edit mode's copy of the active profile. Its global controls were made
+     * the same at each step ([GlobalControls.sync]): compared with the profile from before the
+     * session, a Make local followed by Make global would look like a Make local alone.
+     */
+    fun saveDraft(draft: Profile) {
+        val before = _activeProfile.value
+        // Game presets are saved as they change (the Game dialog), so the live ones are kept.
+        saveEdit(before, WorkspaceDefaults.markOwn(before, draft.copy(gamePresets = before.gamePresets)))
+    }
+
     /** Puts [profile], the active one as it was before an edit, back exactly (the mapping editor's Undo). */
     fun restoreProfile(profile: Profile) {
         saveEdit(_activeProfile.value, profile)
@@ -1799,9 +1810,15 @@ class GamepadRuntime(context: Context) {
 
     @Synchronized
     fun clearGyroCalibration() {
-        calibration = null
+        dropCalibration()
         setBias(0f, 0f, 0f)
         updateGyro()
+    }
+
+    /** Ends a calibration still measuring; a Calibrate mapping's popup says so instead of staying up. */
+    private fun dropCalibration() {
+        calibration = null
+        popupDone("Calibration cancelled")
     }
 
     private val _calibratePopup = MutableStateFlow<String?>(null)
@@ -1903,7 +1920,7 @@ class GamepadRuntime(context: Context) {
         if (v == _gpDrift.value) return
         prefs.edit().putBoolean(KEY_GP_DRIFT, v).apply()
         _gpDrift.value = v
-        calibration = null
+        dropCalibration()
         biasX = if (v) prefs.getFloat(KEY_BIAS_X, 0f) else 0f
         biasY = if (v) prefs.getFloat(KEY_BIAS_Y, 0f) else 0f
         biasZ = if (v) prefs.getFloat(KEY_BIAS_Z, 0f) else 0f

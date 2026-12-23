@@ -372,8 +372,8 @@ public sealed class OverlayPose
         // About its own axes a held one can still have turned (a loop's twist): ease it too, held by nothing.
         if (any)
         {
-            if (s.TrackballOwnAxes) GimbalTurn(_easeStep[0], _easeStep[1], _easeStep[2], 0, 0);
-            else GimbalTurn(_easeStep[0], _easeStep[1], _easeStep[2], OverlaySettings.TrackballLocks(m), Bits(m, OverlaySettings.TrackballStop));
+            if (s.TrackballOwnAxes) GimbalTurn(_easeStep[0], _easeStep[1], _easeStep[2], 0, 0, asSeen: false);
+            else GimbalTurn(_easeStep[0], _easeStep[1], _easeStep[2], OverlaySettings.TrackballLocks(m), Bits(m, OverlaySettings.TrackballStop), asSeen: false);
         }
     }
 
@@ -395,13 +395,14 @@ public sealed class OverlayPose
     /// <paramref name="b"/> about its own right, then <paramref name="c"/> about where it faces, as
     /// Ry(a)·Rx(b)·Rz(c). The angles add up and <paramref name="locks"/> (bit 0 the vertical, 1 the right, 2
     /// the facing axis) holds those at 0, so nothing ever turns a locked one; <paramref name="stops"/> holds those
-    /// within ±90° (the right one within ±89°, short of the poles). As the phone's GyroPose.gimbalTurn.
+    /// within ±90° (the right one within ±89°, short of the poles). <paramref name="asSeen"/> off (easing an angle
+    /// back): <paramref name="a"/> is the angle's own change, also over the top. As the phone's GyroPose.gimbalTurn.
     /// </summary>
-    private void GimbalTurn(float a, float b, float c, int locks, int stops)
+    private void GimbalTurn(float a, float b, float c, int locks, int stops, bool asSeen = true)
     {
         GimbalSync();
         // Over the top, left and right stay as seen.
-        _gimbal[0] += MathF.Abs(_gimbal[1]) > MathF.PI / 2 ? -a : a;
+        _gimbal[0] += asSeen && MathF.Abs(_gimbal[1]) > MathF.PI / 2 ? -a : a;
         _gimbal[1] += b; _gimbal[2] += c;
         for (int i = 0; i < 3; i++)
         {

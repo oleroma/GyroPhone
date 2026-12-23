@@ -14,12 +14,17 @@ public enum FrameWatchState
     Failed,
 }
 
+/// <summary>A frame watch that isn't one: the state to show, and why.</summary>
+public sealed record FrameTrouble(FrameWatchState State, string Error);
+
 /// <summary>Reports every frame any program shows with Direct3D (Windows: ETW).</summary>
 public interface IFrameSource : IDisposable
 {
     /// <summary>Starts calling <paramref name="present"/>(process id, time on the <see cref="IClock"/>, µs) from its own thread.</summary>
     FrameWatchState Start(Action<int, long> present, out string? error);
     void Stop();
+    /// <summary>What keeps a source that started from giving frames, found only after the start; null while nothing does.</summary>
+    FrameTrouble? Trouble => null;
 }
 
 /// <summary>The PC's processor load (Windows: performance counters).</summary>
@@ -296,18 +301,20 @@ public sealed class PerfMonitor : IDisposable
         if (watch && State is FrameWatchState.Off)
         {
             State = _source.Start(Frames.Present, out var error);
+            _sourceOn = State == FrameWatchState.On;
             Error = error;
             _log($"frame watch: {State}{(error != null ? $" ({error})" : "")}");
         }
         else if (!watch && State != FrameWatchState.Off)
         {
-            if (State == FrameWatchState.On) _source.Stop();
+            if (_sourceOn) _source.Stop();
+            _sourceOn = false;
             State = FrameWatchState.Off;
             Error = null;
             _log("frame watch: off");
         }
         // The timer runs while watching (picks the game), checking (load) or Diagnostics is on (load, path).
-        bool tick = State == FrameWatchState.On || _checking || _diagSinceUs != long.MinValue;
+        bool tick = _sourceOn || _checking || _diagSinceUs != long.MinValue;
         if (tick) _timer ??= new Timer(_ => Tick(), null, DueMs(), Timeout.Infinite);
         else
         {
@@ -315,6 +322,23 @@ public sealed class PerfMonitor : IDisposable
             _timer = null;
         }
         KeepFrames();
+    }
+
+    // The source was started (and not stopped): under _lock.
+    private bool _sourceOn;
+
+    /// <summary>A trouble the source found after its start, or its end.</summary>
+    private void FollowSource()
+    {
+        lock (_lock)
+        {
+            if (!_sourceOn) return;
+            var t = _source.Trouble;
+            var state = t?.State ?? FrameWatchState.On;
+            if (state == State && t?.Error == Error) return;
+            (State, Error) = (state, t?.Error);
+            _log($"frame watch: {State}{(Error != null ? $" ({Error})" : "")}");
+        }
     }
 
     /// <summary>The game's frames are kept for the minutes Diagnostics keeps, and a minute of slack.</summary>
@@ -566,6 +590,7 @@ public sealed class PerfMonitor : IDisposable
     {
         try
         {
+            FollowSource();
             long now = _clock.NowUs;
             int inFront = _foreground.ForegroundPid();
             int game = State == FrameWatchState.On ? Frames.Tick(inFront, now) : 0;

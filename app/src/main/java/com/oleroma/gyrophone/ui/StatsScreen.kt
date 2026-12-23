@@ -195,7 +195,8 @@ fun StatsScreen(runtime: GamepadRuntime, modifier: Modifier) {
                     .filter { StatKey.kind(it.key).let { k -> k == StatKey.KEY || k == StatKey.TRIGGER || k == StatKey.TOUCH } && it.value.curve.n >= MIN_CURVES }
                     .sortedByDescending { harm(it.value.curve, hand) }
                 if (ranked.isEmpty()) Note("Nothing yet: each button shows after $MIN_CURVES presses.")
-                for ((key, s) in ranked) RankRow(statName(key, ws), s, hand)
+                // Keyed: the order changes as presses come in, and an opened row stays with its button.
+                for ((key, s) in ranked) androidx.compose.runtime.key(key) { RankRow(statName(key, ws), s, hand) }
                 Note("Ordered by what each press adds to the cursor sideways at its worst moment (sideways misses). Tap one for its graphs.")
             }
         }

@@ -151,6 +151,12 @@ class LaserTrace {
     private var lastY = 0f
     private var lastZ = 0f
     private var wasHeld = false
+
+    /** Ratchet presses [add] acted on. */
+    private var pressesTaken = 0
+
+    /** [GyroDisplayFeed.ratchetPresses] at the last [press]; -1 before the first. */
+    private var pressesSeen = -1
     private var lastKind = LaserPaint.PAINT
     private var beamX = 0f
     private var beamY = 0f
@@ -216,6 +222,21 @@ class LaserTrace {
     )
 
     /**
+     * After a frame's [add]s, from [takenBefore] = [taken] before them, with [presses] ratchet presses made so far:
+     * one they didn't show (over between two frames, or on a pose that didn't change) acts now.
+     */
+    fun press(presses: Int, takenBefore: Int, x: Float, y: Float, z: Float, nowMs: Long, style: Style) {
+        val missed = pressesSeen >= 0 && presses != pressesSeen && pressesTaken == takenBefore
+        pressesSeen = presses
+        if (!missed) return
+        wasHeld = false
+        add(x, y, z, nowMs, true, style)
+    }
+
+    /** For [press]. */
+    val taken: Int get() = pressesTaken
+
+    /**
      * The beam now points at ([x], [y], [z]) (any length) at [nowMs], painting as [style] sets. While a ratchet is
      * [held] it doesn't paint (the pose eases back then, which isn't aiming). While [fire] (the display's Fire display
      * output is sent) it paints in the Fire colours; else while [aim] (its Aim display output) in the Aim colours.
@@ -226,6 +247,7 @@ class LaserTrace {
         val snakeDeg = style.snakeDeg
         val zip = style.zip
         val pressed = held && !wasHeld
+        if (pressed) pressesTaken++
         wasHeld = held
         val snake = snakeDeg > 0f
         // Draw each shot's hits count as paint: they can be there with nothing else painted.

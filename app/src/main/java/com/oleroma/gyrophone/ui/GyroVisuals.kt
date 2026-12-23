@@ -232,6 +232,9 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
 
     /** One frame at [t] (ms): steps the displays and draws them if anything changed; true when it drew. */
     private fun step(t: Long): Boolean {
+        // Cleared before the input is read: one set from here on is drawn next frame.
+        val changed = dirty
+        dirty = false
         val inp = input
         val shown = inp.boxes
         val dt = if (lastT == 0L) 0f else (t - lastT).coerceIn(0L, 100L).toFloat()
@@ -248,9 +251,8 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
         // A Snake zipping back (or about to, the beam just stopped) runs on a still phone too.
         for (b in shown) if (runtime.gyroFeed(b.control.id)?.laser?.zipWants == true) until = maxOf(until, t + 20)
         for (b in shown) stepGun(b.control, dt, t)
-        if (t <= until || dirty) {
+        if (t <= until || changed) {
             frame = t
-            dirty = false
             draw(inp)
             return true
         }
@@ -1265,6 +1267,8 @@ private class VisState {
      * turning axes. One, reused frame to frame.
      */
     private inner class PointerScene {
+        /** A locked axis's gray at the display's opacity now. */
+        var lockedColor = LOCKED_AXIS
         var feed: GyroDisplayFeed? = null
         lateinit var d: GyroDisplay
         lateinit var col: (GyroDisplayColor) -> Color
@@ -1298,6 +1302,7 @@ private class VisState {
             gridFront = front
             gridBack = back
             axisColors = arrayOf(col(GyroDisplayColor.LASER_X), col(GyroDisplayColor.LASER_Y), col(GyroDisplayColor.LASER_Z))
+            lockedColor = LOCKED_AXIS.copy(alpha = LOCKED_AXIS.alpha * d.opacity.coerceIn(0.05f, 1f))
             // Locked (None) gimbal axes, those stopping at ±90°, and those the gyro is turning now (bit 0 yaw, 1 pitch, 2 roll).
             locks = d.gimbalLocks
             active = if (d.turnsWith == com.oleroma.gyrophone.core.model.TurnsWith.TRACKBALL) feed?.trackballActive() ?: 0 else 0
@@ -1318,6 +1323,7 @@ private class VisState {
         // through all of them, not straight pieces from one frame's pose to the next.
         val feedT0 = DrawProbe.now()
         fillTraceStyle(d)
+        val taken = lt.taken
         val h = feed.history
         if (h != null && (d.laserDraw || d.laserSnake)) {
             if (lt.historySeen == 0L || lt.historySeen > h.count) lt.historySeen = h.count
@@ -1339,6 +1345,7 @@ private class VisState {
             // A zip back runs on with the clock, not the gyro: a held ratchet keeps the pose still, so no new pose comes.
             addBeam(feed, lt, d, held, beam[0], beam[1], beam[2], now)
         }
+        lt.press(feed.ratchetPresses, taken, beam[0], beam[1], beam[2], now, traceStyle)
         // The paint goes in runs: what is left of this frame's run is painted now, so it reaches the beam.
         lt.flushPaint()
         // The stamps are painted on gp-paint while this thread draws the rest ([PaintWorker]).
@@ -1452,7 +1459,7 @@ private class VisState {
             for (sign in intArrayOf(1, -1)) {
                 val p = laserAt(s.c, s.r, sign * ax, sign * ay, sign * az)
                 if ((pv[2] > 0f) != front) continue
-                val a = if (locked) LOCKED_AXIS else s.axisColors[i]
+                val a = if (locked) s.lockedColor else s.axisColors[i]
                 drawLine(
                     a.copy(alpha = a.alpha * (if (sign > 0) 1f else 0.4f) * (if (front) 0.7f else 1f)), s.c, p,
                     (if (lit) 3f else 1.5f) * density, StrokeCap.Round, if (locked) s.dash else null,
@@ -1861,14 +1868,14 @@ private class VisState {
         drawPath(facePath, Color(body.red * k, body.green * k, body.blue * k, body.alpha))
     }
 
-    /** Three rings, one per axis (yaw round up, pitch round right, roll round the screen), lit while that axis moves the mouse. */
+    /** Three rings, one round each axis (roll round up, pitch round right, yaw round the way through the screen), lit while that axis moves the mouse. */
     private fun DrawScope.drawGimbal(c: Offset, r: Float, d: GyroDisplay, live: Int, col: (GyroDisplayColor) -> Color) {
         val steps = if (d.smooth) SPHERE_STEPS else POLY_STEPS
-        val colors = arrayOf(col(GyroDisplayColor.BALL_GIMBAL_YAW), col(GyroDisplayColor.BALL_GIMBAL_PITCH), col(GyroDisplayColor.BALL_GIMBAL_ROLL))
+        val colors = arrayOf(col(GyroDisplayColor.BALL_GIMBAL_ROLL), col(GyroDisplayColor.BALL_GIMBAL_PITCH), col(GyroDisplayColor.BALL_GIMBAL_YAW))
         val width = 2.5f * density
         // Back halves first (faint, under everything), then the front halves.
         for (pass in 0..1) {
-            for ((i, a) in RING_AXES.withIndex()) {
+            for ((i, a) in GIMBAL_AXES.withIndex()) {
                 val on = live and MappingEngine.gyroBit(a) != 0
                 val color = colors[i].copy(alpha = colors[i].alpha * (if (on) 1f else 0.3f))
                 val rho = GIMBAL_RADII[i]
@@ -2413,6 +2420,9 @@ private const val VISIBLE_TURN = 0.0009f
 /** Yaw, pitch, roll: the edge's tint. */
 private val AXIS_COLORS = arrayOf(Color(0xFFFF5A5A), Color(0xFF5ADB6E), Color(0xFF5AA8FF))
 private val RING_AXES = MotionAxis.shown.toTypedArray()
+
+/** The axis each of the 3D shape's gimbal rings is round: up, right, through the screen. */
+private val GIMBAL_AXES = arrayOf(MotionAxis.YAW, MotionAxis.PITCH, MotionAxis.ROLL)
 private val RING_LETTERS = arrayOf("Y", "P", "R")
 
 /** The horizon tape's heading numbers, every 10° (made once, not each frame). */

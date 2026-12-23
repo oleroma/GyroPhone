@@ -167,6 +167,7 @@ public class PerfTests
     {
         public Action<int, long>? Present;
         public FrameWatchState Answer = FrameWatchState.On;
+        public FrameTrouble? Trouble { get; set; }
         public FrameWatchState Start(Action<int, long> present, out string? error)
         {
             Present = present;
@@ -199,6 +200,26 @@ public class PerfTests
         clock.NowUs = start + 1_020_000;
         m.Link.Add(new LinkSecond(start + 1_010_000, 1000, 0, 0, 0, 0, 0) { Moving = moving ? 900 : 0 });
         m.Tick();
+    }
+
+    [Fact]
+    public void AHelperThatFailsAfterTheStartIsSaid()
+    {
+        var src = new FakeSource();
+        using var m = new PerfMonitor(src, new FakeLoad(), new FakeForeground(), new FakeClock { NowUs = 1_000_000 }, Path.GetTempPath(), _ => { });
+        m.Watch(true);
+        Assert.Equal(FrameWatchState.On, m.State);
+        src.Trouble = new FrameTrouble(FrameWatchState.Failed, "Windows refused the FPS helper");
+        m.Tick();
+        Assert.Equal((FrameWatchState.Failed, "Windows refused the FPS helper"), (m.State, m.Error));
+        src.Trouble = null; // it answers after all
+        m.Tick();
+        Assert.Equal((FrameWatchState.On, null), (m.State, m.Error));
+        src.Trouble = new FrameTrouble(FrameWatchState.Failed, "x");
+        m.Tick();
+        m.Watch(false);
+        Assert.Equal(FrameWatchState.Off, m.State);
+        Assert.Null(src.Present); // stopped, though its state wasn't On
     }
 
     [Fact]

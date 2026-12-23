@@ -32,7 +32,7 @@ use crate::motion::{self, MotionFrame};
 use crate::mouse::{MouseCatchUp, MouseDeltaTracker};
 use crate::pairing::{KeyFn, PairEvent, PairingManager};
 use crate::ports::{
-    Clock, HostEvents, KeyMouseListener, KeyMouseSink, KeyProtector, NullKeyMouseListener, NullPcPad, PadSink, PairPrompt, PcPad,
+    Clock, HostEvents, KeyMouseListener, KeyMouseSink, KeyProtector, NullKeyMouseListener, NullPcPad, PadSink, PairPrompt, PcPad, UnprotectError,
     SinkError, PC_PAD_PLACES,
 };
 use crate::press::{PressCapture, PressLatency};
@@ -482,6 +482,8 @@ struct Inner {
     protector: Arc<dyn KeyProtector>,
     settings: HostSettings,
     phones: Vec<CodePhone>,
+    /// A paired phone's key couldn't be read or protected yet (Windows' key service): `retry_code_keys` tries again.
+    code_keys_waiting: bool,
     host_key: Option<Arc<P256>>,
     key_phones: Vec<KeyPhone>,
     authorized_key_ids: Vec<KeyId>,
@@ -905,13 +907,19 @@ impl PadPresses {
 // =====================================================================================================================
 
 impl Inner {
-    /// The phones paired with a code, their keys unprotected; one that can't be read is left out and logged.
+    /// The phones paired with a code, their keys unprotected; one that can't be read is left out and logged. One that
+    /// only can't be read now is tried again (`HostEngine::retry_code_keys`).
     fn load_code_phones(&mut self) {
         for i in 0..self.settings.paired_phones.len() {
             let p = &self.settings.paired_phones[i];
             let id: Option<Id> = p.phone_id.as_slice().try_into().ok();
             match (id, self.protector.unprotect(&p.protected_key)) {
-                (Some(id), Some(key)) => {
+                (Some(_), Err(UnprotectError::NotNow(why))) => {
+                    self.code_keys_waiting = true;
+                    let line = format!("paired phone '{}' key can't be read now, trying again: {why}", p.name);
+                    self.log(line);
+                }
+                (Some(id), Ok(key)) => {
                     let name = p.name.clone();
                     self.phones.retain(|c| c.id != id);
                     self.phones.push(CodePhone { id, name, pair_key: Zeroizing::new(key) });

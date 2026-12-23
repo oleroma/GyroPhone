@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::companion::{Companion, LoopbackPipes};
-use common::harness::{finishes, FakeKeyMouse, FakePad, PlainProtector};
+use common::harness::{finishes, FakeKeyMouse, FakePad, Gate};
 use common::phone::FakePhone;
 use common::range_n;
 use gp_input::codec;
@@ -21,7 +21,7 @@ use gp_input::crypto::{base64_decode, P256};
 use gp_input::held_marker;
 use gp_input::host::{DeliveryProbe, DriverSink, InputDriver, InputHost, Platform, SendInput, UsbLink, SLOW_RELAUNCH_DELAY_MS};
 use gp_input::mapping::InjectEvent;
-use gp_input::ports::{KeyMouseSink, MonotonicClock, PadSink};
+use gp_input::ports::{KeyMouseSink, KeyProtector, MonotonicClock, PadSink, UnprotectError};
 use gp_input::settings::{HostSettings, SettingsStore};
 use gp_input::shared::SharedRegion;
 use gp_input::udp::Log;
@@ -90,6 +90,7 @@ struct FakeDriverSink {
     km: Arc<FakeKeyMouse>,
     plugged: AtomicBool,
     alive: Arc<AtomicI64>,
+    gate: Arc<Gate>,
 }
 
 impl KeyMouseSink for FakeDriverSink {
@@ -109,6 +110,7 @@ impl DriverSink for FakeDriverSink {
 
 impl Drop for FakeDriverSink {
     fn drop(&mut self) {
+        self.gate.pass();
         self.alive.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -121,6 +123,8 @@ struct FakeDriver {
     /// Sinks made and not yet dropped (plugged devices in Windows).
     alive: Arc<AtomicI64>,
     km: Arc<FakeKeyMouse>,
+    /// Closed: plugging and unplugging take their time.
+    gate: Arc<Gate>,
 }
 
 impl InputDriver for FakeDriver {
@@ -129,12 +133,13 @@ impl InputDriver for FakeDriver {
     }
     fn create(&self, log: &dyn Fn(&str)) -> Option<Arc<dyn DriverSink>> {
         self.creates.fetch_add(1, Ordering::SeqCst);
+        self.gate.pass();
         if !self.plugs.load(Ordering::SeqCst) {
             log("input driver: plug failed");
             return None;
         }
         self.alive.fetch_add(1, Ordering::SeqCst);
-        Some(Arc::new(FakeDriverSink { km: self.km.clone(), plugged: AtomicBool::new(true), alive: self.alive.clone() }))
+        Some(Arc::new(FakeDriverSink { km: self.km.clone(), plugged: AtomicBool::new(true), alive: self.alive.clone(), gate: self.gate.clone() }))
     }
 }
 
@@ -228,7 +233,29 @@ impl DeliveryProbe for FakeProbe {
 type Lines = Arc<Mutex<Vec<String>>>;
 
 /// What a test sets before the start, and reads after.
+/// Keys as they are, unless Windows' key service "isn't up yet".
+#[derive(Default)]
+struct FakeProtector {
+    down: AtomicBool,
+}
+
+impl KeyProtector for FakeProtector {
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err("not yet".to_string());
+        }
+        Ok(plain.to_vec())
+    }
+    fn unprotect(&self, blob: &[u8]) -> Result<Vec<u8>, UnprotectError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(UnprotectError::NotNow("not yet".to_string()));
+        }
+        Ok(blob.to_vec())
+    }
+}
+
 struct Rig {
+    protector: Arc<FakeProtector>,
     dir: Dir,
     send_input: Arc<FakeSendInput>,
     pad: Arc<FakePad>,
@@ -252,6 +279,7 @@ struct Rig {
 impl Rig {
     fn new() -> Rig {
         Rig {
+            protector: Arc::default(),
             dir: Dir::new(),
             send_input: Arc::default(),
             pad: Arc::new(FakePad::new()),
@@ -322,7 +350,7 @@ impl Rig {
                 let p: Arc<dyn PadSink> = pad.clone();
                 (p, pads_error.lock().unwrap().clone())
             }),
-            protector: Arc::new(PlainProtector),
+            protector: self.protector.clone(),
             region: self.region.clone(),
             region_name: r"Local\GyroPhoneShared".to_string(),
             overlay_wake: Arc::new(move || {
@@ -793,6 +821,34 @@ fn a_key_folder_that_cannot_be_used_is_tried_again_until_it_can() {
 // =====================================================================================
 
 #[test]
+fn paired_phones_survive_windows_not_unlocking_their_keys_yet() {
+    let rig = Rig::new();
+    let mut fake;
+    {
+        // Paired while the key can't be protected: it works, and is saved once it can.
+        let r = rig.start();
+        let (c, _) = r.companion(1);
+        rig.protector.down.store(true, Ordering::SeqCst);
+        let mut phone = Phone::new(r.host.udp_port());
+        phone.pair_and_connect(&r, &c);
+        rig.wait_logged("the key of 'OnePlus 15' can't be saved yet");
+        rig.protector.down.store(false, Ordering::SeqCst);
+        rig.wait_logged("the key of 'OnePlus 15' is saved now");
+        fake = phone.fake;
+    }
+    // The next start can't unlock it at first: the phone connects as soon as Windows can.
+    rig.protector.down.store(true, Ordering::SeqCst);
+    let r = rig.start();
+    rig.wait_logged("paired phone 'OnePlus 15' key can't be read now");
+    rig.protector.down.store(false, Ordering::SeqCst);
+    rig.wait_logged("paired phone 'OnePlus 15' key read");
+    let phone = Phone::new(r.host.udp_port());
+    let hello = fake.hello(None);
+    let welcome = phone.exchange(&hello, |d| d[3] == packet::WELCOME);
+    assert!(fake.on_welcome(&welcome));
+}
+
+#[test]
 fn qr_pairing_hands_out_a_token_and_the_pcs_key() {
     let rig = Rig::new();
     let r = rig.start();
@@ -893,6 +949,33 @@ fn the_input_driver_is_used_only_while_its_switch_is_on() {
     assert!(rig.driver.km.nothing_held());
     assert_eq!(0, rig.driver.alive.load(Ordering::SeqCst), "the driver's mouse and keyboard stay plugged");
     assert!(phone.keep_until(|| rig.send_input.0.holds_key(SCAN_W)));
+}
+
+#[test]
+fn input_goes_on_while_windows_plugs_and_unplugs_the_input_driver() {
+    let rig = Rig::new();
+    rig.driver.installed.store(true, Ordering::SeqCst);
+    rig.driver.plugs.store(true, Ordering::SeqCst);
+    let r = rig.start();
+    let (c, _) = r.companion(1);
+    let mut phone = Phone::new(r.host.udp_port());
+    phone.pair_and_connect(&r, &c);
+    let gate = rig.driver.gate.clone();
+    for (on, down) in [(true, true), (false, false)] {
+        gate.close();
+        std::thread::scope(|s| {
+            let call = s.spawn(|| c.call("SetUseInputDriver", json!([on])));
+            assert!(wait_for(5000, || gate.waiting() > 0), "the driver was not asked");
+            // Windows takes its time, and the phone's keys still arrive.
+            phone.state(|f| f.set_key(USAGE_W, down));
+            let went = phone.keep_until(|| rig.send_input.0.holds_key(SCAN_W) == down && rig.driver.km.nothing_held());
+            gate.open();
+            call.join().unwrap();
+            assert!(went, "input waited for the driver (switched to {on})");
+        });
+    }
+    r.status(&c, |s| s["inputDriverReady"] == json!(false));
+    assert_eq!(0, rig.driver.alive.load(Ordering::SeqCst));
 }
 
 #[test]

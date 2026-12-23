@@ -83,10 +83,12 @@ internal class ButtonGestures(
         longThisPress = false
         second = hasDouble && windowOpen && now - upNs <= doubleNs
         windowOpen = false
-        if (second) {
-            tapPending = false
-            double.start(now, hold = true)
+        when {
+            second -> double.start(now, hold = true)
+            // A layer change took the double tap away while the tap waited for it: the tap is one after all.
+            tapPending -> tap.start(now, hold = false)
         }
+        tapPending = false
     }
 
     fun up(now: Long, minPulse: Long) {

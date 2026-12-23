@@ -76,7 +76,15 @@ object OldWorkspaceDefaults {
         }
         gyroAxisSens[key]?.let { exact -> return listOf(gyroKey("sensitivity"), exact) }
         if (key in gyroAxisSens.values) return listOf(gyroKey("sensitivity"))
-        if (MotionAxis.entries.any { GyroSettings.spaceProp(it)?.let(::gyroKey) == key }) return listOf(gyroKey("gyroSpace"))
+        for (a in MotionAxis.entries) {
+            if (GyroSettings.spaceProp(a)?.let(::gyroKey) == key) return listOf(gyroKey("gyroSpace"))
+            if (GyroSettings.modeProp(a)?.let(::gyroKey) == key) return listOf(gyroKey("mode"))
+            if (GyroSettings.accelProp(a)?.let(::gyroKey) == key) return listOf(gyroKey("accel"))
+            val glide = GyroSettings.glideProps(a).map(::gyroKey).indexOf(key)
+            if (glide >= 0) return listOf(gyroKey(listOf("inertia", "glideMs", "inertiaCurve")[glide]))
+        }
+        if (key == gyroKey("tiltXRangeDeg") || key == gyroKey("tiltYRangeDeg")) return listOf(gyroKey("tiltRangeDeg"))
+        if (key == gyroKey("tiltXDeadzoneDeg") || key == gyroKey("tiltYDeadzoneDeg")) return listOf(gyroKey("tiltDeadzoneDeg"))
         return emptyList()
     }
 

@@ -119,17 +119,15 @@ object ProfileExport {
         val now = WorkspaceDefaults.apply(w.copy(ownSettings = own), to)
         val differ = WorkspaceDefaults.keys.filter { k -> k !in own && !WorkspaceDefaults.same(k, had, now) }
         w = differ.fold(now) { acc, k -> WorkspaceDefaults.take(k, acc, had) }.copy(ownSettings = own + differ)
-        // Touchpad and gyro chips it took from the old Defaults (chip by chip, [Inheritance]): what
-        // it took there and the new Defaults lack becomes its own; what the new Defaults add, it stops.
+        // Touchpad and gyro chips it took from the old Defaults (chip by chip, [Inheritance]): one the
+        // new Defaults lack, or have with other options, becomes its own; one the new Defaults add, it stops.
         w = Inheritance.chipByChip(w, from)
-        fun base(ms: List<Mapping>) = ms.filter { it.set == MappingSet.BASE && it.source.isWorkspaceInput && !it.target.nothing }
-            .mapTo(LinkedHashSet()) { it.source to it.target }
-        val hadMs = Inheritance.workspace(w, from)
-        val hadChips = base(hadMs)
-        val nowChips = base(Inheritance.workspace(w, to))
-        val add = hadMs.filter { it.set == MappingSet.BASE && (it.source to it.target) in hadChips && (it.source to it.target) !in nowChips }
-            .map { it.copy(set = MappingSet.BASE) } +
-            (nowChips - hadChips).map { (src, t) -> Mapping(src, OutputTarget.Off(t)) }
+        fun chips(ms: List<Mapping>) = ms.filter { it.set == MappingSet.BASE && it.source.isWorkspaceInput && !it.target.nothing }
+            .groupBy { it.source to it.target }
+        val hadChips = chips(Inheritance.workspace(w, from))
+        val nowChips = chips(Inheritance.workspace(w, to))
+        val add = hadChips.filter { (chip, ms) -> nowChips[chip] != ms }.flatMap { it.value } +
+            (nowChips.keys - hadChips.keys).map { (src, t) -> Mapping(src, OutputTarget.Off(t)) }
         w = w.copy(mappings = (w.mappings + add).distinct())
         // Its device preset, beside the ones here.
         var presets = p.devicePresets

@@ -91,10 +91,16 @@ impl Inner {
     pub(super) fn on_paired(&mut self, phone_id: Id, name: String, pair_key: Zeroizing<[u8; 32]>) {
         self.settings.paired_phones.retain(|p| p.phone_id != phone_id);
         let now = settings::utc_now();
+        let protected_key = self.protector.protect(&pair_key[..]).unwrap_or_else(|why| {
+            // Paired all the same: the key is in memory, and is saved as soon as it can be protected.
+            self.log(format!("the key of '{name}' can't be saved yet, trying again: {why}"));
+            self.code_keys_waiting = true;
+            Vec::new()
+        });
         self.settings.paired_phones.push(PairedPhone {
             phone_id: phone_id.to_vec(),
             name: name.clone(),
-            protected_key: self.protector.protect(&pair_key[..]),
+            protected_key,
             paired_utc: now.clone(),
             last_seen_utc: now,
         });

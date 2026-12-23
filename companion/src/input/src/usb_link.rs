@@ -21,6 +21,8 @@ pub const MODEL: &str = "GyroPhone Companion";
 const RETRY_SWITCH: Duration = Duration::from_secs(10);
 /// A phone that said it has no accessory mode is asked again only this late.
 const RETRY_NO_AOA: Duration = Duration::from_secs(60);
+/// A phone that switched to accessory mode shows its accessory interface within a second or two.
+const ACCESSORY_WAIT: Duration = Duration::from_secs(20);
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_SHARING_VIOLATION: u32 = 32;
 
@@ -284,6 +286,7 @@ struct Inner {
     stop_adb: AtomicBool,
     status: Mutex<Status>,
     watching: AtomicBool,
+    accessory_wait: Duration,
 }
 
 /// gp-usb's own state.
@@ -291,6 +294,8 @@ struct Scanner {
     tried: HashMap<String, Tried>,
     bridge: Option<UsbBridge>,
     last_logged: String,
+    /// Since when a phone is in accessory mode without its accessory interface listed.
+    no_interface_since: Option<Instant>,
 }
 
 impl Inner {
@@ -315,6 +320,7 @@ impl Inner {
     }
 
     fn scan(&self, sc: &mut Scanner) {
+        let no_interface_since = sc.no_interface_since.take(); // kept only while that lasts
         if self.stop_adb.swap(false, Ordering::AcqRel) {
             self.system.stop_adb_server(&self.log);
             sc.tried.clear();
@@ -339,8 +345,12 @@ impl Inner {
             return self.open_accessory(sc, accessory);
         }
         if nodes.iter().any(|n| n.in_accessory_mode()) {
-            // Switched, but its accessory interface isn't listed (yet): still starting.
-            return self.set(sc, UsbState::Switching, "");
+            // Switched, but its accessory interface isn't listed (yet): still starting, unless it lasts.
+            let since = *sc.no_interface_since.insert(no_interface_since.unwrap_or_else(Instant::now));
+            if since.elapsed() < self.accessory_wait {
+                return self.set(sc, UsbState::Switching, "");
+            }
+            return self.set(sc, UsbState::Failed, "the phone switched but Windows doesn't show its accessory: unplug the cable and plug it in again");
         }
         let (mut busy, mut waiting, mut wrong_mode) = (false, false, false);
         let now = Instant::now();
@@ -415,7 +425,7 @@ impl Inner {
     }
 
     fn run(&self) {
-        let mut sc = Scanner { tried: HashMap::new(), bridge: None, last_logged: String::new() };
+        let mut sc = Scanner { tried: HashMap::new(), bridge: None, last_logged: String::new(), no_interface_since: None };
         while !self.stopping.load(Ordering::Acquire) {
             // Cleared before the scan, not after the wait: a device change during the scan wakes the next wait.
             self.wake.reset();
@@ -441,6 +451,11 @@ pub struct AoaUsbLink {
 
 impl AoaUsbLink {
     pub fn new(system: Arc<dyn UsbSystem>, server_port: u16, log: Log) -> AoaUsbLink {
+        AoaUsbLink::with_accessory_wait(system, server_port, log, ACCESSORY_WAIT)
+    }
+
+    /// `new`, with how long a switched phone may take to show its accessory interface (tests wait less).
+    pub fn with_accessory_wait(system: Arc<dyn UsbSystem>, server_port: u16, log: Log, accessory_wait: Duration) -> AoaUsbLink {
         AoaUsbLink {
             inner: Arc::new(Inner {
                 system,
@@ -452,6 +467,7 @@ impl AoaUsbLink {
                 stop_adb: AtomicBool::new(false),
                 status: Mutex::new(Status { state: UsbState::Off, detail: String::new() }),
                 watching: AtomicBool::new(false),
+                accessory_wait,
             }),
             running: Mutex::new(None),
         }

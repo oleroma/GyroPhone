@@ -139,7 +139,7 @@ internal sealed class GamepadPage : Page
         _outputHint.Text = s.OutputMode switch
         {
             OutputMode.DualSense => s.DualSenseOk
-                ? "Games see a PlayStation DualSense controller (through the GyroPhone pad driver). Buttons and sticks only for now: no gyro, touchpad or rumble yet."
+                ? "Games see a PlayStation DualSense controller (through the GyroPhone pad driver). Buttons, sticks and gyro; no touchpad or rumble yet."
                 : "The DualSense needs the GyroPhone pad driver: run driver\\install.cmd in GyroPhone's folder, then restart GyroPhone.",
             OutputMode.Xbox360 => "Games see an Xbox 360 controller: the widest support.",
             OutputMode.DualShock4 => "Games see a PlayStation DualShock 4 controller, with its button prompts.",

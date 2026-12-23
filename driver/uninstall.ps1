@@ -2,7 +2,7 @@
   Removes the GyroPhone pad driver from this PC and everything install.ps1 added: the device, the
   driver in Windows' driver store, this PC's signing certificate (from all three stores, unless the
   input driver still uses it) and the
-  signed copy in %ProgramData%\GyroPhone\driver. Run uninstall.cmd; it asks for admin once.
+  signed copy in %ProgramFiles%\GyroPhone\driver. Run uninstall.cmd; it asks for admin once.
 #>
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -52,6 +52,7 @@ Try-Step 'Removing the certificate' {
 
 Try-Step 'Removing the signed copy' {
     if (Test-Path $GpStage) { Remove-Item $GpStage -Recurse -Force; Write-Step "Removed $GpStage." }
+    Remove-GpOldStage
 }
 
 if ($failed) { Write-Fail 'Some steps failed (see above).' } else { Write-Done 'Done. The GyroPhone pad driver is gone from this PC.' }

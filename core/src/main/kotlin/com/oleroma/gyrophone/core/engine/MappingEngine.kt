@@ -1318,7 +1318,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     /**
      * The passed finger is a full touchpad finger (taps, swipes, multi-finger gestures). Button
      * and background fingers never make one gesture together: a finger landing while the other
-     * kind holds the touchpad only aims ([Touchpad.down]'s aiming), so a thumb resting on a button
+     * kind holds the touchpad only aims ([Touchpad.down]'s aim), so a thumb resting on a button
      * never turns the other thumb's cursor into a scroll. [passFull] counts them.
      */
     private val bpPassFull = BooleanArray(MAX_BUTTON_FINGERS)
@@ -1459,6 +1459,10 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         /** Let go too soon: id to the time it went on. */
         val late = HashMap<String, Long>()
         fun held(id: String) = since.containsKey(id) || late.containsKey(id)
+        fun drop(id: String) {
+            since.remove(id); seen.remove(id); late.remove(id)
+        }
+
         fun clear() {
             since.clear(); seen.clear(); late.clear()
         }
@@ -2026,7 +2030,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                     val aiming = touchpad.fullFingers > passFull
                     bpPassFull[slot] = !aiming
                     if (!aiming) passFull++
-                    touchpad.down(pointer, x, y, now, aiming = aiming, eventNs = eventNanos)
+                    touchpad.down(pointer, x, y, now, aim = if (aiming) Aim.BUTTON else Aim.NONE, eventNs = eventNanos)
                 }
             }
         }
@@ -2275,6 +2279,17 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         onChange?.run()
     }
 
+    /** Lets go [InputSource.TouchArea] ([id], [kind]) after the system cancelled its touch (a palm): no Tap, no Release. */
+    fun touchAreaCancel(id: String, kind: TouchAreaKind) {
+        synchronized(lock) {
+            firingEvents(clock()) {
+                areas[kind.ordinal].drop(id)
+                areaGestures[areaKey(id, kind)]?.reset()
+            }
+        }
+        onChange?.run()
+    }
+
     /** Lets go every [InputSource.TouchArea] at once (pad left, layout changed), without pulses. */
     fun touchAreasCancel() {
         synchronized(lock) {
@@ -2288,6 +2303,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
 
     /** [dev]'s flick sticks moved (maybe): each turns the mouse by its tuning's travel. */
     private fun flickPad(dev: Dev) {
+        if (dev.pad < 0) return // not attached to this workspace: it does nothing
         for (i in padFlicks.indices) {
             val (_, ax, ay) = padFlicks[i]
             val t = axisStick[ax] ?: continue
@@ -2542,7 +2558,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
             trace?.let { t -> val px = x.toInt(); val py = y.toInt(); t.queue(DebugTrace.Kind.IN) { "touchpad finger $pointer down at $px,$py" } }
             // While button fingers hold the touchpad's gesture, a background finger only aims ([bpPassFull]).
             if (touchpad.fingers == 0 && gestureButtons.isNotEmpty()) { gestureButtons.clear(); blockTouchpad() }
-            touchpad.down(pointer, x, y, now, aiming = passFull > 0, eventNs = eventNanos)
+            touchpad.down(pointer, x, y, now, aim = if (passFull > 0) Aim.BACKGROUND else Aim.NONE, eventNs = eventNanos)
             if ("" in fingerMapped) { fingerTrack("", pointer, x, y, 0); refreshSens() }
         }
         onChange?.run()
@@ -3242,15 +3258,17 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         val before = pressedBefore; pressedBefore = pressedNow; pressedNow = before
     }
 
-    /** The outputs of the toggles watching for the next input ([stickyKeys], [stickyPad], [stickyMouse]). */
+    /** The outputs of the toggles watching for the next input ([stickyKeys], [stickyPad], [stickyMouse], [stickyHat]). */
     private var stickyPad = 0
     private var stickyMouse = 0
+    private var stickyHat = 0
 
     /** Marks what the watching toggles (and, if [buttons], Toggle buttons) press themselves: not another input for them. */
     private fun markWatchersOwn(buttons: Boolean, now: Long) {
         stickyKeys.fill(false)
         stickyPad = 0
         stickyMouse = 0
+        stickyHat = 0
         for (i in 0 until stickies.size) markOwn(stickies.targets[i])
         // A Toggle button's own outputs are not another input for it.
         if (buttons) for (t in toggleStates.values) if (nextWatch(t, now)) for (o in t.targets) markOwn(o)
@@ -3259,17 +3277,32 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     private fun markOwn(o: OutputTarget) {
         when (o) {
             is OutputTarget.Key -> if (o.usage in 0..255) stickyKeys[o.usage] = true
-            is OutputTarget.Pad -> stickyPad = stickyPad or (1 shl o.button.bit)
+            is OutputTarget.Pad -> if (o.button.bit < 0) stickyHat = stickyHat or hatBit(o.button) else stickyPad = stickyPad or (1 shl o.button.bit)
             is OutputTarget.Mouse -> stickyMouse = stickyMouse or (1 shl o.button.bit)
             else -> Unit
         }
+    }
+
+    /** D-pad button [b] as a bit of [stickyHat]; 0 for the others. */
+    private fun hatBit(b: GamepadButton): Int = when (b) {
+        GamepadButton.DPAD_UP -> 1
+        GamepadButton.DPAD_DOWN -> 2
+        GamepadButton.DPAD_LEFT -> 4
+        GamepadButton.DPAD_RIGHT -> 8
+        else -> 0
     }
 
     /** Lets output [o] go in this same report. */
     private fun releaseNow(o: OutputTarget) {
         when (o) {
             is OutputTarget.Key -> if (o.usage in 0..255) heldKeys[o.usage] = false
-            is OutputTarget.Pad -> accButtons = accButtons and (1 shl o.button.bit).inv()
+            is OutputTarget.Pad -> when (o.button) {
+                GamepadButton.DPAD_UP -> accUp = false
+                GamepadButton.DPAD_DOWN -> accDown = false
+                GamepadButton.DPAD_LEFT -> accLeft = false
+                GamepadButton.DPAD_RIGHT -> accRight = false
+                else -> accButtons = accButtons and (1 shl o.button.bit).inv()
+            }
             is OutputTarget.Mouse -> accMouse = accMouse and (1 shl o.button.bit).inv()
             else -> Unit
         }
@@ -3285,10 +3318,12 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         }
         var rest = (accButtons and stickyPad.inv()).toLong() and 0xFFFFFFFFL
         rest = rest or ((accMouse and stickyMouse.inv()).toLong() and 0xFFFFL shl 32)
-        if (accUp) rest = rest or (1L shl 48)
-        if (accDown) rest = rest or (1L shl 49)
-        if (accLeft) rest = rest or (1L shl 50)
-        if (accRight) rest = rest or (1L shl 51)
+        var hat = 0
+        if (accUp) hat = hat or 1
+        if (accDown) hat = hat or 2
+        if (accLeft) hat = hat or 4
+        if (accRight) hat = hat or 8
+        rest = rest or ((hat and stickyHat.inv()).toLong() shl 48)
         p[4] = rest
         if (!pressedKnown) p.copyInto(pressedBefore)
         pressedKnown = true
@@ -4221,20 +4256,24 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         if (gestureButtons.isEmpty()) {
             if (!force && touchBlocked.isEmpty()) return
             touchBlocked = emptySet()
-            touchpad.map = tc.fullMap ?: SurfaceMap(touchMappings).also { tc.fullMap = it }
+            touchpad.map = fullMap(tc)
+            touchpad.backgroundMap = null
             return
         }
         // Each combination of buttons compiles its touchpad map once per layer state.
         val b = tc.blockedMaps[gestureButtons] ?: run {
             val blocked = gestureButtons.flatMapTo(HashSet()) { passBlocks[it].orEmpty() }
-            val map = if (blocked.isEmpty()) tc.fullMap ?: SurfaceMap(touchMappings).also { tc.fullMap = it }
-            else SurfaceMap(touchMappings.filterNot { it in blocked })
+            val map = if (blocked.isEmpty()) fullMap(tc) else SurfaceMap(touchMappings.filterNot { it in blocked })
             BlockedMap(blocked, map).also { tc.blockedMaps[HashSet(gestureButtons)] = it }
         }
         if (!force && b.blocked == touchBlocked) return
         touchBlocked = b.blocked
         touchpad.map = b.map
+        touchpad.backgroundMap = fullMap(tc)
     }
+
+    /** The touchpad's map with every chip of the layers in use. */
+    private fun fullMap(tc: LayerCache): SurfaceMap = tc.fullMap ?: SurfaceMap(touchMappings).also { tc.fullMap = it }
 
     private fun unpass(slot: Int) {
         if (bpPassFull[slot]) passFull--

@@ -229,12 +229,13 @@ class GyroPose {
      * [locks] (bit 0 the vertical, 1 the right, 2 the facing axis) holds those at 0, so nothing,
      * not even the other two, ever turns a locked one; [stops] (the same bits) holds those within ±90°
      * (the right one within ±89°, short of the poles). Over the top (beyond ±90° about the right),
-     * [a] turns the other way, so left and right stay as seen.
+     * [a] turns the other way, so left and right stay as seen; not with [asSeen] off (easing an
+     * angle back: [a] is the angle's own change).
      */
     @Synchronized
-    fun gimbalTurn(a: Float, b: Float, c: Float, locks: Int, stops: Int) {
+    fun gimbalTurn(a: Float, b: Float, c: Float, locks: Int, stops: Int, asSeen: Boolean = true) {
         syncGimbal()
-        gimbal[0] += if (abs(gimbal[1]) > PI_F / 2) -a else a
+        gimbal[0] += if (asSeen && abs(gimbal[1]) > PI_F / 2) -a else a
         gimbal[1] += b; gimbal[2] += c
         for (i in 0..2) {
             // Within half a turn either way, so easing back never unwinds whole turns.

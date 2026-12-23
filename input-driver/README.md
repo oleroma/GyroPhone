@@ -35,7 +35,7 @@ Run `install.cmd` again to update the driver; exit the companion first, so insta
 The same as the pad driver's: it uses this PC's own signing certificate ("GyroPhone pad driver
 (this PC only)", made by whichever GyroPhone driver is installed first; private key not
 exportable), trusts it on this PC only, signs a copy of the package in
-`%ProgramData%\GyroPhone\input-driver` and installs it on a "GyroPhone virtual mouse and keyboard"
+`%ProgramFiles%\GyroPhone\input-driver` and installs it on a "GyroPhone virtual mouse and keyboard"
 device (`Root\GyroPhoneInput`, System devices in Device Manager). Test signing stays off: the
 driver runs in user mode (UMDF 2) on Windows' Virtual HID Framework.
 

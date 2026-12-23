@@ -1,5 +1,8 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.MotionAxis
+import com.oleroma.gyrophone.core.model.CurvePoint
+import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.DevicePreset
 import com.oleroma.gyrophone.core.model.DirField
 import com.oleroma.gyrophone.core.model.Direction
@@ -120,5 +123,30 @@ class WorkspaceDefaultsTest {
         val reset = WorkspaceDefaults.reset(edited, WorkspaceDefaults.touchpadKey(SurfaceField.SWIPE), d)
         assertEquals(60f, reset.touchpad.swipeDpOf(Direction.UP))
         assertEquals(20f, reset.touchpad.swipeDpOf(Direction.LEFT))
+    }
+
+    @Test
+    fun aSharedGyroValueHidesTheDefaultsOwnAxisValues() {
+        val steep = GyroCurve(listOf(CurvePoint(0f, 1f), CurvePoint(100f, 3f)))
+        val flat = GyroCurve(listOf(CurvePoint(0f, 2f)))
+        val d = defaults.copy(
+            gyro = defaults.gyro.copy(
+                yawAccel = steep, pitchMode = GyroMode.ALWAYS, rollGlideMs = 400f, yawInertia = false, tiltXRangeDeg = 60f, tiltYDeadzoneDeg = 9f,
+            ),
+        )
+        val set = WorkspaceMappings.resolve(Profile("p", "P", listOf(Workspace("a", "A", ownSettings = emptySet())), defaults = d))
+        val edited = WorkspaceDefaults.markOwn(set, set.updateWorkspace(0) {
+            it.copy(gyro = it.gyro.copy(accel = flat, mode = GyroMode.HOLD_OR_TOGGLE, glideMs = 90f, inertia = true, tiltRangeDeg = 20f, tiltDeadzoneDeg = 2f))
+        })
+        val g = WorkspaceMappings.resolve(edited).workspaces[0].gyro
+        assertEquals(flat, g.accelOf(MotionAxis.YAW))
+        assertEquals(GyroMode.HOLD_OR_TOGGLE, g.modeOf(MotionAxis.PITCH))
+        assertNull(g.rollGlideMs)
+        assertNull(g.yawInertia)
+        assertEquals(20f, g.tiltRangeOf(true))
+        assertEquals(2f, g.tiltDeadzoneOf(false))
+        // Reset, the axis's own comes back.
+        val back = edited.updateWorkspace(0) { WorkspaceDefaults.reset(it, WorkspaceDefaults.gyroKey("accel"), d) }
+        assertEquals(steep, WorkspaceMappings.resolve(back).workspaces[0].gyro.accelOf(MotionAxis.YAW))
     }
 }

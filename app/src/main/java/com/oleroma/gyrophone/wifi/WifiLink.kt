@@ -1105,7 +1105,17 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
         pcCableOn = false
         testMode = 0
         welcomeHostFlags = null
+        forgetClock()
         publishState()
+    }
+
+    /** The clock sync and its round trips are of one session: none is shown after it, nor before the next one's first PONG. */
+    private fun forgetClock() {
+        clock.reset()
+        clockOffsetUs = 0L
+        rttMinUs = -1L
+        pump.clockRttMinUs = -1L
+        pump.clockRttTypUs = -1L
     }
 
     private fun connectKeyTo(hostIdHex: String) {
@@ -1272,9 +1282,7 @@ class WifiLink(context: Context, private val engine: MappingEngine) : OutputLink
                 // A replacement (rekey, new HELLO after silence) needs no BYE; neither does a
                 // session the PC ended with HOST_BYE.
                 pump.setSession(s)
-                clock.reset()
-                clockOffsetUs = 0L
-                rttMinUs = -1L
+                forgetClock()
                 // Every new session (a restarted companion's too): its first HOST_STATUS with the cable switch on
                 // retries a cable left alone.
                 pcCableOn = false

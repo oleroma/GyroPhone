@@ -211,9 +211,19 @@ impl PcPad for NullPcPad {
 
 /// Protects pairing keys at rest (DPAPI for the current user on Windows, plain in tests).
 pub trait KeyProtector: Send + Sync {
-    fn protect(&self, plain: &[u8]) -> Vec<u8>;
-    /// None when the blob cannot be unprotected (e.g. another user's profile).
-    fn unprotect(&self, blob: &[u8]) -> Option<Vec<u8>>;
+    /// An error when it can't be protected now: never store anything in its place.
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, String>;
+    fn unprotect(&self, blob: &[u8]) -> Result<Vec<u8>, UnprotectError>;
+}
+
+/// Why a stored key can't be had.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UnprotectError {
+    /// It never can be here (damaged, or another Windows user's).
+    Unusable,
+    /// Not now, for this reason (the system's key service isn't up yet, say): the stored key is good, so keep it and
+    /// try again.
+    NotNow(String),
 }
 
 /// Where a datagram came from or goes to. The USB cable link uses a made-up loopback-like address of its own.

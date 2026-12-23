@@ -5,20 +5,20 @@ mod common;
 use common::{text, vectors};
 use gp_input::crypto::key_pairing::PubKeyFile;
 use gp_input::key_files::*;
-use gp_input::ports::KeyProtector;
+use gp_input::ports::{KeyProtector, UnprotectError};
 use std::path::PathBuf;
 
 /// Keys as they are (the C# tests' PlainProtector), marked so a wrong blob shows.
 struct Plain;
 
 impl KeyProtector for Plain {
-    fn protect(&self, plain: &[u8]) -> Vec<u8> {
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
         let mut v = b"plain:".to_vec();
         v.extend_from_slice(plain);
-        v
+        Ok(v)
     }
-    fn unprotect(&self, blob: &[u8]) -> Option<Vec<u8>> {
-        blob.strip_prefix(b"plain:").map(|b| b.to_vec())
+    fn unprotect(&self, blob: &[u8]) -> Result<Vec<u8>, UnprotectError> {
+        blob.strip_prefix(b"plain:").map(|b| b.to_vec()).ok_or(UnprotectError::Unusable)
     }
 }
 
@@ -98,6 +98,32 @@ fn a_host_key_that_cannot_be_read_is_never_replaced() {
     assert!(started.elapsed().as_millis() >= 300);
     assert!(files.host_key_path().is_dir());
     assert_eq!(d.count("host.key.bad-"), 0);
+}
+
+/// Windows' key service that isn't up yet.
+struct NotYet;
+
+impl KeyProtector for NotYet {
+    fn protect(&self, _plain: &[u8]) -> Result<Vec<u8>, String> {
+        Err("not yet".to_string())
+    }
+    fn unprotect(&self, _blob: &[u8]) -> Result<Vec<u8>, UnprotectError> {
+        Err(UnprotectError::NotNow("not yet".to_string()))
+    }
+}
+
+#[test]
+fn a_host_key_windows_cannot_unlock_yet_is_kept() {
+    let d = Dir::new("not-yet");
+    let files = d.files();
+    // None there yet, and it can't be protected: nothing empty is written in its place.
+    assert!(files.load_or_create_host_key(&NotYet, "OLEX", &quiet).is_err());
+    assert_eq!(d.count("host.key"), 0);
+    let first = files.load_or_create_host_key(&Plain, "OLEX", &quiet).unwrap();
+    let KeyError::Io(e) = files.load_or_create_host_key(&NotYet, "OLEX", &quiet).err().unwrap();
+    assert_ne!(e.kind(), std::io::ErrorKind::PermissionDenied, "that one is not tried again");
+    assert_eq!(d.count("host.key"), 1, "moved aside");
+    assert_eq!(files.load_or_create_host_key(&Plain, "OLEX", &quiet).unwrap().public_key(), first.public_key());
 }
 
 #[test]

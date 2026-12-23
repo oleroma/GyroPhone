@@ -229,10 +229,17 @@ private sealed interface RowItem {
      * A mapping: [target] in length zone [zone], fired on [trigger] (zone 0 only; Hold elsewhere).
      * On a button's touch card, [where] says where the finger is: on it (0), in its Area (1) or
      * Outside it (2). [n] tells chips of the same target on one When apart (another How, as
-     * Double tap Left Repeat ×2 and Left Held): its place among them ([Bindings.entry]); -1 = a
-     * chip just dropped there.
+     * Double tap Left Repeat ×2 and Left Held): its place among them ([Bindings.entry]). A chip
+     * just dropped there, or fired another way by what was dropped, brings its [entry].
      */
-    data class Chip(val zone: Int, val target: OutputTarget, val trigger: Trigger = Trigger.HOLD, val where: Int = 0, val n: Int = 0) : RowItem
+    data class Chip(
+        val zone: Int,
+        val target: OutputTarget,
+        val trigger: Trigger = Trigger.HOLD,
+        val where: Int = 0,
+        val n: Int = 0,
+        val entry: Bindings.Entry? = null,
+    ) : RowItem
     data class Divider(val k: Int) : RowItem
     data object End : RowItem
     data object Landing : RowItem
@@ -1416,15 +1423,10 @@ internal fun ControlMappingScreen(
      * [m] (the edited set's view) with [card]'s chips as [row] has them: each in the zone of the
      * dividers before it, in its order. Zones left empty close up in [change]. A chip stays as it
      * is where [m] maps it ([RowItem.Chip.zone] is where it came from), one with no How of its own still
-     * following its button's; [carry] is the chip just dropped (n -1). Exact duplicates (same target and How on one When)
-     * are kept once.
+     * following its button's; one with an entry of its own is mapped as that. Exact duplicates (same target and How on
+     * one When) are kept once.
      */
-    fun withRow(
-        m: List<Mapping>,
-        card: BindableInput,
-        row: List<RowItem>,
-        carry: Bindings.Entry? = null,
-    ): List<Mapping> {
+    fun withRow(m: List<Mapping>, card: BindableInput, row: List<RowItem>): List<Mapping> {
         val lists = mutableListOf(mutableListOf<RowItem.Chip>())
         for (item in row) when (item) {
             is RowItem.Chip -> lists.last().add(item)
@@ -1440,8 +1442,7 @@ internal fun ControlMappingScreen(
                 val here = chips.filter { it.trigger == tr && it.where == w }
                 // Moved here from another zone or Where: as it was there.
                 out = Bindings.setEntries(out, ti, here.map { c ->
-                    val had = if (c.n < 0) carry else Bindings.entry(m, trig(chipInput(card, c), c.trigger), c.target, c.n)
-                    had ?: Bindings.Entry(c.target, null)
+                    c.entry ?: Bindings.entry(m, trig(chipInput(card, c), c.trigger), c.target, c.n) ?: Bindings.Entry(c.target, null)
                 })
             }
         }
@@ -1668,9 +1669,9 @@ internal fun ControlMappingScreen(
                             row.removeAt(twin)
                             if (twin < i) to--
                         }
-                        row.add(to.coerceIn(0, row.size), RowItem.Chip(zone, d.target, tr, w, -1))
+                        row.add(to.coerceIn(0, row.size), RowItem.Chip(zone, d.target, tr, w, entry = entry))
                         // A faded chip dropped on a card is mapped there as its own (on its own card, that replaces it).
-                        val placed = withRow(base, card, row, entry)
+                        val placed = withRow(base, card, row)
                         change(
                             Inheritance.tidy(placed),
                             (if (from == null || d.inherited) "Mapped " else "Moved ") + Describe.shortTarget(d.target) + " to " + actionTitle(currentControl, zi),
@@ -1692,12 +1693,16 @@ internal fun ControlMappingScreen(
                 val row = rowOf(card).filter { it != carried(card) }.toMutableList()
                 row.add(at.coerceIn(0, row.size), RowItem.Divider(d.k))
                 // A chip passed into a later zone fires on Hold there when that zone doesn't offer its trigger
-                // (a Quick or Double swipe), as a dropped chip does.
+                // (a Quick or Double swipe), as a dropped chip does: with the settings it had.
                 val moved = row.mapIndexed { j, item ->
                     val z = zoneIn(row, j)
-                    if (item is RowItem.Chip && z > 0 && !zoned(wheresOf(card).getOrNull(item.where))) item.copy(where = 0, trigger = Trigger.HOLD)
-                    else if (item is RowItem.Chip && z > 0 && item.trigger !in Bindings.triggersOf(zin(card, z))) item.copy(trigger = Trigger.HOLD)
-                    else item
+                    if (item !is RowItem.Chip || z == 0) return@mapIndexed item
+                    val entry = Bindings.entry(currentMappings, trig(chipInput(card, item), item.trigger), item.target, item.n)
+                    when {
+                        !zoned(wheresOf(card).getOrNull(item.where)) -> item.copy(where = 0, trigger = Trigger.HOLD, entry = entry)
+                        item.trigger !in Bindings.triggersOf(zin(card, z)) -> item.copy(trigger = Trigger.HOLD, entry = entry)
+                        else -> item
+                    }
                 }
                 change(withRow(currentMappings, card, moved), "Moved a zone divider of " + actionTitle(currentControl, card))
                 done = true
@@ -2642,7 +2647,10 @@ internal fun ControlMappingScreen(
         val names = if (swipeCard) List(group.size) { lineLabel(group.first(), it) }
         else listOf(WHERE_TOUCH, WHERE_AREA, WHERE_OUTSIDE)
         val choices = if (swipeCard) group.map { zin(it, chip.zone) } else wheresIn(input, chip.zone)
-        val whereInputs = choices.mapIndexedNotNull { w, wi -> wi?.let { names[w] to it } }
+        // Only where its output works: Switch apps has no Move Y.
+        val whereInputs = choices.mapIndexedNotNull { w, wi ->
+            wi?.takeIf { it.sources == zi.sources || allows(allowedTargets(it), chip.target) }?.let { names[w] to it }
+        }
             .takeIf { (chip.zone == 0 || swipeCard) && it.size > 1 }.orEmpty()
         val whereNow = whereInputs.indexOfFirst { it.second.sources == zi.sources }.coerceAtLeast(0)
         fun inputAt(w: Int) = whereInputs.getOrNull(w)?.second ?: input

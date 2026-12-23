@@ -1539,6 +1539,14 @@ data class GyroSettings(
             MotionAxis.NONE -> null
         }
 
+        /** The property of axis [a]'s own ratchet mode ([WorkspaceDefaults.gyroKey]). */
+        fun modeProp(a: MotionAxis): String? = when (a) {
+            MotionAxis.YAW -> "yawMode"
+            MotionAxis.PITCH -> "pitchMode"
+            MotionAxis.ROLL -> "rollMode"
+            MotionAxis.NONE -> null
+        }
+
         /** The property of axis [a]'s own acceleration ([WorkspaceDefaults.gyroKey]). */
         fun accelProp(a: MotionAxis): String? = when (a) {
             MotionAxis.YAW -> "yawAccel"

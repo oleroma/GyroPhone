@@ -76,6 +76,18 @@ class FlickStickTest {
         assertEquals(0, e.snapshot().mouse.dx)
     }
 
+    @Test fun anUnattachedControllersFlickStickDoesNothing() {
+        val other = PadDevice(id = 2, vendorId = 0x2DC8, productId = 0x3010, name = "Another controller")
+        val w = Workspace(
+            id = "w", name = "w", gyro = turn,
+            pads = listOf(AttachedPad(id = "p", match = DeviceMatch(vendorId = 0x045E, productId = 0x0B13))),
+            stickTunings = mapOf("rs" to StickTuning(flick = true)),
+        )
+        val e = MappingEngine(single(w))
+        e.setAxis(other, AndroidAxis.Z, 1f)
+        assertEquals(0, e.snapshot().mouse.dx)
+    }
+
     @Test fun padFlickStick() {
         val pad = PadDevice(id = 1, vendorId = 0x045E, productId = 0x0B13, name = "Xbox Wireless Controller")
         val w = Workspace(

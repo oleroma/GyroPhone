@@ -80,6 +80,10 @@ data class DevicePreset(
     /** [keyCode]'s own timings, or null: the workspace's. */
     fun timing(keyCode: Int): KeyTiming? = timings.firstOrNull { it.keyCode == keyCode }
 
+    /** With every key's times back to the workspace's; each keeps its How. */
+    fun withoutTimes(): DevicePreset =
+        copy(timings = timings.map { it.copy(longPressMs = null, doubleTapMs = null) }.filter { it.how != null })
+
     /** [keyCode] with its timings [change]d; one left with none of its own is dropped. */
     fun withTiming(keyCode: Int, change: (KeyTiming) -> KeyTiming): DevicePreset {
         val t = change(timing(keyCode) ?: KeyTiming(keyCode))
@@ -141,7 +145,10 @@ data class KeyTiming(
     val how: How? = null,
     /** [how] Repeat's count. */
     val repeat: Int = 2,
-)
+) {
+    /** It has a time of its own. */
+    val timed: Boolean get() = longPressMs != null || doubleTapMs != null
+}
 
 /** How a stick's travel past its inner deadzone turns into output ([StickTuning.curve]). */
 @Serializable
@@ -234,6 +241,22 @@ object PhysicalSticks {
     /** [value] of [axis] as its [canonicalAxis]'s: a trigger on a centred Z / RZ (at rest -1) as 0..1. */
     fun canonicalValue(axis: Int, value: Float, rx: Boolean): Float =
         if (rx && (axis == AndroidAxis.Z || axis == AndroidAxis.RZ)) ((value + 1f) * 0.5f).coerceIn(0f, 1f) else value
+
+    /**
+     * [value] of [axis] is held off its rest, for "Fade when phone rests"; [zStick]: the pad's right stick is Z / RZ
+     * (else they are triggers, and it is RX / RY). A trigger only counts when pulled: some rest at -1.
+     */
+    fun offRest(axis: Int, value: Float, zStick: Boolean): Boolean {
+        val stick = when (axis) {
+            AndroidAxis.X, AndroidAxis.Y, AndroidAxis.HAT_X, AndroidAxis.HAT_Y -> true
+            AndroidAxis.RX, AndroidAxis.RY -> if (zStick) return false else true
+            AndroidAxis.Z, AndroidAxis.RZ -> zStick
+            else -> false
+        }
+        return (if (stick) kotlin.math.abs(value) else value) > REST_OFF
+    }
+
+    private const val REST_OFF = 0.3f
 
     /** Trigger id to the axes its pull may come as. */
     val triggers: Map<String, Pair<Int, Int>> = linkedMapOf(

@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.GamepadButton
 import com.oleroma.gyrophone.core.engine.MappingEngine
 import com.oleroma.gyrophone.core.engine.PadDevice
 import com.oleroma.gyrophone.core.model.AndroidAxis
@@ -733,5 +734,21 @@ class MappingOptionsTest {
         assertEquals(2, key(AndroidKey.BUTTON_X, true))
         assertEquals(0, key(AndroidKey.BUTTON_X, false))
         assertEquals(setOf(B), e.keys())
+    }
+
+    @Test
+    fun aStickyDpadEndsWithTheNextKey() {
+        val e = keyEngine(
+            Mapping(InputSource.Key(KEY_A), OutputTarget.Pad(GamepadButton.DPAD_UP), options = MapOptions(how = How.TOGGLE, endsOnNextInput = true)),
+            Mapping(InputSource.Key(KEY_B), OutputTarget.Key(B)),
+        )
+        val none = e.snapshot().gamepad.hat
+        e.down(); e.keys(); e.up(); t += 50 * MS
+        repeat(3) { assertTrue(none != e.snapshot().gamepad.hat); t += 50 * MS }
+        e.setKey(dev, KEY_B, true); assertTrue(none != e.snapshot().gamepad.hat); t += 50 * MS
+        e.setKey(dev, KEY_B, false)
+        assertEquals(none, e.snapshot().gamepad.hat) // let go with the key
+        t += 50 * MS
+        assertEquals(none, e.snapshot().gamepad.hat)
     }
 }

@@ -6,7 +6,7 @@ use std::os::windows::io::AsRawSocket;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::OnceLock;
 
-use windows_sys::Win32::Foundation::{LocalFree, HANDLE, WAIT_FAILED, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{LocalFree, ERROR_INVALID_DATA, ERROR_INVALID_PARAMETER, HANDLE, NTE_BAD_KEY_STATE, WAIT_FAILED, WAIT_OBJECT_0};
 use windows_sys::Win32::Networking::WinSock as ws;
 use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB};
 use windows_sys::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse as km;
 use super::{last_error, wide, Handle};
 use crate::host::SendInput;
 use crate::mapping::{InjectEvent, InjectKind};
-use crate::ports::{Clock, KeyMouseSink, KeyProtector};
+use crate::ports::{Clock, KeyMouseSink, KeyProtector, UnprotectError};
 use crate::sys;
 use crate::udp::{CatchUpWait, Log};
 use crate::watchdog::TickSleep;
@@ -357,29 +357,35 @@ fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 }
 
 impl KeyProtector for DpapiKeyProtector {
-    fn protect(&self, plain: &[u8]) -> Vec<u8> {
+    fn protect(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
         let (input, entropy) = (blob(plain), blob(ENTROPY));
         let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
         // SAFETY: the blobs point at live slices; no description, no prompt; `out` is a valid out pointer.
         let ok = unsafe { CryptProtectData(&input, std::ptr::null(), &entropy, std::ptr::null(), std::ptr::null(), 0, &mut out) };
         if ok == 0 {
-            return Vec::new();
+            return Err(format!("Windows could not protect the key (error 0x{:X})", last_error()));
         }
-        take(out)
+        Ok(take(out))
     }
 
-    fn unprotect(&self, blob_in: &[u8]) -> Option<Vec<u8>> {
+    fn unprotect(&self, blob_in: &[u8]) -> Result<Vec<u8>, UnprotectError> {
         if blob_in.is_empty() {
-            return None;
+            return Err(UnprotectError::Unusable);
         }
         let (input, entropy) = (blob(blob_in), blob(ENTROPY));
         let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
         // SAFETY: as in `protect`.
         let ok = unsafe { CryptUnprotectData(&input, std::ptr::null_mut(), &entropy, std::ptr::null(), std::ptr::null(), 0, &mut out) };
         if ok == 0 {
-            return None;
+            // Damaged, or protected by another Windows user. Anything else (no memory, the key service not up yet)
+            // says nothing about the key.
+            return Err(match last_error() {
+                ERROR_INVALID_DATA | ERROR_INVALID_PARAMETER => UnprotectError::Unusable,
+                e if e == NTE_BAD_KEY_STATE as u32 => UnprotectError::Unusable,
+                e => UnprotectError::NotNow(format!("Windows could not unlock the key (error 0x{e:X})")),
+            });
         }
-        Some(take(out))
+        Ok(take(out))
     }
 }
 

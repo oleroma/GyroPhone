@@ -128,7 +128,8 @@ class HidDeviceManager(private val context: Context) {
         synchronized(reconnect) { reconnect.userDisconnect() }
         forgetHost()
         val proxy = hid ?: return
-        host?.let { proxy.disconnect(it) }
+        // One still connecting is stopped too, or it would connect after all.
+        (host ?: lastHost?.takeIf { _state.value is State.Connecting })?.let { proxy.disconnect(it) }
     }
 
     /** Sends one input report (payload without the report ID). Returns false if not delivered. */
@@ -243,9 +244,9 @@ class HidDeviceManager(private val context: Context) {
                 return
             }
             _state.value = State.Ready
-            // Reconnect to the last host: the one the stack remembers, else the one kept from
-            // before. A failed try is retried like a drop.
-            (pluggedDevice ?: rememberedHost())?.let { device ->
+            // Reconnect to the last host. Only the one kept here: the user's Disconnect forgets it, while the
+            // stack still names it as plugged. A failed try is retried like a drop.
+            rememberedHost()?.let { device ->
                 lastHost = device
                 synchronized(reconnect) { reconnect.remembered(device.address) }
                 // A refused connect brings no STATE_DISCONNECTED to schedule the retry: do it here.

@@ -32,7 +32,6 @@ import com.oleroma.gyrophone.runtime.AttachedController
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.abs
 
 /**
  * "Read USB controllers directly" (Settings, on by default): GP takes a game pad plugged into the
@@ -164,16 +163,7 @@ class UsbPads(private val context: Context, private val runtime: GamepadRuntime)
         private fun restAxes(v: FloatArray) {
             var off = false
             for (i in v.indices) {
-                val x = v[i]
-                if (x.isNaN()) continue
-                val moved = when (AndroidAxis.polled[i]) {
-                    AndroidAxis.X, AndroidAxis.Y, AndroidAxis.HAT_X, AndroidAxis.HAT_Y -> abs(x) > REST_OFF
-                    AndroidAxis.RX, AndroidAxis.RY -> !zStick && abs(x) > REST_OFF
-                    AndroidAxis.Z, AndroidAxis.RZ -> if (zStick) abs(x) > REST_OFF else x > REST_OFF
-                    // Triggers: some rest at -1.
-                    else -> x > REST_OFF
-                }
-                if (moved) off = true
+                if (!v[i].isNaN() && PhysicalSticks.offRest(AndroidAxis.polled[i], v[i], zStick)) off = true
             }
             if (off == restOff && (!off || now - restSaidNs < REST_SAY_NS)) return
             restOff = off
@@ -645,8 +635,7 @@ class UsbPads(private val context: Context, private val runtime: GamepadRuntime)
         private const val ACTION_ASK = "com.oleroma.gyrophone.USB_ASK"
         private const val WAITING_CHANNEL = "controllers"
         private const val WAITING_ID = 2
-        /** "Fade when phone rests": a stick or trigger past this is input (as MainActivity's), said again this often while it is. */
-        private const val REST_OFF = 0.3f
+        /** "Fade when phone rests": a stick or trigger held off its rest is said again this often. */
         private const val REST_SAY_NS = 500_000_000L
         /** A pad asked about less than this ago isn't asked about again when GP comes back (the prompt's own pause). */
         private const val ASK_AGAIN_MS = 5_000L

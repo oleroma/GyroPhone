@@ -39,17 +39,21 @@ object ButtonLibrary {
 
     fun encode(buttons: List<LibraryButton>): String = json.encodeToString(listSerializer, buttons)
 
+    /** [buttons] as the text that replaces [old], with [old]'s items this build can't read kept after them ([UnreadItems]). */
+    fun encode(buttons: List<LibraryButton>, old: String): String =
+        UnreadItems.join(json, encode(buttons), old, LibraryButton.serializer(), buttons.map { it.id }, ::newId)
+
     /**
-     * Reads a saved list; unreadable text gives null (the caller keeps the file), and so does an
-     * item this build can't read (a newer build's action or input): [decodeLenient] reads the rest.
+     * Reads a saved list; null for unreadable text and for a list with an item this build can't
+     * read (a newer build's action or input): [decodeLenient] reads the rest.
      */
     fun decode(text: String): List<LibraryButton>? =
         runCatching { json.decodeFromString(listSerializer, text) }.getOrNull()
 
     /**
      * The items of a saved list this build can read, each unreadable one left out (a newer build's
-     * action or input); null when the text is no list at all. For showing them: saving over the
-     * file is still refused while [decode] can't read it whole, so those items aren't lost.
+     * action or input); null when the text is no list at all. [encode] over the text keeps the ones
+     * left out, so they aren't lost.
      */
     fun decodeLenient(text: String): List<LibraryButton>? {
         val items = runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull() ?: return null

@@ -3,7 +3,7 @@
 
 use crate::crypto::key_pairing::{self, PubKeyFile};
 use crate::crypto::P256;
-use crate::ports::KeyProtector;
+use crate::ports::{KeyProtector, UnprotectError};
 use crate::settings::{locked_retry_delay_ms, utc_now};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -18,8 +18,8 @@ pub struct AuthorizedPhone {
 /// Why the PC's key can't be had.
 #[derive(Debug)]
 pub enum KeyError {
-    /// host.key stayed held by another program (or the folder can't be written): try again later. Nothing was
-    /// replaced.
+    /// host.key stayed held by another program, Windows can't unlock it now, or the folder can't be written: try again
+    /// later. Nothing was replaced.
     Io(std::io::Error),
 }
 
@@ -81,7 +81,7 @@ impl KeyFiles {
     }
 
     /// The host's static key: loaded from host.key, or created on first start. host.pub is rewritten when it is
-    /// missing or differs (for example after a rename of the PC). An error when host.key stays locked; only a key
+    /// missing or differs (for example after a rename of the PC). An error when host.key stays locked or can't be unlocked now; only a key
     /// whose content cannot be used is moved aside and replaced.
     pub fn load_or_create_host_key(
         &self,
@@ -94,14 +94,18 @@ impl KeyFiles {
         let path = self.host_key_path();
         let mut key: Option<P256> = None;
         if let Some(blob) = self.read_locked(&path).map_err(KeyError::Io)? {
-            let scalar = protector.unprotect(&blob).map(zeroize::Zeroizing::new);
+            let scalar = match protector.unprotect(&blob) {
+                Ok(d) => Some(zeroize::Zeroizing::new(d)),
+                Err(UnprotectError::Unusable) => None,
+                Err(UnprotectError::NotNow(why)) => return Err(KeyError::Io(std::io::Error::other(why))),
+            };
             key = scalar.as_ref().and_then(|d| P256::from_private_scalar(d));
             if key.is_none() {
                 // Never overwrite a key we cannot read (another Windows user's protected blob, say).
                 let stamp: String = utc_now().chars().filter(|c| c.is_ascii_digit()).take(14).collect();
                 let mut bad = path.as_os_str().to_os_string();
                 bad.push(format!(".bad-{stamp}"));
-                let _ = std::fs::rename(&path, PathBuf::from(bad));
+                std::fs::rename(&path, PathBuf::from(bad)).map_err(KeyError::Io)?;
                 log("host key unreadable; moved aside, making a new one");
             }
         }
@@ -110,7 +114,8 @@ impl KeyFiles {
             None => {
                 let k = P256::generate();
                 let d = k.export_private_scalar();
-                write_atomic(&path, &protector.protect(&d[..])).map_err(KeyError::Io)?;
+                let blob = protector.protect(&d[..]).map_err(|why| KeyError::Io(std::io::Error::other(why)))?;
+                write_atomic(&path, &blob).map_err(KeyError::Io)?;
                 log(&format!("created host key {}", key_pairing::fingerprint(k.public_key())));
                 k
             }

@@ -6,7 +6,7 @@
      The pad driver (driver/) uses the same one: whichever is installed first makes it.
   2. Trusts that certificate on this PC only (Trusted Root and Trusted Publishers), so Windows
      installs the driver without asking. No other PC trusts it.
-  3. Signs this driver package with it: a copy in %ProgramData%\GyroPhone\input-driver.
+  3. Signs this driver package with it: a copy in %ProgramFiles%\GyroPhone\input-driver.
   4. Creates the "GyroPhone virtual mouse and keyboard" device (Root\GyroPhoneInput) if it isn't there yet and puts
      the driver on it.
   5. Lets only the Windows user who ran install.cmd (besides System and administrators) open the device: what
@@ -46,19 +46,19 @@ try {
     }
 
     # 2. Trust it on this PC (public part only).
-    $cer = Join-Path $env:TEMP 'GyroPhoneInput.cer'
-    Export-Certificate -Cert $cert -FilePath $cer -Force | Out-Null
+    $public = New-Object Security.Cryptography.X509Certificates.X509Certificate2(, $cert.RawData)
     foreach ($store in 'Root', 'TrustedPublisher') {
         if (-not (Test-Path "Cert:\LocalMachine\$store\$($cert.Thumbprint)")) {
-            Import-Certificate -FilePath $cer -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null
+            $to = New-Object Security.Cryptography.X509Certificates.X509Store($store, 'LocalMachine')
+            $to.Open('ReadWrite')
+            try { $to.Add($public) } finally { $to.Close() }
             Write-Step "Trusted it in $store."
         }
     }
-    Remove-Item $cer -Force
 
     # 3. Sign a copy of the package.
     if (Test-Path $GpStage) { Remove-Item $GpStage -Recurse -Force }
-    New-Item -ItemType Directory -Path $GpStage | Out-Null
+    New-Item -ItemType Directory -Path $GpStage -Force | Out-Null
     foreach ($f in 'GyroPhoneInput.inf', 'GyroPhoneInput.dll', 'GyroPhoneInput.cat', 'VERSION.txt') {
         $p = Join-Path $source $f
         if (Test-Path $p) { Copy-Item $p $GpStage }
@@ -113,6 +113,7 @@ try {
         $devices = @(Get-GpDevices)
     }
     foreach ($d in $devices) { Write-Step "  $($d.FriendlyName): $($d.Status)" }
+    try { Remove-GpOldStage } catch { Write-Step "  $GpOldStage could not be removed: $($_.Exception.Message)" }
     if ($reboot) { Write-Step 'Windows wants a restart to finish.' }
     Write-Done 'Done. Start (or restart) the GyroPhone companion and turn on Performance > Keyboard and mouse > Use input driver to send keys and mouse through it.'
     $code = 0

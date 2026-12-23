@@ -111,13 +111,14 @@ object Bindings {
     /**
      * [mappings] with no empty length zone before a used one: per surface, finger count and held
      * direction, the zones mapped in any set and with any trigger are numbered again from 0 in order.
+     * Quick and Double swipes are the first zone's: with one of them it isn't empty.
      */
     fun compactZones(mappings: List<Mapping>): List<Mapping> {
         // A direction's triggers (On swipe, Long hold, Release) share its zones.
         fun key(s: InputSource.Surface) = s.copy(zone = 0, on = Trigger.HOLD)
         val used = HashMap<InputSource.Surface, java.util.TreeSet<Int>>()
         for (m in mappings) {
-            val s = m.source as? InputSource.Surface ?: continue
+            val s = Triggers.base(m.source) as? InputSource.Surface ?: continue
             if (!s.input.heldSwipe) continue
             used.getOrPut(key(s)) { java.util.TreeSet() }.add(s.zone)
         }

@@ -34,6 +34,7 @@ class PadTouchesTest {
         override fun buttonCancel(pointer: Long) { log += "button cancel $pointer" }
         override fun setTouchStick(id: String, x: Float, y: Float) { log += "stick $id ${n(x)},${n(y)}" }
         override fun setTouchArea(id: String, kind: TouchAreaKind, held: Boolean) { log += "area $id $kind $held" }
+        override fun touchAreaCancel(id: String, kind: TouchAreaKind) { log += "area $id $kind cancelled" }
     }
 
     private val ui = object : PadTouchUi {
@@ -205,5 +206,16 @@ class PadTouchesTest {
         )
         assertTrue(buttonFingers.isEmpty())
         assertEquals(0, t.padFingerCount)
+    }
+
+    @Test
+    fun aPalmCancelsTheAreasItHeld() {
+        val p = touches(listOf(stick), listOf(area("s", TouchAreaKind.HELD)))
+        p.down(1, 800f, 250f, at = 0); takeLog()
+        p.lift(1, 800f, 250f, cancelled = true)
+        assertTrue("area s HELD cancelled" in takeLog())
+        p.down(2, 800f, 250f, at = 0); takeLog()
+        p.lift(2, 800f, 250f)
+        assertTrue("area s HELD false" in takeLog())
     }
 }

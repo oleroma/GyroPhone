@@ -1,11 +1,22 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text.Json;
 using GyroPhone.Host;
 using GyroPhone.Host.Split;
 using GyroPhone.Windows;
 
 namespace GyroPhone.Tray;
+
+/// <summary>Why the input process can't work, when it is nothing the program itself does wrong.</summary>
+internal enum InputBlocked
+{
+    No,
+    /// <summary>Another program holds settings.json, and starting on defaults would overwrite the pairings.</summary>
+    SettingsLocked,
+    /// <summary>The input process runs as administrator and this companion doesn't, so Windows keeps them apart.</summary>
+    OtherRights,
+}
 
 /// <summary>
 /// The companion's line to the input process (<see cref="InputHost"/>): starts it when none runs, connects, and keeps
@@ -16,7 +27,8 @@ namespace GyroPhone.Tray;
 ///
 /// The input process is the original C# one (<see cref="InputHost"/>) or the Rust one (<see cref="RustInput"/>),
 /// as chosen on the Performance page. A Rust one that can't start, or stops within half a minute, three times in
-/// a row is given up on: the original one is started instead and <see cref="RustGaveUp"/> says so.
+/// a row is given up on: the original one is started instead and <see cref="RustGaveUp"/> says so. A start that something
+/// else keeps from working (<see cref="Blocked"/>) doesn't count.
 /// </summary>
 internal sealed class InputClient : IDisposable
 {
@@ -44,6 +56,8 @@ internal sealed class InputClient : IDisposable
     /// <summary>1 while the attached input process is being told to exit so the other program can start.</summary>
     private int _switching;
     private const int RustTries = 3;
+    /// <summary>What both input programs exit with when settings.json stayed locked.</summary>
+    private const int SettingsLockedExit = 1;
     /// <summary>A Rust input program that ran this long counts as working.</summary>
     private const long RustSettledMs = 30_000;
 
@@ -74,6 +88,19 @@ internal sealed class InputClient : IDisposable
     public InputHello? Hello { get; private set; }
 
     public bool Attached => _channel != null;
+
+    /// <summary>What kept the last try to start or reach the input process from working; tried again all the same.</summary>
+    public InputBlocked Blocked { get => _blocked; private set => _blocked = value; }
+    private volatile InputBlocked _blocked;
+
+    /// <summary>
+    /// What a failed connection means: <paramref name="e"/> from the pipe, and the exit code of the input process started
+    /// for it, if it ended.
+    /// </summary>
+    internal static InputBlocked BlockedBy(Exception e, int? exitCode) =>
+        e is UnauthorizedAccessException ? InputBlocked.OtherRights
+        : exitCode == SettingsLockedExit ? InputBlocked.SettingsLocked
+        : InputBlocked.No;
 
     /// <summary>An event from the input process (on the pipe thread); "status" also updates <see cref="Status"/> first.</summary>
     public event Action<string, JsonElement>? Event;
@@ -137,7 +164,7 @@ internal sealed class InputClient : IDisposable
             first = false;
             if (channel == null)
             {
-                RustFailed("couldn't start");
+                if (Blocked == InputBlocked.No) RustFailed("couldn't start");
                 if (Wait(RestartDelayMs())) return;
                 continue;
             }
@@ -200,19 +227,28 @@ internal sealed class InputClient : IDisposable
     {
         for (int round = 0; round < 2 && !_stopping; round++)
         {
-            if (!InputHost.IsRunning() && !Launch(first ? _startArgs : "")) return null;
+            Process? started = null;
+            if (!InputHost.IsRunning() && (started = Launch(first ? _startArgs : "")) == null)
+            {
+                Blocked = InputBlocked.No;
+                return null;
+            }
+            using var startedNow = started;
             var pipe = new NamedPipeClientStream(".", InputHost.PipeName, PipeDirection.InOut,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                PipeOptions.Asynchronous);
             try
             {
-                pipe.Connect(ConnectWaitMs);
+                WaitForPipe(pipe, started);
+                CheckOwner(pipe);
             }
             catch (Exception e) when (e is TimeoutException or IOException or UnauthorizedAccessException)
             {
                 pipe.Dispose();
+                Blocked = BlockedBy(e, ExitCodeOf(started));
                 _log($"input: no answer on the pipe: {e.GetType().Name}: {e.Message}");
                 return null;
             }
+            Blocked = InputBlocked.No;
             var channel = new PipeChannel(pipe, null, OnEvent, _log, "gp-input-pipe");
             InputHello? hello;
             try
@@ -259,6 +295,49 @@ internal sealed class InputClient : IDisposable
         return null;
     }
 
+    /// <summary>Connects to the pipe, waiting for it to appear, but no longer once the process started for it ended with a failure.</summary>
+    private static void WaitForPipe(NamedPipeClientStream pipe, Process? started)
+    {
+        long until = Environment.TickCount64 + ConnectWaitMs;
+        while (true)
+        {
+            try
+            {
+                pipe.Connect((int)Math.Clamp(until - Environment.TickCount64, 1, 500));
+                return;
+            }
+            catch (TimeoutException) when (Environment.TickCount64 < until && ExitCodeOf(started) is null or 0)
+            {
+                // Still starting. (Ended with 0: another input process was quicker, and its pipe is on the way.)
+            }
+        }
+    }
+
+    private static int? ExitCodeOf(Process? p)
+    {
+        try
+        {
+            return p is { HasExited: true } ? p.ExitCode : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The pipe must be this user's, or an administrator's (an input process that runs as one). Not PipeOptions.CurrentUserOnly:
+    /// an administrator's own things belong to the Administrators group, so it would keep an elevated companion from telling
+    /// the user's plain input process to make room.
+    /// </summary>
+    private static void CheckOwner(NamedPipeClientStream pipe)
+    {
+        var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) as SecurityIdentifier;
+        using var me = WindowsIdentity.GetCurrent();
+        if (owner == null || owner != me.User && owner != me.Owner && !owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid))
+            throw new UnauthorizedAccessException("the pipe is another user's");
+    }
+
     private void OnEvent(string name, JsonElement payload)
     {
         if (name == "status" && payload.ValueKind == JsonValueKind.Object)
@@ -270,7 +349,7 @@ internal sealed class InputClient : IDisposable
     /// Starts GyroPhoneCompanion.exe --input, with --rust for the Rust input program (elevated when this companion is: it
     /// inherits the token).
     /// </summary>
-    private bool Launch(string args)
+    private Process? Launch(string args)
     {
         bool rust = _rust;
         try
@@ -283,14 +362,14 @@ internal sealed class InputClient : IDisposable
             };
             // The original program's memory setting; the Rust one's work doesn't run on .NET.
             if (!rust) psi.Environment["DOTNET_GCgen0size"] = Gen0Size;
-            using var p = Process.Start(psi);
+            var p = Process.Start(psi);
             _log($"input: started the {(rust ? "Rust " : "")}input process (pid {p?.Id})");
-            return p != null;
+            return p;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
             _log($"input: starting the input process failed: {e.GetType().Name}: {e.Message}");
-            return false;
+            return null;
         }
     }
 

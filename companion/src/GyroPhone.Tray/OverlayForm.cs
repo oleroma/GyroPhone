@@ -912,6 +912,8 @@ internal sealed class OverlayForm : Form
     private bool ShouldDraw(in TickSeen t)
     {
         long now = t.Now;
+        // The cards changed (one came back): drawn on it now, also while nothing else the overlay shows changes.
+        if (GpuDevice.Generation != _gpuGeneration) _dirty = true;
         bool changed = Changed(t);
         if (StatPace(now) is { } statChanged)
         {
