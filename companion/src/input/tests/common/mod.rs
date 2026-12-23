@@ -471,6 +471,8 @@ pub mod harness {
         pub plug_fails: bool,
         pub fail_with: Option<SinkError>,
         pub lose_on_fail: bool,
+        /// This many reports are refused one by one (the pad stays).
+        pub refuse: u32,
         pub handler: Option<Arc<dyn Fn(u8, u8) + Send + Sync>>,
     }
 
@@ -529,6 +531,7 @@ pub mod harness {
                 plug_fails: false,
                 fail_with: None,
                 lose_on_fail: false,
+                refuse: 0,
                 handler: None,
             }), Gate::default())
         }
@@ -562,9 +565,13 @@ pub mod harness {
                 h(large, small);
             }
         }
-        fn fail(s: &mut PadState) -> Result<(), SinkError> {
+        fn takes(s: &mut PadState) -> Result<bool, SinkError> {
             match s.fail_with {
-                None => Ok(()),
+                None if s.refuse > 0 => {
+                    s.refuse -= 1;
+                    Ok(false)
+                }
+                None => Ok(true),
                 Some(e) => {
                     if s.lose_on_fail {
                         s.plugged = output_mode::NONE;
@@ -604,18 +611,22 @@ pub mod harness {
             s.plugged = output_mode::NONE;
             Ok(())
         }
-        fn submit_x360(&self, frame: &X360Frame) -> Result<(), SinkError> {
+        fn submit_x360(&self, frame: &X360Frame) -> Result<bool, SinkError> {
             let mut s = self.0.lock().unwrap();
-            Self::fail(&mut s)?;
+            if !Self::takes(&mut s)? {
+                return Ok(false);
+            }
             s.x360.push(*frame);
-            Ok(())
+            Ok(true)
         }
-        fn submit_ds4(&self, frame: &Ds4Frame, motion: &Ds4Motion) -> Result<(), SinkError> {
+        fn submit_ds4(&self, frame: &Ds4Frame, motion: &Ds4Motion) -> Result<bool, SinkError> {
             let mut s = self.0.lock().unwrap();
-            Self::fail(&mut s)?;
+            if !Self::takes(&mut s)? {
+                return Ok(false);
+            }
             s.ds4.push(*frame);
             s.ds4_motion.push(*motion);
-            Ok(())
+            Ok(true)
         }
         fn set_rumble_handler(&self, handler: Option<Arc<dyn Fn(u8, u8) + Send + Sync>>) {
             self.0.lock().unwrap().handler = handler;

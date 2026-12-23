@@ -34,6 +34,7 @@ impl Inner {
             && !self.capture.on()
             && !self.inject_failed
             && !self.pad_held
+            && self.pad_owed == PadOwed::Nothing
             && !self.pad_busy
             && self.held_count() == 0;
         self.free.watchdog_idle.store(idle, Ordering::Relaxed);
@@ -78,6 +79,10 @@ impl Inner {
         if self.pad_takes_motion() && self.ds4_motion.is_stale(now_us) {
             let n = self.ds4_motion.rest(&mut self.motion_out, now_us);
             self.submit_motion(n);
+        }
+        // A release the pad refused: it must not stay pressed.
+        if self.pad_owed == PadOwed::Neutral {
+            self.submit_neutral();
         }
         // A pad button held from a burst is let go even when no STATE follows.
         if self.pad_held && now_us >= self.pad_hold_until_us && !self.has_pending && !self.paused && !self.locked {

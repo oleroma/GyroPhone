@@ -108,9 +108,13 @@ class GyroMouse(settings: GyroSettings = GyroSettings()) {
      * The world's [up] (right, up, toward the player, the screen's frame) in the base orientation
      * [axis] (and [pitchDeg]) makes, as [motion] turns a sample: for a display's level after Set orientation.
      */
-    fun upInFrame(up: FloatArray, axis: YawAxis, pitchDeg: Float): FloatArray {
+    fun upInFrame(up: FloatArray, axis: YawAxis, pitchDeg: Float): FloatArray = up.copyOf().also { turnUp(it, axis, pitchDeg) }
+
+    /** As [upInFrame], turning [up] itself: for every sample. */
+    fun turnUp(up: FloatArray, axis: YawAxis, pitchDeg: Float) {
+        if (axis == YawAxis.SCREEN_Z) return
         val m = withYawAxis(Motion(yaw = -up[1], pitch = up[0], roll = -up[2]), axis, pitchDeg)
-        return floatArrayOf(m.pitch, -m.yaw, -m.roll)
+        up[0] = m.pitch; up[1] = -m.yaw; up[2] = -m.roll
     }
 
     /**

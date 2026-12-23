@@ -114,15 +114,16 @@ impl HostEngine {
             last_ds4: Ds4Frame::NEUTRAL,
             pad_frame_valid: false,
             pad_retry_after_us: i64::MIN,
-            pad_hold_buttons: 0,
-            pad_hold_hat: HAT_CENTER,
+            pad_owed: PadOwed::Nothing,
+            pad_shown: PadPresses::NONE,
+            pad_hold: PadPresses::NONE,
             pad_hold_until_us: i64::MIN,
             pad_held: false,
             pad_merged: StateFrame::default(),
-            last_pending_buttons: 0,
-            last_pending_hat: HAT_CENTER,
+            last_pending: PadPresses::NONE,
             pad_press_us: [i64::MIN; 16],
             hat_press_us: i64::MIN,
+            trigger_press_us: [i64::MIN; 2],
             paused: false,
             locked: false,
             released_for_silence: false,
@@ -258,6 +259,7 @@ impl HostEngine {
                         // No thread to be had: the pad stays as it is; the next request tries again.
                         let mut g = self.lock(Role::Pad);
                         g.pad_busy = false;
+                        g.retry_unplugged_pad();
                         g.free.pad_idle.set();
                         g.log("pad thread could not start");
                     }
@@ -375,7 +377,7 @@ impl HostEngine {
                 }
                 (std::mem::take(&mut g.pad_retired), g.pad.clone(), g.pad_want)
             };
-            failed = pad_work(&retired, &pad, want);
+            failed = pad_work(&retired, &pad, want, &self.free);
             done = Some((pad, want));
         }
     }

@@ -97,6 +97,31 @@ fn pad_lost_underneath_is_plugged_again_off_the_input_path() {
 }
 
 #[test]
+fn a_pad_that_fails_to_plug_when_the_phone_connects_is_tried_again() {
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.pad.set(|p| p.plug_fails = true);
+    h.connect(&mut phone);
+    assert_eq!(1, h.pad.plugs());
+    assert_eq!(output_mode::NONE, h.pad.plugged_now());
+    state(&h, &mut phone, |f| f.buttons = 1);
+
+    // After 1 s, then 2 s and so on while it fails.
+    h.tick(900);
+    assert_eq!(1, h.pad.plugs());
+    h.tick(200);
+    assert_eq!(2, h.pad.plugs());
+    h.pad.set(|p| p.plug_fails = false);
+    h.tick(2_100);
+    assert_eq!(3, h.pad.plugs());
+    assert_eq!(output_mode::XBOX360, h.pad.plugged_now());
+    state(&h, &mut phone, |_| {});
+    assert_eq!(xusb_buttons::A, h.pad.x360().last().unwrap().buttons);
+    h.tick(5_000);
+    assert_eq!(3, h.pad.plugs());
+}
+
+#[test]
 fn pad_unplugged_after_five_minutes_without_session() {
     let h = Harness::new();
     let mut phone = h.new_phone();

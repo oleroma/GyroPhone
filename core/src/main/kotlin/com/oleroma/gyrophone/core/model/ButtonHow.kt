@@ -20,12 +20,38 @@ object ButtonHow {
         else -> null
     }
 
-    /** The physical key a mapping's source is, or null. */
+    /** The physical key a mapping's source is, or null. A D-pad direction and a trigger are their key also where they come as an axis. */
     fun keyOf(s: InputSource): Int? = when (s) {
         is InputSource.Key -> s.keyCode
         is InputSource.KeyGesture -> s.keyCode
+        is InputSource.Axis -> axisKey(s)
         else -> null
     }
+
+    private fun axisKey(s: InputSource.Axis): Int? = when (s.axis) {
+        AndroidAxis.LTRIGGER, AndroidAxis.BRAKE -> AndroidKey.BUTTON_L2
+        AndroidAxis.RTRIGGER, AndroidAxis.GAS -> AndroidKey.BUTTON_R2
+        AndroidAxis.HAT_X -> halfKey(s.half, AndroidKey.DPAD_LEFT, AndroidKey.DPAD_RIGHT)
+        AndroidAxis.HAT_Y -> halfKey(s.half, AndroidKey.DPAD_UP, AndroidKey.DPAD_DOWN)
+        else -> null
+    }
+
+    private fun halfKey(half: AxisHalf, negative: Int, positive: Int): Int? = when (half) {
+        AxisHalf.NEGATIVE -> negative
+        AxisHalf.POSITIVE -> positive
+        AxisHalf.FULL -> null
+    }
+
+    /**
+     * The timing of key [code] in [timings]. A back button may come as another key than the one its settings are
+     * kept under ([PhysicalLayouts.paddles]): without its own, it has that one's.
+     */
+    fun timingOf(timings: List<KeyTiming>, code: Int): KeyTiming? =
+        timings.firstOrNull { it.keyCode == code } ?: PADDLE_KEYS[code]?.let { first -> timings.firstOrNull { it.keyCode == first } }
+
+    /** The first key of each back button, by its other keys. */
+    private val PADDLE_KEYS: Map<Int, Int> =
+        PhysicalLayouts.paddles.values.flatMap { codes -> codes.drop(1).map { it to codes.first() } }.toMap()
 
     /** A chip of [target] on [source] can take How [how] from its button. */
     fun takes(target: OutputTarget, source: InputSource, how: How): Boolean = when {
@@ -97,14 +123,13 @@ object ButtonHow {
 
     /** A device's mappings [ms] with each physical key's How ([Workspace.keyTimings]) where its chips follow it. */
     fun keys(w: Workspace, ms: List<Mapping>): List<Mapping> {
-        val hows = w.keyTimings.filter { it.how != null && it.how != How.HELD }.associateBy { it.keyCode }
-        if (hows.isEmpty()) return ms
-        return ms.map { m -> keyOf(m.source)?.let(hows::get)?.let { k -> apply(m, k.how, k.repeat) } ?: m }
+        if (w.keyTimings.none { it.how != null && it.how != How.HELD }) return ms
+        return ms.map { m -> keyOf(m.source)?.let { timingOf(w.keyTimings, it) }?.let { k -> apply(m, k.how, k.repeat) } ?: m }
     }
 
     /** Physical held button [b] toggles: one of its keys has How Toggle. */
     fun toggles(w: Workspace, b: HeldButton): Boolean = b.sources.any { s ->
         val k = keyOf(s) ?: return@any false
-        w.keyTimings.any { it.keyCode == k && it.how == How.TOGGLE }
+        timingOf(w.keyTimings, k)?.how == How.TOGGLE
     }
 }

@@ -106,13 +106,13 @@ impl PadSink for CountingPad {
         self.plugged.store(output_mode::NONE, Ordering::Relaxed);
         Ok(())
     }
-    fn submit_x360(&self, _: &X360Frame) -> Result<(), SinkError> {
+    fn submit_x360(&self, _: &X360Frame) -> Result<bool, SinkError> {
         self.frames.fetch_add(1, Ordering::Relaxed);
-        Ok(())
+        Ok(true)
     }
-    fn submit_ds4(&self, _: &Ds4Frame, _: &Ds4Motion) -> Result<(), SinkError> {
+    fn submit_ds4(&self, _: &Ds4Frame, _: &Ds4Motion) -> Result<bool, SinkError> {
         self.frames.fetch_add(1, Ordering::Relaxed);
-        Ok(())
+        Ok(true)
     }
     fn set_rumble_handler(&self, _: Option<Arc<dyn Fn(u8, u8) + Send + Sync>>) {}
 }

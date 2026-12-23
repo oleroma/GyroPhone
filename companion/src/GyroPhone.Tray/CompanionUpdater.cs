@@ -23,6 +23,7 @@ internal sealed class CompanionUpdater : IDisposable
     private readonly string _exePath, _newPath, _oldPath;
     private readonly string _version;
     private readonly Action<string> _log;
+    private readonly Func<bool> _paused;
     private readonly Action _exitForUpdate;
     private readonly System.Windows.Forms.Timer _timer;
     private readonly System.Windows.Forms.Timer _settle;
@@ -38,7 +39,7 @@ internal sealed class CompanionUpdater : IDisposable
 
     public event Action? Changed;
 
-    public CompanionUpdater(string exePath, string version, Action<string> log, Action exitForUpdate, bool updateFailed)
+    public CompanionUpdater(string exePath, string version, Action<string> log, Action exitForUpdate, bool updateFailed, Func<bool> paused)
     {
         _exePath = exePath;
         _newPath = exePath + UpdateFinisher.NewSuffix;
@@ -46,6 +47,7 @@ internal sealed class CompanionUpdater : IDisposable
         _version = version;
         _log = log;
         _exitForUpdate = exitForUpdate;
+        _paused = paused;
         _timer = new System.Windows.Forms.Timer { Interval = TickMs };
         _timer.Tick += (_, _) => Tick();
         _settle = new System.Windows.Forms.Timer { Interval = SettleMs };
@@ -93,7 +95,7 @@ internal sealed class CompanionUpdater : IDisposable
         // once the finisher runs, and the finisher's move keeps the checked file, so the gap is short.
         var ui = _ui ?? SynchronizationContext.Current;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        Task.Run(() => UpdateFinisher.Launch(_newPath, tray: true, _log)).ContinueWith(t =>
+        Task.Run(() => UpdateFinisher.Launch(_newPath, tray: true, _paused(), _log)).ContinueWith(t =>
         {
             void Done(object? _)
             {

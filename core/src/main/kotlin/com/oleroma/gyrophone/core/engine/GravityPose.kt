@@ -5,7 +5,8 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 /**
- * The world's up in the phone's frame, for the World and Player gyro spaces
+ * The world's up in the screen's own frame (never the base orientation's, [GyroMouse.withYawAxis], which a
+ * setting or another workspace changes under it; the reader turns it, [GyroMouse.turnUp]), for the World and Player gyro spaces
  * ([com.oleroma.gyrophone.core.model.GyroSpace]): the gyro's turn, pulled toward the
  * accelerometer's gravity over about [GRAVITY_TAU_S], so it is quick and never drifts. Each good
  * accelerometer reading pulls once, by the time since the reading before it; a jolt off 1 g (a hard
@@ -15,7 +16,7 @@ import kotlin.math.sqrt
  * vector is guarded.
  */
 class GravityPose {
-    // The world's up in the phone's frame (right, up, toward the player), unit length.
+    // The world's up in the screen's frame (right, up, toward the player), unit length.
     private var ux = 0f
     private var uy = 1f
     private var uz = 0f
@@ -24,13 +25,13 @@ class GravityPose {
     // The time of the last accelerometer reading, good or not (ns; 0 = none yet).
     private var lastAccelNs = 0L
 
-    /** The world's up in the phone's frame (right, up, toward the player), unit length, into [out]. */
+    /** The world's up in the screen's frame (right, up, toward the player), unit length, into [out]. */
     fun up(out: FloatArray) = synchronized(this) {
         out[0] = ux; out[1] = uy; out[2] = uz
     }
 
     /**
-     * An accelerometer reading in the phone's frame (right, up, toward the player), gravity [g] in
+     * An accelerometer reading in the screen's frame (right, up, toward the player), gravity [g] in
      * its units, taken at [timestampNs]: a good one pulls the pose toward it by the time since the
      * last reading; one off 1 g (a jolt) is skipped, and its time is not made up later.
      */
@@ -50,7 +51,7 @@ class GravityPose {
     }
 
     /**
-     * Forgets the pose (the screen turned, so the phone's frame changed, or the gyro space did):
+     * Forgets the pose (the screen turned, so the screen's frame changed, or the gyro space did):
      * the next accelerometer reading sets it at once. Until then up is the screen's up.
      */
     fun reset() = synchronized(this) {
@@ -59,7 +60,15 @@ class GravityPose {
     }
 
     /**
-     * Turns the pose by the phone's rates [yaw], [pitch], [roll] (deg/s, as [GyroMouse.motion]) over
+     * The accelerometer starts again after a pause, in which the phone may have been picked up another way: the
+     * next good reading sets the pose at once, and until then it stays the last one.
+     */
+    fun resume() = synchronized(this) {
+        hasUp = false; lastAccelNs = 0L
+    }
+
+    /**
+     * Turns the pose by the phone's rates [yaw], [pitch], [roll] (deg/s, as [GyroMouse.screenMotion]) over
      * [dtSeconds]; gravity pulls it in [setUp].
      */
     fun rotate(yaw: Float, pitch: Float, roll: Float, dtSeconds: Float) {

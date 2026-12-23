@@ -87,7 +87,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     private bool _firewallHintShown;
     // The phone's "Press a key" was open at the last refresh (its notification shows once per opening).
     private bool _captureShown;
-    private bool _sessionLocked, _suspended;
+    private volatile bool _sessionLocked, _suspended;
+    private readonly PauseKeeper _pause;
     private int _exited;
 
     public TrayApp(string inputArgs)
@@ -113,6 +114,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _overlayWake = new EventWaitHandle(false, EventResetMode.AutoReset, SplitNames.OverlayWake);
         // A build without the Rust input program (made where Rust isn't installed) runs the original one whatever was chosen.
         _input = new InputClient(_exePath, _log.Write, inputArgs, uiSettings.RustInput && RustInput.InThisBuild);
+        _pause = new PauseKeeper(Program.StartPaused, on => In.SetPaused(on));
         _overlays = new OverlayHost(uiSettings, _region, _overlayWake, asks => In.SetOverlay(asks), _clock);
         if (fresh) _overlays.MarkDirty();
         _debug = new DebugTrace(() => _clock.NowUs, queue: _region.Debug);
@@ -216,7 +218,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
 
         _updater = new CompanionUpdater(_exePath, Application.ProductVersion, _log.Write,
-            exitForUpdate: ExitApp, updateFailed: Program.UpdateFailed);
+            exitForUpdate: ExitApp, updateFailed: Program.UpdateFailed, paused: () => _pause.Paused);
         _updater.Changed += Refresh;
         // Off the input path: the input process is its own program. Clears what the removed phone watcher left.
         OldWatcher.Retire(_log.Write);
@@ -280,9 +282,15 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     // the input process's events (pipe thread): post only
     // =====================================================================================
 
-    /// <summary>Attached to an input process (the first, or a new one after a crash): it learns what the overlays want.</summary>
+    /// <summary>
+    /// Attached to an input process (the first, or a new one after a crash): it learns that input is paused or
+    /// Windows locked, and what the overlays want.
+    /// </summary>
     private void OnInputConnected()
     {
+        _pause.Connected(Snap.Paused);
+        // Only told when on: a companion started while Windows was locked doesn't know that it is.
+        if (_sessionLocked || _suspended) In.SetLocked(true);
         _overlays.StartAgain();
         _overlays.TellAgain();
         In.SetLinkWatch(_perf.ShowsLink);
@@ -910,7 +918,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
 
     public void SetOutputMode(OutputMode mode) => In.SetOutputMode(mode);
 
-    public void TogglePaused() => In.SetPaused(!Snap.Paused);
+    public void TogglePaused() => _pause.Set(!Snap.Paused);
 
     public void PairNewPhone()
     {
@@ -1940,7 +1948,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         try
         {
-            var psi = new ProcessStartInfo(_exePath, Program.RestartedArg) { UseShellExecute = true, Verb = "runas" };
+            var psi = new ProcessStartInfo(_exePath, $"{Program.RestartedArg}{Program.PausedArgIf(_pause.Paused)}") { UseShellExecute = true, Verb = "runas" };
             using var p = Process.Start(psi);
             if (p == null) return;
         }

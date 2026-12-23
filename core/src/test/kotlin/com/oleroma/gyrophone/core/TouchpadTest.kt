@@ -1,10 +1,15 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.engine.SurfaceMap
 import com.oleroma.gyrophone.core.engine.Touchpad
 import com.oleroma.gyrophone.core.model.FingerGestures
 import com.oleroma.gyrophone.core.model.GestureAction
 import com.oleroma.gyrophone.core.model.GestureActions
+import com.oleroma.gyrophone.core.model.InputSource
+import com.oleroma.gyrophone.core.model.Mapping
 import com.oleroma.gyrophone.core.model.MouseButton
+import com.oleroma.gyrophone.core.model.OutputTarget
+import com.oleroma.gyrophone.core.model.SurfaceInput
 import com.oleroma.gyrophone.core.model.TouchpadSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -164,6 +169,56 @@ class TouchpadTest {
         val d = Driver(pad())
         d.down(0, 0f, 0f); d.up(300); d.until(800)
         assertTrue(d.buttons.all { it == 0 })
+    }
+
+    @Test
+    fun aLiftBeforeTheTapTimeIsATap() {
+        // Slower than a quick tap (the cursor may move by then) with the finger still or trembling, and just in time.
+        val d = Driver(pad(TouchpadSettings(acceleration = 0f, tapDrag = false)))
+        d.down(0, 0f, 0f); d.move(200, 1f, 1f); d.move(230, 2f, 0f); d.up(250); d.until(800)
+        assertEquals(listOf(0, L, 0), d.buttons.edges())
+        d.down(1000, 0f, 0f); d.up(1299); d.until(1800)
+        assertEquals(listOf(0, L, 0, L, 0), d.buttons.edges())
+    }
+
+    @Test
+    fun aSlowNudgeOfTheCursorIsNoTap() {
+        val d = Driver(pad())
+        d.down(0, 0f, 0f)
+        for (i in 1..12) d.move(i * 20L, i * 0.5f, 0f)
+        d.up(250); d.until(800)
+        assertTrue(d.buttons.all { it == 0 })
+        assertEquals(9, d.dx)
+    }
+
+    @Test
+    fun aShortTapTimeIsNeverTapAndLongPress() {
+        val p = pad(TouchpadSettings(acceleration = 0f, tapDrag = false)).apply { longPressNanos = 120 * MS }
+        val d = Driver(p)
+        d.down(0, 0f, 0f); d.up(150); d.until(600)
+        assertTrue(d.buttons.all { it == 0 })
+        d.down(1000, 0f, 0f); d.up(1100); d.until(1600)
+        assertEquals(listOf(0, L, 0), d.buttons.edges())
+    }
+
+    @Test
+    fun aSlowTwoFingerTapIsRightClick() {
+        val d = Driver(pad(NO_GLIDE))
+        d.down(0, 100f, 100f, 1); d.down(20, 200f, 100f, 2)
+        // They tremble past the point where a scroll starts.
+        d.move(220, 101f, 102f, 1); d.move(221, 200f, 102f, 2)
+        d.up(260, 1); d.up(290, 2); d.until(800)
+        assertEquals(listOf(0, R, 0), d.buttons.edges())
+        assertEquals(0, d.dx)
+    }
+
+    @Test
+    fun aSlowSecondTapOfATapDragDoubleClicks() {
+        val left = OutputTarget.Mouse(MouseButton.LEFT)
+        val map = SurfaceMap(listOf(SurfaceInput.TAP, SurfaceInput.TAP_DRAG).map { Mapping(InputSource.Surface(1, it), left) })
+        val d = Driver(Touchpad(TouchpadSettings(acceleration = 0f), map).apply { pxPerDp = 1f; minPulseNanos = 40 * MS })
+        d.down(0, 0f, 0f); d.up(60); d.down(150, 0f, 0f); d.up(400); d.until(1000)
+        assertEquals(listOf(0, L, 0, L, 0), d.buttons.edges())
     }
 
     @Test
@@ -341,24 +396,25 @@ class TouchpadTest {
 
     @Test
     fun aWaitingTapsDeadlineIsNeverPast() {
-        val map = com.oleroma.gyrophone.core.engine.SurfaceMap(listOf(
-            com.oleroma.gyrophone.core.model.Mapping(
-                com.oleroma.gyrophone.core.model.InputSource.Surface(2, com.oleroma.gyrophone.core.model.SurfaceInput.TAP),
-                com.oleroma.gyrophone.core.model.OutputTarget.Mouse(MouseButton.RIGHT),
+        val map = SurfaceMap(listOf(
+            Mapping(
+                InputSource.Surface(2, SurfaceInput.TAP),
+                OutputTarget.Mouse(MouseButton.RIGHT),
             ),
-            com.oleroma.gyrophone.core.model.Mapping(
-                com.oleroma.gyrophone.core.model.InputSource.Surface(2, com.oleroma.gyrophone.core.model.SurfaceInput.DOUBLE_TAP),
-                com.oleroma.gyrophone.core.model.OutputTarget.Mouse(MouseButton.MIDDLE),
+            Mapping(
+                InputSource.Surface(2, SurfaceInput.DOUBLE_TAP),
+                OutputTarget.Mouse(MouseButton.MIDDLE),
             ),
         ))
         val p = Touchpad(TouchpadSettings(acceleration = 0f), map).apply { pxPerDp = 1f; minPulseNanos = 40 * MS }
         // A two-finger tap waits for a double tap.
         p.down(1, 0f, 0f, 0); p.down(2, 100f, 0f, 2 * MS); p.up(1, 60 * MS); p.up(2, 60 * MS)
-        // Two fingers down again and held: past the tap time they are no second tap.
+        // Two fingers down again and held: past their own Tap time they are no second tap.
         p.down(1, 0f, 0f, 90 * MS); p.down(2, 100f, 0f, 92 * MS)
-        p.poll(350 * MS)
-        assertEquals(60 * MS + p.doubleTapNanos + 1, p.nextDeadline())
-        assertEquals(R, p.poll(60 * MS + p.doubleTapNanos + 1)) // the tap at the window's end
+        p.poll(365 * MS)
+        val end = 92 * MS + p.longPressNanos
+        assertEquals(end, p.nextDeadline())
+        assertEquals(R, p.poll(end)) // the waiting tap, at the end of the held touch's
     }
 
     @Test

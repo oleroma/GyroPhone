@@ -2588,6 +2588,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         for (i in tapList.indices) d = min(d, tapDeadline(tapList[i]))
         for (a in areas) if (a.late.isNotEmpty()) for ((id, t) in a.late) if (id in a.seen) d = min(d, t + touchpad.minPulseNanos)
         d = min(d, shapersDeadline(clock()))
+        if (eventsDue(clock())) d = min(d, clock())
         if (kept.isNotEmpty()) d = min(d, keptDeadline())
         // A shake's press ends by itself: a snapshot then lets it go.
         if (shakeOn) d = min(d, shakeAt + SHAKE_PULSE_NS)
@@ -3179,13 +3180,21 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     /** [endOnNextInput]'s keys of the toggles, reused. */
     private val stickyKeys = BooleanArray(256)
 
-    /** A swipe latch that ends on the next input saw another one pressed. */
-    private var latchNextUsed = false
+    /** For the swipe latches that end on the next input. */
+    private val latchNextInput = NextInputWatch()
+
+    /**
+     * The inputs pressed in this snapshot and the one before, for [NextInputWatch]: noted only while something
+     * watches ([pressedKnown]).
+     */
+    private var pressedNow = LongArray(NextInputWatch.WORDS)
+    private var pressedBefore = LongArray(NextInputWatch.WORDS)
+    private var pressedKnown = false
 
     /**
      * Toggles set to end on the next input ([MapOptions.endsOnNextInput], sticky keys): once
-     * another key (not a modifier), mouse button or pad button has been pressed, they end as it is
-     * let go, in the same report. Swipe latches set so end the same way.
+     * another key (not a modifier), mouse button or pad button has been pressed after they came on, they end
+     * as it is let go, in the same report, whatever else is held. Swipe latches set so end the same way.
      */
     private fun endOnNextInput(now: Long) {
         val latch = touchpad.latchEndsOnNext || surfaceList.any { it.latchEndsOnNext }
@@ -3194,14 +3203,15 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         var buttons = false
         if (toggleStates.isNotEmpty()) for (t in toggleStates.values) if (nextWatch(t, now)) buttons = true
         if (!anyToggle && !latch && !buttons) {
-            latchNextUsed = false; stickies.clear(); return
+            latchNextInput.start(); pressedKnown = false; stickies.clear(); return
         }
         markWatchersOwn(buttons, now)
-        val other = anotherInputPressed()
-        endStickies(other, now)
+        notePressedInputs()
+        endStickies(now)
         stickies.clear()
-        if (buttons) endToggleButtons(other, now)
-        if (latch) endLatches(other)
+        if (buttons) endToggleButtons(now)
+        if (latch) endLatches()
+        val before = pressedBefore; pressedBefore = pressedNow; pressedNow = before
     }
 
     /** The outputs of the toggles watching for the next input ([stickyKeys], [stickyPad], [stickyMouse]). */
@@ -3237,48 +3247,50 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         }
     }
 
-    /** Something other than the watchers' own outputs is pressed: a key (not a modifier), mouse or pad button, or hat. */
-    private fun anotherInputPressed(): Boolean {
-        if ((accButtons and stickyPad.inv()) != 0 || (accMouse and stickyMouse.inv()) != 0) return true
-        if (accUp || accDown || accLeft || accRight) return true
+    /** [pressedNow]: what is pressed other than the watchers' own outputs: keys (not modifiers), mouse and pad buttons, hat. */
+    private fun notePressedInputs() {
+        val p = pressedNow
+        p.fill(0L)
         // Keys only toggles and next-keys hold are not another input either.
-        for (u in 0 until 256) if (heldKeys[u] && !stickyKeys[u] && !modeOnlyKeys[u] && !HidUsage.isModifier(u)) return true
-        return false
+        for (u in 0 until 256) if (heldKeys[u] && !stickyKeys[u] && !modeOnlyKeys[u] && !HidUsage.isModifier(u)) {
+            p[u shr 6] = p[u shr 6] or (1L shl (u and 63))
+        }
+        var rest = (accButtons and stickyPad.inv()).toLong() and 0xFFFFFFFFL
+        rest = rest or ((accMouse and stickyMouse.inv()).toLong() and 0xFFFFL shl 32)
+        if (accUp) rest = rest or (1L shl 48)
+        if (accDown) rest = rest or (1L shl 49)
+        if (accLeft) rest = rest or (1L shl 50)
+        if (accRight) rest = rest or (1L shl 51)
+        p[4] = rest
+        if (!pressedKnown) p.copyInto(pressedBefore)
+        pressedKnown = true
     }
 
-    /** Watching toggles: seen another input ([other]) now, or it was let go: they end. */
-    private fun endStickies(other: Boolean, now: Long) {
+    /** Watching toggles whose next input came and was let go end. */
+    private fun endStickies(now: Long) {
         for (i in 0 until stickies.size) {
             val sh = stickies.shapers[i] ?: continue
-            if (other) sh.nextUsed = true
-            else if (sh.nextUsed) {
-                sh.letGo(now)
-                if (!sh.on(now)) releaseNow(stickies.targets[i])
-            }
+            if (!sh.nextInput.step(pressedNow, pressedBefore)) continue
+            sh.letGo(now)
+            if (!sh.on(now)) releaseNow(stickies.targets[i])
         }
     }
 
     /** Toggle buttons watching for the next input, as [endStickies]; back off, their outputs let go in this report. */
-    private fun endToggleButtons(other: Boolean, now: Long) {
+    private fun endToggleButtons(now: Long) {
         for (t in toggleStates.values) {
-            if (!nextWatch(t, now)) continue
-            val sh = t.shaper
-            if (other) sh.nextUsed = true
-            else if (sh.nextUsed) {
-                sh.letGo(now)
-                if (!t.c.initialOn) for (o in t.targets) releaseNow(o)
-            }
+            if (!nextWatch(t, now) || !t.shaper.nextInput.step(pressedNow, pressedBefore)) continue
+            t.shaper.letGo(now)
+            if (!t.c.initialOn) for (o in t.targets) releaseNow(o)
         }
     }
 
     /** Swipe latches that end on the next input, as [endStickies]. */
-    private fun endLatches(other: Boolean) {
-        if (other) latchNextUsed = true
-        else if (latchNextUsed) {
-            latchNextUsed = false
-            touchpad.endLatch(letGo = false)
-            for (sf in surfaceList) sf.endLatch(letGo = false)
-        }
+    private fun endLatches() {
+        if (!latchNextInput.step(pressedNow, pressedBefore)) return
+        latchNextInput.start()
+        touchpad.endLatch(letGo = false)
+        for (sf in surfaceList) sf.endLatch(letGo = false)
     }
 
     /** Toggle button [t] is away from its Initial state and ends on the next input. */
@@ -3411,8 +3423,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         if (anyDevice.active || (anyDevice.shapers.isNotEmpty() && busy(anyDevice, clock()))) for (ms in pads) block(ms, anyDevice)
     }
 
-    /** Some shaper of [d] is on or changes by itself after [now]. */
-    private fun busy(d: Dev, now: Long): Boolean = d.shapers.values.any { it.busy(now) }
+    /** Some shaper of [d] is on or changes by itself after [now], or its event's end was not seen yet. */
+    private fun busy(d: Dev, now: Long): Boolean = d.shapers.values.any { it.busy(now) || it.eventOn }
 
     /** Whether some group holds a source mapped to [target]. */
     private fun engaged(target: OutputTarget): Boolean {
@@ -3432,9 +3444,15 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
      * Applies an input change and fires event-style targets (wheel steps, gyro toggle) that it
      * newly engages. A target fires once per engagement however many held sources (of any group)
      * map to it, so an input written to several sources (trigger axis + key) cannot double-fire.
-     * Due button holds and tap releases are resolved first.
+     * Due button holds and tap releases are resolved first, and before that what the mappings with
+     * options did by themselves since the last look ([eventsDue]), so its edge is not missed.
      */
     private inline fun firingEvents(now: Long, change: () -> Unit) {
+        if (eventsDue(now)) fireEvents(now) {}
+        fireEvents(now, change)
+    }
+
+    private inline fun fireEvents(now: Long, change: () -> Unit) {
         engagedEvents(eventsBefore, now, before = true)
         resolveButtons(now)
         change()
@@ -3480,8 +3498,31 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
 
     /** Resolves due holds and tap releases outside an input change (snapshot, touchpad input). */
     private fun resolveIfDue(now: Long) {
-        if (buttonsDue(now)) firingEvents(now) {}
+        if (buttonsDue(now) || eventsDue(now)) fireEvents(now) {}
     }
+
+    /** An event target's mapping turned on or off by itself (a delay, a hold or a repeat's gap ran out, a Toggle button's timer). */
+    private fun eventsDue(now: Long): Boolean {
+        if (!eventsMapped) return false
+        forEachGroup(touchEvents, padEvents) { ms, dev ->
+            for (i in ms.indices) {
+                val m = ms[i]
+                if (dev == null && touchBlocked.isNotEmpty() && m in touchBlocked) continue
+                val on = when {
+                    holdsState(m, dev) -> out(m, dev, now) >= PRESS_THRESHOLD
+                    shaped(m) -> shaperOf(m, dev).on(now)
+                    else -> continue
+                }
+                if (on != shaperOf(m, dev).eventOn) return true
+            }
+        }
+        return false
+    }
+
+    /** [m] is a "Layer while held" that follows a Toggle button's state ([stateChips]) rather than the finger. */
+    private fun holdsState(m: Mapping, dev: Dev?): Boolean = dev == null && stateChips.isNotEmpty() && holdsLayer(m) && m in stateChips
+
+    private fun holdsLayer(m: Mapping): Boolean = (m.target as? OutputTarget.Layer)?.whileHeld == true
 
     private fun buttonsDue(now: Long): Boolean {
         for (i in pulses.indices) if (pulseDone(pulses[i], now)) return true
@@ -3541,7 +3582,12 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
 
     /** Key [code] of [d] went down or up: drives its gestures when it has gesture mappings. */
     private fun keyEdge(d: Dev, code: Int, pressed: Boolean, now: Long) {
-        val cfg = (if (d === anyDevice) anyKeyCfgs else keyCfgs.getOrNull(d.pad))?.get(code) ?: return
+        val cfg = (if (d === anyDevice) anyKeyCfgs else keyCfgs.getOrNull(d.pad))?.get(code)
+        if (cfg == null) {
+            // Its press began in a layer that has gestures for it: they still end with it.
+            if (!pressed) d.gestures[code]?.up(now, touchpad.minPulseNanos)
+            return
+        }
         val g = d.gestures.getOrPut(code) {
             ButtonGestures(0, 0, cfg.hasDouble, cfg.tapWaits).also { keyTimes(code, it, if (tapNow >= 0) tapNow else tapBase); tapList.add(it) }
         }
@@ -3582,7 +3628,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
 
     /**
      * The event targets engaged now. [before]: as the last call left them for mappings with
-     * options (their output also changes with time, which must show as an edge), else now.
+     * options or on a Toggle button (they also change with time, which must show as an edge), else now.
      */
     private fun engagedEvents(into: HashSet<OutputTarget>, now: Long, before: Boolean) {
         into.clear()
@@ -3592,7 +3638,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 val m = ms[i]
                 val t = m.target
                 if (dev == null && touchBlocked.isNotEmpty() && m in touchBlocked) continue
-                val on = if (!shaped(m)) value(m.source, dev) >= PRESS_THRESHOLD else {
+                val on = if (!shaped(m) && !holdsState(m, dev)) value(m.source, dev) >= PRESS_THRESHOLD else {
                     val sh = shaperOf(m, dev)
                     if (before) sh.eventOn else (out(m, dev, now) >= PRESS_THRESHOLD).also { sh.eventOn = it }
                 }
@@ -3716,7 +3762,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         is InputSource.KeyGesture -> {
             val d = dev ?: anyDevice
             d.gestures[src.keyCode]?.longNs
-                ?: ((ws.keyTimings.firstOrNull { it.keyCode == src.keyCode }?.longPressMs ?: (if (tapNow >= 0) tapNow else tapBase))
+                ?: ((ButtonHow.timingOf(ws.keyTimings, src.keyCode)?.longPressMs ?: (if (tapNow >= 0) tapNow else tapBase))
                     .coerceIn(Workspace.MIN_LONG_PRESS_MS, Workspace.MAX_LONG_PRESS_MS) * 1_000_000L)
         }
         else -> null
@@ -3865,7 +3911,14 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         backLayers = Layers(layerSet, layerOverrides.toList())
         carryHeld(t, t.whileHeld)
         if (t.override) {
-            if (h.added) layerOverrides.remove(t.set)
+            if (h.added) {
+                layerOverrides.remove(t.set)
+                // Nor does a hold that came over it bring it back.
+                for (e in layerHolds.entries) {
+                    val o = e.value
+                    if (t.set in o.overrides) e.setValue(LayerHold(o.set, o.overrides - t.set, o.added))
+                }
+            }
         } else {
             // Holds made in this one's set (a later hold, or one to the same set) go back to where this one came from.
             var sameSetHeld = false
@@ -3878,6 +3931,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
             if (layerSet == t.set && !sameSetHeld) {
                 layerSet = h.set
                 layerOverrides.clear(); layerOverrides.addAll(h.overrides)
+                // An override still held stays, though it came later.
+                for ((k, o) in layerHolds) if (k.override && o.added && k.set !in layerOverrides) layerOverrides.add(k.set)
             }
         }
         applyLayers()
@@ -3907,11 +3962,15 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
             val bySource = HashMap<InputSource, ArrayList<Mapping>>()
             for (i in ms.indices) {
                 val m = ms[i]
-                if (groupHolds(g, m.source)) bySource.getOrPut(m.source) { ArrayList() }.add(m)
+                if (groupHolds(g, m.source) || layerStaysOn(g, m)) bySource.getOrPut(m.source) { ArrayList() }.add(m)
             }
             val was = carried[g]
             val now = HashMap<InputSource, Carried>()
             for ((src, list) in bySource) {
+                if (!groupHolds(g, src)) {
+                    now[src] = Carried(list, holdsBack = false, holdsLayers = true)
+                    continue
+                }
                 val holder = list.any { it.target == t }
                 val keep = holder || MappingProfiles.touchId(src) !in followLayerIds
                 val kept = list.filter { carries(it, keep) }
@@ -3956,15 +4015,32 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         return value(s, anyDevice) >= PRESS_THRESHOLD
     }
 
-    /** Carried inputs that let go take the set in use again. */
+    /** [m] is a "Layer while held" still on in group [g], whatever its input does: a Toggle, an end delay, a minimum hold. */
+    private fun layerStaysOn(g: Int, m: Mapping): Boolean {
+        if (!holdsLayer(m)) return false
+        if (g == 0) return touchShapers[m]?.eventOn == true
+        for (i in deviceList.indices) {
+            val d = deviceList[i]
+            if (d.pad == g - 1 && d.shapers[m]?.eventOn == true) return true
+        }
+        return anyDevice.shapers[m]?.eventOn == true
+    }
+
+    /** Carried inputs that let go take the set in use again, but for a layer action still on ([layerStaysOn]). */
     private fun pruneCarried() {
         var changed = false
         for (g in carried.indices) {
             val c = carried[g]
             if (c.isEmpty()) continue
-            val it = c.keys.iterator()
-            while (it.hasNext()) if (!groupHolds(g, it.next())) {
-                it.remove(); changed = true
+            val it = c.entries.iterator()
+            while (it.hasNext()) {
+                val e = it.next()
+                val k = e.value
+                if (groupHolds(g, e.key)) continue
+                if (!k.holdsBack && k.mappings.all { m -> layerStaysOn(g, m) }) continue
+                val on = k.mappings.filter { m -> layerStaysOn(g, m) }
+                if (on.isEmpty()) it.remove() else e.setValue(Carried(on, holdsBack = false, holdsLayers = true))
+                changed = true
             }
         }
         if (!changed) return
@@ -4105,7 +4181,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
 
     /** Key [code]'s gesture times: its own from the pinned preset, else Tap time [ms]. */
     private fun keyTimes(code: Int, g: ButtonGestures, ms: Int) {
-        val own = ws.keyTimings.firstOrNull { it.keyCode == code }
+        val own = ButtonHow.timingOf(ws.keyTimings, code)
         g.longNs = (own?.longPressMs ?: ms).coerceIn(Workspace.MIN_LONG_PRESS_MS, Workspace.MAX_LONG_PRESS_MS) * 1_000_000L
         g.doubleNs = g.longNs
     }
