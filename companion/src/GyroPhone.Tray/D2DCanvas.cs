@@ -41,6 +41,8 @@ internal sealed class GpuDevice
     // For the frame queue's length (null where it can't be set), and the swap chains on this device.
     private readonly IDXGIDevice1? _dxgi1;
     private int _swapChains;
+    // What Gpu3D and GpuPaint made once for this device (shaders, states, geometry): let go with it.
+    private readonly List<IDisposable> _parts = [];
 
     /// <summary>The card this device is on (its adapter's id), 0 when Windows picked it.</summary>
     public readonly long Luid;
@@ -325,8 +327,19 @@ internal sealed class GpuDevice
         }
     }
 
+    /// <summary>Lets go of <paramref name="part"/> when this device goes: made on the device, it would keep all of it (and its memory) alive.</summary>
+    public void Own(IDisposable part)
+    {
+        lock (_parts) _parts.Add(part);
+    }
+
     private void DisposeAll()
     {
+        lock (_parts)
+        {
+            foreach (var part in _parts) part.Dispose();
+            _parts.Clear();
+        }
         Write?.Dispose();
         _dxgi1?.Dispose();
         Device?.Dispose();

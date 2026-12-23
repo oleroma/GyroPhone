@@ -22,13 +22,15 @@ public sealed record CompanionView(
     HostSnapshot Status,
     string Version,
     string StatusLine,
+    // A newer build next to this one, in a few words ("restarting into …", "update to … waits"), or null.
     string? UpdatePending,
     bool AutoStart,
     TrayClickAction TrayClick,
     bool UsbDirect,
     string UsbDirectText,
     UsbHelp UsbHelp,
-    bool? FirewallOk,
+    // Null until first checked.
+    FirewallState? Firewall,
     bool? UsbRuleOk,
     bool Elevated,
     string ServerText,

@@ -192,7 +192,12 @@ internal class PointerPaintShader {
                 val wb = wayMap ?: Bitmap.createBitmap(lp.width, lp.height, Bitmap.Config.ARGB_8888).also { wayMap = it }
                 val j0 = if (all) 0 else lp.changedFrom.coerceAtLeast(0)
                 val j1 = if (all) lp.height - 1 else lp.changedTo.coerceAtMost(lp.height - 1)
-                if (j1 >= j0) wb.setPixels(ways, j0 * lp.width, lp.width, 0, j0, lp.width, j1 - j0 + 1)
+                if (j1 >= j0) {
+                    // Already times their alpha: written as they are, not multiplied again.
+                    wb.isPremultiplied = false
+                    wb.setPixels(ways, j0 * lp.width, lp.width, 0, j0, lp.width, j1 - j0 + 1)
+                    wb.isPremultiplied = true
+                }
                 wayStale = false
             } else wayStale = true
             lp.takeChanged()
@@ -361,16 +366,16 @@ internal class PointerPaintShader {
                 // The point in the scene's frame: what its colour goes by.
                 float3 g = float3(dot(sceneX, p), dot(sceneY, p), dot(sceneZ, p));
 
-                float4 base;
+                // The sphere's own colour here, blended as a normal map ([LaserTrace.directionColor]).
+                float4 mid = float4(cRight + cLeft + cUp + cDown + cToward + cAway) / 6.0;
+                float3 n = abs(g);
+                float4 base = mid + n.x * (float4(g.x >= 0.0 ? cRight : cLeft) - mid)
+                    + n.y * (float4(g.y >= 0.0 ? cUp : cDown) - mid)
+                    + n.z * (float4(g.z >= 0.0 ? cToward : cAway) - mid);
                 if (wayMode > 0.5) {
-                    base = float4(clamp(float3(way.eval(uv).rgb) / cs, 0.0, 1.0), wayAlpha);
-                } else {
-                    // The sphere's own colour here, blended as a normal map ([LaserTrace.directionColor]).
-                    float4 mid = float4(cRight + cLeft + cUp + cDown + cToward + cAway) / 6.0;
-                    float3 n = abs(g);
-                    base = mid + n.x * (float4(g.x >= 0.0 ? cRight : cLeft) - mid)
-                        + n.y * (float4(g.y >= 0.0 ? cUp : cDown) - mid)
-                        + n.z * (float4(g.z >= 0.0 ? cToward : cAway) - mid);
+                    // Only for the share of the paint that has no way colour.
+                    float4 w = clamp(float4(way.eval(uv)) / cs, 0.0, 1.0);
+                    base = float4(clamp(w.rgb + base.rgb * (1.0 - w.a), 0.0, 1.0), mix(base.a, wayAlpha, w.a));
                 }
                 float back = clamp((1.0 + g.z) / 2.0, 0.0, 1.0);
                 float4 fc = mix(float4(fireAhead), float4(fireBehind), back);

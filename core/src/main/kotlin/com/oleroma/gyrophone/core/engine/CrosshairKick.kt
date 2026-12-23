@@ -100,6 +100,14 @@ object CrosshairKick {
         /** Shots so far: goes up by one each shot. */
         var shots = 0L
             private set
+        private var taken = 0L
+
+        /** Whether a shot was fired since the last call: its hits are to be marked now (Draw each shot). */
+        fun takeShot(): Boolean {
+            if (taken == shots) return false
+            taken = shots
+            return true
+        }
 
         /**
          * The last shot's pellets ([pellets] of them) as offsets from the aim point (x right, y up, pairs), each

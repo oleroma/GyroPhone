@@ -78,11 +78,14 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     // Read by the wheel hook's thread too.
     private volatile string? _selectedOverlay;
     private int _refreshQueued;
-    private bool? _firewallOk;
+    private FirewallState? _firewall;
+    // A firewall check runs, another was asked for meanwhile, when the last one ended, and the network it was for.
+    private bool _firewallBusy, _firewallAgain, _firewallPublic;
+    private long _firewallCheckedMs;
     private bool? _usbRuleOk;
     // Diagnostics as last seen in the input process's status (the log here follows it).
     private bool _diagnosticsOn;
-    private bool _padErrorShown;
+    private bool _padErrorShown, _updateWaitsShown;
     private bool _pairShownOnce;
     private bool _firewallHintShown;
     // The phone's "Press a key" was open at the last refresh (its notification shows once per opening).
@@ -231,7 +234,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _input.Start();
         _uiTimer.Start();
         _updater.Start();
-        CheckFirewallAsync();
+        CheckFirewall();
+        CheckUsbRule();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += OnNetworkChanged;
         Refresh();
 
         if (Program.JustUpdated)
@@ -303,7 +308,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             {
                 if (Snap.PairingWindowS > 0 && Snap.PairedPhones.Count == 0) OpenPairForm();
                 // Keep the Run entry pointing at this exe (it may have moved since it was enabled).
-                if (Set.StartWithWindows) TrySetAutoStart(true);
+                if (Set.StartWithWindows) TryAutoStart(() => AutoStart.Refresh(_exePath));
             }
             _pairShownOnce = true;
         });
@@ -422,8 +427,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         _outDualSense.Available = s.DualSenseOk || s.OutputMode == OutputMode.DualSense;
         _outOff.Checked = s.OutputMode == OutputMode.None;
         _pauseItem.Checked = s.Paused;
-        _versionItem.Text = _updater.Pending is { } pending
-            ? $"{Program.AppName} {Application.ProductVersion} · restarting into {pending}"
+        _versionItem.Text = _updater.PendingText is { } pending
+            ? $"{Program.AppName} {Application.ProductVersion} · {pending}"
             : $"{Program.AppName} {Application.ProductVersion}";
         var problemList = Problems(s);
         int problems = problemList.Count;
@@ -448,9 +453,25 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         }
         _captureShown = s.Capturing;
 
-        if (st?.PadError is { } padError && !_padErrorShown)
-            Balloon("Gamepad output is off", $"{padError}. Keyboard and mouse still work. Open GyroPhone and see the Gamepad page.", ToolTipIcon.Warning);
-        if (st != null) _padErrorShown = true;
+        // Only for an output that is chosen and can't work: ViGEmBus missing means nothing with the output off, or a DualSense.
+        if (st?.PadError is { } padError && padWanted && !s.OutputDriverOk && !_padErrorShown)
+        {
+            _padErrorShown = true;
+            Balloon("Gamepad output is off", $"{(s.OutputMode == OutputMode.DualSense ? "The GyroPhone pad driver isn't working" : padError)}. Keyboard and mouse still work. Open GyroPhone and see the Gamepad page.", ToolTipIcon.Warning);
+        }
+
+        if (_updater.Waits && !_updateWaitsShown)
+        {
+            _updateWaitsShown = true;
+            Balloon("Update waiting", UpdateWaitsText, ToolTipIcon.Info);
+        }
+
+        // The network changed between Public and Private, or a rule was missing and may have been added in Windows since.
+        if (s.NetworkPublic != _firewallPublic || _firewall == FirewallState.Missing && Environment.TickCount64 - _firewallCheckedMs >= FirewallRecheckMs)
+        {
+            _firewallPublic = s.NetworkPublic;
+            CheckFirewall();
+        }
 
         // A Public network is only a likely cause: the phone often gets through anyway (Windows' own
         // first-run rule, the USB rule on wired adapters), so it is named only once no phone has been seen.
@@ -522,6 +543,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         }
     }
 
+    private const string UpdateWaitsText =
+        "A newer build is installed, but GyroPhone doesn't update itself while it runs as administrator. Exit it and open it again without administrator rights.";
+
     /// <summary>What stops the phone or the gamepad from working, each with its fix, for Home's warning bars.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Maintainability", "CA1502:Avoid excessive complexity", Justification = "Split in the code cleanup (docs/cleanup-plan.md).")]
     private List<Problem> Problems(HostSnapshot s)
@@ -539,7 +563,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
                 : $"Pairing by QR code and key files is off: host.key could not be read ({st.KeyError}).", "Open log folder", OpenLogFolder));
         if (s.NetworkPublic && _firewallHintShown && !s.AnyDatagramSeen)
             list.Add(new Problem("No phone seen yet, and this network is Public, so Windows may block it.", "Make it Private…", OpenNetworkSettings));
-        if (_firewallOk == false)
+        if (_firewall == FirewallState.Missing)
             list.Add(new Problem("GyroPhone isn't allowed through the firewall yet, so Windows may block the phone.", "Allow…", AllowThroughFirewall));
         else if (_firewallHintShown && !s.AnyDatagramSeen && !s.NetworkPublic)
             list.Add(new Problem("No phone seen yet. Check the phone is on the same Wi-Fi as this PC and GyroPhone is open on it."));
@@ -547,6 +571,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             list.Add(new Problem("No gamepad: the DualSense needs the GyroPhone pad driver (driver\\install.cmd next to the companion), then restart GyroPhone. Keyboard and mouse still work."));
         else if (s.OutputMode != OutputMode.None && s.OutputMode != OutputMode.DualSense && !s.DriverOk)
             list.Add(new Problem($"No gamepad: {st.PadError ?? "the ViGEmBus driver is missing"}. Keyboard and mouse still work.", "Install driver…", OpenDriverDownload));
+        if (_updater.Waits)
+            list.Add(new Problem(UpdateWaitsText));
         if (s.ElevatedForeground && !st.Elevated)
             list.Add(new Problem("The app in front runs as administrator, so input can't reach it.", "Restart as administrator", RestartAsAdmin));
         if (st.UsbEnabled && UsbState == UsbDirectState.AdbBusy)
@@ -581,13 +607,13 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         return new CompanionView(s,
             $"{Program.AppName} {Application.ProductVersion}",
             _statusLine,
-            _updater.Pending,
+            _updater.PendingText,
             IsAutoStartOn(),
             TrayClick,
             usbOn,
             UsbDirectText(),
             help,
-            _firewallOk,
+            _firewall,
             _usbRuleOk,
             st?.Elevated ?? ElevationProbe.IsSelfElevated,
             server,
@@ -1731,7 +1757,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         b.AppendLine($"Gamepad driver: {(s.DriverOk ? "ViGEmBus ok" : st?.PadError ?? "missing")}");
         b.AppendLine($"Input:        {(s.Paused ? "paused" : "active")}");
         b.AppendLine($"Network:      {(!s.NetworkPublic ? "Private or Domain" : s.AnyDatagramSeen ? "Public (the phone gets through)" : "Public (set it to Private if the phone can't connect)")}, firewall rule "
-            + (_firewallOk switch { true => "present", false => "missing", null => "checking" })
+            + (_firewall switch { FirewallState.Allowed => "present", FirewallState.PrivateOnly => "present (Private networks only)", FirewallState.Missing => "missing", _ => "checking" })
             + ", USB rule " + (_usbRuleOk switch { true => "present", false => "missing", null => "checking" }));
         b.AppendLine($"Server:       {(st?.Server == nameof(ServerState.Running) ? $"UDP {Wire.Port}" : st?.Server ?? "starting")}, "
             + $"input process {(st?.Elevated == true ? "elevated" : "not elevated")}{(_input.Hello is { } h ? $" (pid {h.Pid})" : "")}");
@@ -1855,7 +1881,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     public void ToggleAutoStart()
     {
         bool enable = !IsAutoStartOn();
-        if (TrySetAutoStart(enable)) In.SetStartWithWindows(enable);
+        if (TryAutoStart(() => AutoStart.Set(enable, _exePath))) In.SetStartWithWindows(enable);
         Refresh();
     }
 
@@ -1871,11 +1897,11 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         }
     }
 
-    private bool TrySetAutoStart(bool enable)
+    private bool TryAutoStart(Action change)
     {
         try
         {
-            AutoStart.Set(enable, _exePath);
+            change();
             return true;
         }
         catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
@@ -1885,13 +1911,48 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         }
     }
 
-    private void CheckFirewallAsync() => Task.Run(() =>
+    /// <summary>How often a missing firewall rule is looked for again.</summary>
+    private const int FirewallRecheckMs = 30_000;
+
+    /// <summary>The PC joined or left a network (a pool thread): its firewall profile may be another one.</summary>
+    private void OnNetworkChanged(object? sender, EventArgs e) => Post(CheckFirewall);
+
+    /// <summary>Asks Windows about the firewall rules off the UI thread, one check at a time (UI thread).</summary>
+    private void CheckFirewall()
     {
-        bool ok = FirewallHelper.RuleExists(_exePath);
+        if (_firewallBusy)
+        {
+            _firewallAgain = true;
+            return;
+        }
+        _firewallBusy = true;
+        Task.Run(() =>
+        {
+            var state = FirewallHelper.State(_exePath);
+            Post(() => FirewallChecked(state));
+        });
+    }
+
+    /// <summary>A check's answer (UI thread).</summary>
+    private void FirewallChecked(FirewallState state)
+    {
+        _firewallBusy = false;
+        _firewallCheckedMs = Environment.TickCount64;
+        if (_firewall != state) _log.Write($"firewall: {state}");
+        _firewall = state;
+        if (_firewallAgain)
+        {
+            _firewallAgain = false;
+            CheckFirewall();
+        }
+        Refresh();
+    }
+
+    private void CheckUsbRule() => Task.Run(() =>
+    {
         bool usb = FirewallHelper.UsbRuleExists(_exePath);
         Post(() =>
         {
-            _firewallOk = ok;
             _usbRuleOk = usb;
             Refresh();
         });
@@ -1914,16 +1975,17 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     public void AllowThroughFirewall() => Task.Run(() =>
     {
         bool added = FirewallHelper.AddRuleElevated(_exePath);
-        bool ok = FirewallHelper.RuleExists(_exePath);
+        var state = FirewallHelper.State(_exePath);
         bool usb = FirewallHelper.UsbRuleExists(_exePath);
-        _log.Write($"firewall rule add {(added ? "ok" : "failed or declined")}, present {ok}, USB rule present {usb}");
+        _log.Write($"firewall rule add {(added ? "ok" : "failed or declined")}, now {state}, USB rule present {usb}");
         Post(() =>
         {
-            _firewallOk = ok;
             _usbRuleOk = usb;
-            Refresh();
-            if (!ok)
+            FirewallChecked(state);
+            if (state == FirewallState.Missing)
                 Balloon("Firewall rule not added", "Windows did not add the rule (the prompt was declined or failed).", ToolTipIcon.Warning);
+            else if (state == FirewallState.PrivateOnly)
+                Balloon("Firewall rule added", "It is for Private networks, and this one is Public. If the phone can't connect, set the network to Private in Windows' settings.", ToolTipIcon.Info);
         });
     });
 
@@ -1936,10 +1998,11 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             if (result == null)
                 Balloon("Gamepad driver not checked", "The input process didn't answer. Try again in a moment.", ToolTipIcon.Warning);
             else if (result.Length > 0)
-                MessageBox.Show($"{result}.\n\nInstall ViGEmBus from {ViGEmPadSink.DriverDownloadUrl}, then choose Retry driver again.",
+                MessageBox.Show($"{result}.\n\nInstall ViGEmBus from {ViGEmPadSink.DriverDownloadUrl}, then press Try again on the Gamepad page.",
                     Program.AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             else
-                Balloon("Gamepad driver found", "Game pad output is on.", ToolTipIcon.Info);
+                Balloon("Gamepad driver found", Snap.OutputMode == OutputMode.None
+                    ? "Gamepad output is Off: choose one on the Gamepad page to use it." : "Gamepad output is on.", ToolTipIcon.Info);
             Refresh();
         });
     });
@@ -2075,6 +2138,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             SystemEvents.SessionSwitch -= OnSessionSwitch;
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             Application.ApplicationExit -= OnApplicationExit;
+            System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
             _uiTimer.Stop();
             _refreshSoon?.Stop();
             _updater.Dispose();

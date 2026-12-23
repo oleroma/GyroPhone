@@ -146,9 +146,12 @@ public sealed class OverlaySettings
     public bool BehindOf(bool allBehind) => BehindWindows ?? allBehind;
     /// <summary>Turns are shown this many times larger (0.5..3).</summary>
     public float MotionScale { get; set; } = 1f;
-    /// <summary>Window place and size; X, Y = -1 until placed.</summary>
+    /// <summary>Window place and size; X, Y both -1 until placed. Screens left of or above the main one have negative places.</summary>
     public int X { get; set; } = -1;
     public int Y { get; set; } = -1;
+    /// <summary>It has a place of its own (<see cref="X"/>, <see cref="Y"/>).</summary>
+    [JsonIgnore]
+    public bool Placed => X != -1 || Y != -1;
     public int Width { get; set; } = 420;
     public int Height { get; set; } = 300;
     /// <summary>0.1..1, applied when the window is drawn (costs nothing extra).</summary>

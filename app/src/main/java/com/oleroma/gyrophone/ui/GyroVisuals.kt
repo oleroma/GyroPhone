@@ -1381,8 +1381,8 @@ private class VisState {
         val rad = (Math.PI / 180).toFloat()
         // Simulate spread: how far off a shot lands now (radians, the gun's spread, bloomed).
         val spread = if (ks == null || !d.laserSpread) 0f else d.spreadOf(d.gun()).coerceIn(0f, 20f) * rad * (if (d.laserBloom) ks.bloom else 1f)
-        if (lt != null && ks != null && ks.shots != lt.hitShots) {
-            lt.hitShots = ks.shots
+        val shot = ks != null && ks.takeShot()
+        if (lt != null && ks != null && shot) {
             if (d.laserShotDraw && d.laserDraw && !held) {
                 val half = d.laserFireBrush.coerceIn(1, 20) * BRUSH_WIDTH / 2f * rad * (if (ks.pellets > 1) 0.5f else 1f)
                 for (i in 0 until ks.pellets) {

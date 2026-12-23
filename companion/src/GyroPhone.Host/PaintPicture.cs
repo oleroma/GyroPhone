@@ -476,16 +476,15 @@ public sealed class PaintPicture
             float gsum = Math.Max(gl, 0.004f);
             float gFired = Math.Clamp((glowFire[k00] * w00 + glowFire[k10] * w10 + glowFire[k01] * w01 + glowFire[k11] * w11) / 255f / gsum, 0f, 1f);
             float gAimed = Math.Clamp((glowAim[k00] * w00 + glowAim[k10] * w10 + glowAim[k01] * w01 + glowAim[k11] * w11) / 255f / gsum, 0f, 1f - gFired);
-            float br, bg, bb, ba;
+            // The colour of where it is; with colour by way, only for the share of the paint that has no way colour.
+            uint argb = p.Dir;
+            float br = (argb >> 16 & 0xFF) / 255f, bg = (argb >> 8 & 0xFF) / 255f, bb = (argb & 0xFF) / 255f, ba = (argb >> 24) / 255f;
             if (_way is { } way)
             {
                 float Ch(int sh) => ((way[k00] >> sh & 0xFF) * w00 + (way[k10] >> sh & 0xFF) * w10 + (way[k01] >> sh & 0xFF) * w01 + (way[k11] >> sh & 0xFF) * w11) / 255f / cs;
-                br = Math.Min(Ch(16), 1f); bg = Math.Min(Ch(8), 1f); bb = Math.Min(Ch(0), 1f); ba = _moveAlpha;
-            }
-            else
-            {
-                uint argb = p.Dir;
-                br = (argb >> 16 & 0xFF) / 255f; bg = (argb >> 8 & 0xFF) / 255f; bb = (argb & 0xFF) / 255f; ba = (argb >> 24) / 255f;
+                float rest = 1f - Math.Min(Ch(24), 1f);
+                br = Math.Min(Ch(16) + br * rest, 1f); bg = Math.Min(Ch(8) + bg * rest, 1f); bb = Math.Min(Ch(0) + bb * rest, 1f);
+                ba = _moveAlpha + (ba - _moveAlpha) * rest;
             }
             float kb = p.Kb;
             float fr = (_fR + _fdR * kb) / 255f, fg = (_fG + _fdG * kb) / 255f;

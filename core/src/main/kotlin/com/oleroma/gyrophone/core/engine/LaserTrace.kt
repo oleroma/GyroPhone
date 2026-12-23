@@ -228,10 +228,12 @@ class LaserTrace {
         val pressed = held && !wasHeld
         wasHeld = held
         val snake = snakeDeg > 0f
-        if (!draw && paintUsed) clearPaint() // Draw off wipes the paint (a snake goes on)
+        // Draw each shot's hits count as paint: they can be there with nothing else painted.
+        val painted = paintUsed || hitCount > 0
+        if (!draw && painted) clearPaint() // Draw off wipes the paint (a snake goes on)
         if (!(draw || snake) && (strokes.count > 0 || paintUsed)) clear()
         // A ratchet press: the paint and the Snake each as set (without Snake the strokes aren't shown: they go with the paint).
-        if (pressed && style.clearOnPress && (paintUsed || !snake && strokes.count > 0)) { clearPaint(); if (!snake) clearStrokes() }
+        if (pressed && style.clearOnPress && (painted || !snake && strokes.count > 0)) { clearPaint(); if (!snake) clearStrokes() }
         if (pressed && style.clearSnakeOnPress && snake && strokes.count > 0) clearStrokes()
         if (snake && zip != null) zipBack(nowMs, pressed, zip) else { zipping = false; zipWants = false }
         val l = sqrt(x * x + y * y + z * z)
@@ -294,8 +296,9 @@ class LaserTrace {
      * so a held ratchet (a still pose) doesn't stop it.
      */
     private fun zipBack(nowMs: Long, pressed: Boolean, zip: Zip) {
+        // Samples are fed with their own times, a little behind the clock's: time already counted isn't counted again.
         val step = (nowMs - zipMs).coerceIn(0L, 100L)
-        zipMs = nowMs
+        zipMs = maxOf(zipMs, nowMs)
         if (strokes.count < 2) {
             zipping = false
             zipWants = false
@@ -369,6 +372,7 @@ class LaserTrace {
         paintLock.withLock { jobs.clear(); paint?.clear() }
         paintUsed = false
         hitCount = 0
+        hitNext = 0
         version++
     }
 
@@ -379,9 +383,6 @@ class LaserTrace {
     var hitCount = 0
         private set
     private var hitNext = 0
-
-    /** The last shot ([CrosshairKick.State.shots]) marked. */
-    var hitShots = 0L
 
     /** Marks a hit at ([x], [y], [z]) (any length), [halfRad] radians round. */
     fun addHit(x: Float, y: Float, z: Float, halfRad: Float) {

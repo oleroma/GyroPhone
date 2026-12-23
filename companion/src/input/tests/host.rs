@@ -945,6 +945,22 @@ fn retry_driver_says_why_not_or_takes_the_new_pad() {
 }
 
 #[test]
+fn retry_driver_says_vigembus_is_missing_when_only_the_dualsense_works() {
+    let rig = Rig::new();
+    *rig.pads_error.lock().unwrap() = Some("ViGEmBus is not installed".to_string());
+    rig.pad.set(|p| {
+        p.driver_ok = false;
+        p.dual_sense_ok = true;
+    });
+    let r = rig.start();
+    let (c, _) = r.companion(1);
+    assert_eq!(json!("ViGEmBus is not installed"), c.call("RetryDriver", json!([])));
+    assert_eq!(0, rig.logged("gamepad driver found"));
+    let s = r.status(&c, |s| s["padError"] == json!("ViGEmBus is not installed"));
+    assert_eq!(json!(true), s["snapshot"]["dualSenseOk"]);
+}
+
+#[test]
 fn the_usb_cable_switch_reaches_the_link_and_the_settings() {
     let rig = Rig::new();
     rig.write_settings(|s| s.usb_direct = true);

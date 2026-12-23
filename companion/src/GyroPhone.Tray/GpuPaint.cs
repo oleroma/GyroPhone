@@ -324,6 +324,7 @@ internal static class GpuPaint
                 if (gpu.D3D.FeatureLevel < FeatureLevel.Level_11_0) throw new NotSupportedException("feature level");
                 kit = MakeKit(gpu.D3D);
                 Kits.Add(gpu, kit);
+                gpu.Own(kit);
                 Status = "paint on GPU";
                 return kit;
             }
@@ -697,19 +698,16 @@ internal static class GpuPaint
             float gAimed = clamp(GlowAimMap.SampleLevel(Smooth, uv, 0) / gs, 0.0, 1.0 - gFired);
             // The point in the scene's frame: what its colour goes by.
             float3 g = float3(dot(SceneX.xyz, p), dot(SceneY.xyz, p), dot(SceneZ.xyz, p));
-            float4 base;
+            float4 mid = (Moves[0] + Moves[1] + Moves[2] + Moves[3] + Moves[4] + Moves[5]) / 6.0;
+            float3 n = abs(g);
+            float4 base = saturate(mid + n.x * ((g.x >= 0.0 ? Moves[0] : Moves[1]) - mid)
+                + n.y * ((g.y >= 0.0 ? Moves[2] : Moves[3]) - mid)
+                + n.z * ((g.z >= 0.0 ? Moves[4] : Moves[5]) - mid));
             if (WayMode > 0.5)
             {
-                base = float4(min(WayMap.SampleLevel(Smooth, uv, 0).rgb / cs, 1.0), WayAlpha);
-            }
-            else
-            {
-                float4 mid = (Moves[0] + Moves[1] + Moves[2] + Moves[3] + Moves[4] + Moves[5]) / 6.0;
-                float3 n = abs(g);
-                base = mid + n.x * ((g.x >= 0.0 ? Moves[0] : Moves[1]) - mid)
-                    + n.y * ((g.y >= 0.0 ? Moves[2] : Moves[3]) - mid)
-                    + n.z * ((g.z >= 0.0 ? Moves[4] : Moves[5]) - mid);
-                base = saturate(base);
+                // The colour of where it is only for the share of the paint that has no way colour.
+                float4 way = min(WayMap.SampleLevel(Smooth, uv, 0) / cs, 1.0);
+                base = float4(min(way.rgb + base.rgb * (1.0 - way.a), 1.0), lerp(base.a, WayAlpha, way.a));
             }
             float kb = saturate((1.0 + g.z) / 2.0);
             float4 fc = lerp(FireAhead, FireBehind, kb);

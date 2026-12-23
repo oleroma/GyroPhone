@@ -294,10 +294,12 @@ public sealed class LaserTrace
     /// <summary>Draw off wipes the paint (a Snake goes on); a ratchet <paramref name="pressed"/> clears the paint and the Snake each as set.</summary>
     private void ClearAsSet(Style style, bool pressed, bool snake)
     {
-        if (!style.Draw && _paintUsed) ClearPaint();
+        // Draw each shot's hits count as paint: they can be there with nothing else painted.
+        bool painted = _paintUsed || HitCount > 0;
+        if (!style.Draw && painted) ClearPaint();
         if (!(style.Draw || snake) && (Strokes.Count > 0 || _paintUsed)) Clear();
         // (Without Snake the strokes aren't shown: they go with the paint.)
-        if (pressed && style.ClearOnPress && (_paintUsed || !snake && Strokes.Count > 0)) { ClearPaint(); if (!snake) ClearStrokes(); }
+        if (pressed && style.ClearOnPress && (painted || !snake && Strokes.Count > 0)) { ClearPaint(); if (!snake) ClearStrokes(); }
         if (pressed && style.ClearSnakeOnPress && snake && Strokes.Count > 0) ClearStrokes();
     }
 
@@ -339,8 +341,9 @@ public sealed class LaserTrace
     /// </summary>
     private void ZipBack(long nowMs, bool pressed, Zip zip)
     {
+        // Samples are fed with their own times, a little behind the clock's: time already counted isn't counted again.
         long step = Math.Clamp(nowMs - _zipMs, 0L, 100L);
-        _zipMs = nowMs;
+        _zipMs = Math.Max(_zipMs, nowMs);
         if (Strokes.Count < 2)
         {
             _zipping = false;

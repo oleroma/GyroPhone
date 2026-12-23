@@ -12,6 +12,8 @@ namespace GyroPhone.Tray;
 /// reads parts of itself by path while it runs, which is why it must never be renamed or replaced under a
 /// running instance. The path never changes, so the firewall rule and the Start with Windows entry stay
 /// valid, and settings and pairing live in %APPDATA%\GyroPhone. Local builds (no CI version) never update.
+/// Running as administrator it only says that a build waits: any program of this user can write the .new file,
+/// so it isn't trusted with admin rights.
 /// Runs on the UI thread.
 /// </summary>
 internal sealed class CompanionUpdater : IDisposable
@@ -34,8 +36,16 @@ internal sealed class CompanionUpdater : IDisposable
     /// <summary>The .new build (<see cref="UpdateFinisher.StampOf"/>) a failed update came back from: not tried again until reinstalled.</summary>
     private string? _failedStamp;
 
-    /// <summary>The newer build next to this exe that this instance is about to restart into, or null.</summary>
+    /// <summary>The newer build next to this exe, or null: this instance is about to restart into it, unless <see cref="Waits"/>.</summary>
     public string? Pending { get; private set; }
+
+    /// <summary>A newer build waits until the companion runs without administrator rights.</summary>
+    public bool Waits => Pending != null && _admin;
+
+    /// <summary><see cref="Pending"/> in a few words, for the version lines.</summary>
+    public string? PendingText => Pending == null ? null : _admin ? $"update to {Pending} waits" : $"restarting into {Pending}";
+
+    private readonly bool _admin = GyroPhone.Windows.ElevationProbe.IsSelfElevated;
 
     public event Action? Changed;
 
@@ -66,14 +76,8 @@ internal sealed class CompanionUpdater : IDisposable
             _log($"self-restart off: {_version} is not a CI build");
             return;
         }
-        if (GyroPhone.Windows.ElevationProbe.IsSelfElevated)
-        {
-            // The folder is writable by any program of this user, so the .new file there is not trusted with
-            // admin rights: the update waits until the companion runs without them again.
-            _log("self-restart off: running as administrator");
-            return;
-        }
-        _log($"self-restart on: {_version} watches {_newPath}");
+        _log(_admin ? $"self-restart off: running as administrator; {_version} watches {_newPath} to say when an update waits"
+            : $"self-restart on: {_version} watches {_newPath}");
         if (_failedStamp != null) _log($"update to {_failedStamp} failed; not retrying it until it is installed again");
         _timer.Start();
         WatchFolder();
@@ -86,7 +90,7 @@ internal sealed class CompanionUpdater : IDisposable
     public void TryRestart()
     {
         var pending = Pending;
-        if (pending == null || _restarting || _disposed) return;
+        if (pending == null || _admin || _restarting || _disposed) return;
         _restarting = true;
         _timer.Stop();
         _log($"new build {pending} at {_newPath}, restarting");
@@ -120,7 +124,7 @@ internal sealed class CompanionUpdater : IDisposable
 
     private void Tick(bool restart = true)
     {
-        if (File.Exists(_oldPath)) TryDelete(_oldPath); // left by builds that swapped the running exe
+        if (!_admin && File.Exists(_oldPath)) TryDelete(_oldPath); // left by builds that swapped the running exe
         string? onDisk = NewVersion();
         if (onDisk != _lastNew)
         {
@@ -129,7 +133,7 @@ internal sealed class CompanionUpdater : IDisposable
         }
         if (onDisk != null && string.Equals(onDisk, _version, StringComparison.OrdinalIgnoreCase))
         {
-            TryDelete(_newPath); // the finisher this build came from; it may still be exiting
+            if (!_admin) TryDelete(_newPath); // the finisher this build came from; it may still be exiting
             onDisk = null;
         }
         string? pending = UpdateInfo.IsReplaced(_version, onDisk)
@@ -137,7 +141,7 @@ internal sealed class CompanionUpdater : IDisposable
         if (pending != Pending)
         {
             Pending = pending;
-            if (pending != null) _log($"new build {pending} installed, restarting");
+            if (pending != null) _log($"new build {pending} installed, {(_admin ? "waiting until this runs without administrator rights" : "restarting")}");
             Changed?.Invoke();
         }
         if (restart) TryRestart();

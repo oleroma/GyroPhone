@@ -235,9 +235,15 @@ internal sealed class ConnectionPage : Page
             : s.AnyDatagramSeen ? "Public, but the phone gets through."
             : "Public: Windows may block the phone. Set this network to Private if it can't connect.",
             publicBlocks);
-        Set(_firewall, v.FirewallOk,
-            v.FirewallOk switch { true => "GyroPhone is allowed through the firewall.", false => "No firewall rule: Windows may block the phone.", null => "Checking…" },
-            v.FirewallOk == false);
+        Set(_firewall, v.Firewall switch { FirewallState.Allowed => true, FirewallState.Missing => false, _ => null },
+            v.Firewall switch
+            {
+                FirewallState.Allowed => "GyroPhone is allowed through the firewall.",
+                FirewallState.PrivateOnly => "GyroPhone is allowed on Private networks. This one is Public.",
+                FirewallState.Missing => "No firewall rule: Windows may block the phone.",
+                _ => "Checking…",
+            },
+            v.Firewall == FirewallState.Missing);
         Set(_usbRule, v.UsbRuleOk,
             v.UsbRuleOk switch { true => "Allowed: the phone works over a tethering cable.", false => "Not allowed yet: needed for USB tethering.", null => "Checking…" },
             v.UsbRuleOk == false);
@@ -307,6 +313,6 @@ internal sealed class AppPage : Page
         Parts.SetChecked(_pressNotice, v.PressKeyNotice);
         _pressNotice.IsEnabled = v.PressKeyListen;
         _trayClick.Set(v.TrayClick);
-        _version.Text = v.UpdatePending is { } p ? $"{v.Version} · restarting into {p}" : v.Version;
+        _version.Text = v.UpdatePending is { } p ? $"{v.Version} · {p}" : v.Version;
     }
 }

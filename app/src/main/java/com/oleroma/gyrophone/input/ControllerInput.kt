@@ -126,7 +126,10 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
             src.pushed.fill(0)
             engine.deviceRemoved(src.pad.id)
         }
-        for (i in 0 until mice.size()) engine.deviceRemoved(mice.valueAt(i).id)
+        for (i in 0 until mice.size()) {
+            engine.deviceRemoved(mice.valueAt(i).id)
+            runtime.restDetector.released(mice.valueAt(i).id, System.nanoTime())
+        }
         engine.deviceRemoved(PHONE_PAD.id)
         // The PC overlay's controller shows a USB pad read directly as it still is: its buttons stay drawn held.
         if (!runtime.usbPads.holdsAny) runtime.wifi.overlay.clearPad()
@@ -435,7 +438,7 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
     /**
      * An event of the mouse the pad captured (View.requestPointerCapture while the workspace maps
      * a mouse): its buttons and wheel notches go to the engine as the mouse's keys, its movement
-     * through MappingEngine.mouseMove. Returns true if consumed.
+     * through MappingEngine.mouseMove. All of it is input for "Fade when phone rests". Returns true if consumed.
      */
     fun onCapturedPointerEvent(event: MotionEvent): Boolean {
         val device = event.device ?: return false
@@ -450,7 +453,10 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
                 for (h in 0 until event.historySize) {
                     dx += event.getHistoricalX(h); dy += event.getHistoricalY(h)
                 }
-                if (dx != 0f || dy != 0f) engine.mouseMove(pad, dx, dy)
+                if (dx != 0f || dy != 0f) {
+                    engine.mouseMove(pad, dx, dy)
+                    runtime.restDetector.moved(System.nanoTime())
+                }
             }
             MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> {
                 runtime.wifi.pressStamp.note(event.eventTimeNanos)
@@ -462,11 +468,14 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
                     MotionEvent.BUTTON_FORWARD -> AndroidKey.MOUSE_FORWARD
                     else -> return true
                 }
-                engine.setKey(pad, key, event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS)
+                val down = event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
+                engine.setKey(pad, key, down)
+                runtime.restDetector.key(key, down, System.nanoTime(), pad.id)
             }
             MotionEvent.ACTION_SCROLL -> {
                 notches(pad, 0, event.getAxisValue(MotionEvent.AXIS_VSCROLL), AndroidKey.MOUSE_WHEEL_UP, AndroidKey.MOUSE_WHEEL_DOWN)
                 notches(pad, 1, event.getAxisValue(MotionEvent.AXIS_HSCROLL), AndroidKey.MOUSE_WHEEL_RIGHT, AndroidKey.MOUSE_WHEEL_LEFT)
+                runtime.restDetector.moved(System.nanoTime())
             }
         }
         return true
@@ -490,7 +499,10 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
         // Releases whatever that device held, then drops it from the attached list.
         runtime.engine.deviceRemoved(deviceId)
         sources.remove(deviceId)
-        mice.get(deviceId)?.let { runtime.engine.deviceRemoved(it.id) }
+        mice.get(deviceId)?.let {
+            runtime.engine.deviceRemoved(it.id)
+            runtime.restDetector.released(it.id, System.nanoTime())
+        }
         mice.remove(deviceId)
         refresh()
     }

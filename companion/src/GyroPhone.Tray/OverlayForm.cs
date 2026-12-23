@@ -158,7 +158,7 @@ internal sealed class OverlayForm : Form
         MinimumSize = new Size(120, 90);
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
         var size = new Size(Math.Max(120, s.Width), Math.Max(90, s.Height));
-        var at = s.X >= 0 && s.Y >= 0 ? new Point(s.X, s.Y) : new Point(area.Right - size.Width - 24, area.Bottom - size.Height - 24);
+        var at = s.Placed ? new Point(s.X, s.Y) : new Point(area.Right - size.Width - 24, area.Bottom - size.Height - 24);
         // Back on a screen if the one it was on is gone.
         if (!Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(new Rectangle(at, size))))
             at = new Point(area.Right - size.Width - 24, area.Bottom - size.Height - 24);
@@ -1499,6 +1499,8 @@ internal sealed class OverlayForm : Form
                 _hwnd = IntPtr.Zero;
                 _surface?.Dispose();
                 _surface = null;
+                // The pointer's paint first: it holds the device the surface may be the last to let go of.
+                GpuPaint.Idle(_laser);
                 _gpuSurface?.Dispose();
                 _gpuSurface = null;
                 foreach (var f in _fonts.Values) f.Dispose();

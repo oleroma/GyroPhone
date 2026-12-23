@@ -181,7 +181,7 @@ public sealed class MainWindow : Window
         try
         {
             var v = _app.View();
-            _version.Text = v.UpdatePending is { } p ? $"{v.Version}\nRestarting into {p}…" : v.Version;
+            _version.Text = v.UpdatePending is { } p ? $"{v.Version}\n{char.ToUpperInvariant(p[0])}{p[1..]}" : v.Version;
             // Only the page on screen: nothing is measured for a page that isn't.
             if (_pages[_lastPage].Page is { } page) page.Refresh(v);
         }

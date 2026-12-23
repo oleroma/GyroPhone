@@ -72,6 +72,36 @@ class RestDetectorTest {
     }
 
     @Test
+    fun aUsbPadOrACapturedMouseInUseDoesNotRest() {
+        val r = RestDetector()
+        var t = run(r, 0, 3100)
+        assertTrue(r.resting("phone", t))
+        // Two pads: one centred doesn't say the other is.
+        r.sticks(true, t, source = 1)
+        r.sticks(false, t, source = 2)
+        t = run(r, t, 3100)
+        assertFalse(r.resting("phone", t))
+        r.sticks(false, t, source = 1)
+        t = run(r, t, 3100)
+        assertTrue(r.resting("phone", t))
+        // The same button on both: one let go, the other still held; then unplugged.
+        r.key(96, true, t, source = 1)
+        r.key(96, true, t, source = 2)
+        r.key(96, false, t, source = 2)
+        t = run(r, t, 3100)
+        assertFalse(r.resting("phone", t))
+        r.released(1, t)
+        assertFalse(r.resting("phone", t))
+        t = run(r, t, 3100)
+        assertTrue(r.resting("phone", t))
+        // A mouse moved: awake for the quiet time.
+        r.moved(t)
+        assertFalse(r.resting("phone", t))
+        t = run(r, t, 3100)
+        assertTrue(r.resting("phone", t))
+    }
+
+    @Test
     fun fadesDownOverTimeAndBackAtOnce() {
         val s = RestFade(fadeTo = 0.3f, fadeMs = 500)
         var f = 1f

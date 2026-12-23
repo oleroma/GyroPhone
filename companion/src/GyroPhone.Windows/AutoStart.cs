@@ -6,14 +6,34 @@ namespace GyroPhone.Windows;
 public static class AutoStart
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    // Where Task Manager's Startup page (and Settings > Apps > Startup) keeps its switch for each Run entry.
+    private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     public const string ValueName = "GyroPhoneCompanion";
 
     private static string Command(string exePath, string? args) => args == null ? $"\"{exePath}\"" : $"\"{exePath}\" {args}";
 
-    /// <summary>True when the Run entry exists and points at this executable.</summary>
-    public static bool IsEnabled(string exePath) => IsEnabled(ValueName, exePath, null);
+    /// <summary>True when the Run entry exists, points at this executable and isn't turned off in Task Manager.</summary>
+    public static bool IsEnabled(string exePath) => IsEnabled(ValueName, exePath, null) && !TurnedOffInWindows(ValueName);
 
-    public static void Set(bool enabled, string exePath) => Set(ValueName, enabled, exePath, null);
+    /// <summary>The switch, used by hand: turning it on also undoes Task Manager's off.</summary>
+    public static void Set(bool enabled, string exePath)
+    {
+        Set(ValueName, enabled, exePath, null);
+        using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: true);
+        approved?.DeleteValue(ValueName, throwOnMissingValue: false);
+    }
+
+    /// <summary>Points the Run entry at this executable again (it may have moved); whether Task Manager has it off stays as it is.</summary>
+    public static void Refresh(string exePath) => Set(ValueName, true, exePath, null);
+
+    private static bool TurnedOffInWindows(string valueName)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: false);
+        return IsOff(key?.GetValue(valueName) as byte[]);
+    }
+
+    /// <summary>Windows' note of a startup switch: 12 bytes, the first one odd (3) when it is off and even (2, 6) when on; none while never switched.</summary>
+    public static bool IsOff(byte[]? approved) => approved is { Length: > 0 } && (approved[0] & 1) != 0;
 
     public static bool IsEnabled(string valueName, string exePath, string? args)
     {

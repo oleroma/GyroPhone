@@ -212,12 +212,7 @@ public sealed class OverlayKeysReader
         }
         if (!ReferenceEquals(table, _table))
         {
-            _table = table;
-            int n = table.Keys.Count + table.Touch.Count;
-            _down = new bool[n]; _shortUp = new bool[n]; _toggled = new bool[n]; _was = new bool[n];
-            _downAt = new long[n]; _upAt = new long[n]; _pulseUntil = new long[n];
-            for (int i = 0; i < n; i++) _upAt[i] = long.MinValue / 2;
-            _settled = false;
+            TakeTable(table);
         }
         // Nothing changed since the last read and nothing waits on time: the same view, made again for nothing.
         if (_settled && _view != null && shown == _lastShown && SameInputs(f)) return _view;
@@ -339,6 +334,42 @@ public sealed class OverlayKeysReader
         if (_view != null && _view.Equals(view)) return _view;
         return _view = view;
     }
+
+    /// <summary>
+    /// Goes on with <paramref name="table"/>. The phone sends it whole again when any text or tuning in it changes: a mapping
+    /// that is still there keeps what it was doing (a Toggle that is on, a press held).
+    /// </summary>
+    private void TakeTable(OverlayKeys table)
+    {
+        var kept = new Dictionary<object, Queue<int>>();
+        if (_table is { } old)
+            for (int i = 0; i < _down.Length; i++)
+            {
+                var id = Mapping(old, i);
+                if (!kept.TryGetValue(id, out var at)) kept[id] = at = new Queue<int>();
+                at.Enqueue(i);
+            }
+        var (down, shortUp, toggled, was) = (_down, _shortUp, _toggled, _was);
+        var (downAt, upAt, pulseUntil) = (_downAt, _upAt, _pulseUntil);
+        _table = table;
+        int n = table.Keys.Count + table.Touch.Count;
+        _down = new bool[n]; _shortUp = new bool[n]; _toggled = new bool[n]; _was = new bool[n];
+        _downAt = new long[n]; _upAt = new long[n]; _pulseUntil = new long[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (!kept.TryGetValue(Mapping(table, i), out var at) || !at.TryDequeue(out int k))
+            {
+                _upAt[i] = long.MinValue / 2;
+                continue;
+            }
+            _down[i] = down[k]; _shortUp[i] = shortUp[k]; _toggled[i] = toggled[k]; _was[i] = was[k];
+            _downAt[i] = downAt[k]; _upAt[i] = upAt[k]; _pulseUntil[i] = pulseUntil[k];
+        }
+        _settled = false;
+    }
+
+    /// <summary>Mapping <paramref name="i"/> of <paramref name="t"/> as <see cref="Read"/> numbers them: the controller's, then the touch buttons'.</summary>
+    private static object Mapping(OverlayKeys t, int i) => i < t.Keys.Count ? t.Keys[i] : t.Touch[i - t.Keys.Count];
 
     /// <summary>Whether <paramref name="f"/>'s controller and touch state is what the last read was made from.</summary>
     private bool SameInputs(OverlayFrame f) =>

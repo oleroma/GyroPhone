@@ -38,6 +38,24 @@ public class SnakeZipTests
     }
 
     [Fact]
+    public void SamplesBehindTheClockDontSpeedItUp()
+    {
+        var zip = new LaserTrace.Zip(true, false, 0.4f, 50f);
+        var t = new LaserTrace();
+        Swept(t, zip);
+        float before = t.Strokes.BehindNewest(0);
+        float a = 60f * MathF.PI / 180f;
+        var style = new LaserTrace.Style { Draw = false, SnakeDeg = 180f, Zip = zip };
+        // A fast screen: each frame feeds a sample 10 ms old, then a newer one.
+        for (long ms = 605; ms <= 800; ms += 5)
+        {
+            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), ms - 10, false, style);
+            t.Add(MathF.Sin(a), 0f, -MathF.Cos(a), ms, false, style);
+        }
+        Assert.InRange(t.Strokes.BehindNewest(0), before - 11f, before - 9f);
+    }
+
+    [Fact]
     public void OnRatchetTheWholeSnakeGoesInThatLongWhileHeld()
     {
         var t = new LaserTrace();

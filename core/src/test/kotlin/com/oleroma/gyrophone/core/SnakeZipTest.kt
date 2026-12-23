@@ -37,6 +37,21 @@ class SnakeZipTest {
         assertEquals(1, t.strokes.count)
     }
 
+    @Test fun samplesBehindTheClockDontSpeedItUp() {
+        val t = LaserTrace()
+        val zip = LaserTrace.Zip(always = true, ratchet = false, seconds = 0.4f, speed = 50f)
+        swept(t, zip)
+        val before = t.strokes.behindNewest(0)
+        val a = Math.toRadians(60.0).toFloat()
+        val style = LaserTrace.Style(draw = false, snakeDeg = 180f, zip = zip)
+        for (ms in 605L..800L step 5) {
+            t.add(sin(a), 0f, -cos(a), ms - 10, held = false, style = style)
+            t.add(sin(a), 0f, -cos(a), ms, held = false, style = style)
+        }
+        val left = t.strokes.behindNewest(0)
+        assertTrue("left $left of $before", left in before - 11f..before - 9f)
+    }
+
     @Test fun onRatchetTheWholeSnakeGoesInThatLongWhileHeld() {
         val t = LaserTrace()
         val zip = LaserTrace.Zip(always = false, ratchet = true, seconds = 0.2f, speed = 360f)
