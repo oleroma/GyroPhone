@@ -68,6 +68,8 @@ const RUMBLE_OFF_REPEATS: i32 = 3;
 const ENDED_SID_QUIET_US: i64 = 1_000_000;
 /// How long a pad button pressed and released inside one receive burst stays visible to polling games.
 const PAD_EDGE_HOLD_US: i64 = 20_000;
+/// A trigger pulled at least this far (of 1023) counts as pressed: about where XInput's own threshold (30 of 255) is.
+const TRIGGER_PRESSED: u16 = 120;
 /// A broken pad bus is retried at 10 Hz, not per packet.
 const PAD_RETRY_US: i64 = 100_000;
 /// A pad lost underneath is plugged again after 1 s, then less often while that fails, up to every 10 s.
@@ -558,19 +560,22 @@ struct Inner {
     pad_frame_valid: bool,
     /// After a failed pad submit, the pad waits until then instead of failing on every packet.
     pad_retry_after_us: i64,
-    // Pad buttons and hat from a frame injected mid-burst, kept pressed until pad_hold_until_us.
-    pad_hold_buttons: u16,
-    pad_hold_hat: u8,
+    /// The report the pad has yet to take after refusing one.
+    pad_owed: PadOwed,
+    /// What is pressed in the last report the pad took.
+    pad_shown: PadPresses,
+    // Presses the pad showed too briefly or not at all, kept until pad_hold_until_us.
+    pad_hold: PadPresses,
     pad_hold_until_us: i64,
     /// The last pad submit carried held buttons the newest STATE no longer has.
     pad_held: bool,
     pad_merged: StateFrame,
-    // Raw pad buttons and hat of the last frame flush submitted, and when each was pressed: only a press younger
-    // than PAD_EDGE_HOLD_US is held, never a button held from long before.
-    last_pending_buttons: u16,
-    last_pending_hat: u8,
+    // What the last frame flush submitted pressed, and when each was pressed: only a press younger than
+    // PAD_EDGE_HOLD_US is held, never a button held from long before.
+    last_pending: PadPresses,
     pad_press_us: [i64; 16],
     hat_press_us: i64,
+    trigger_press_us: [i64; 2],
 
     paused: bool,
     locked: bool,
@@ -733,7 +738,8 @@ fn rumble_handler(free: &Arc<Free>) -> Arc<dyn Fn(u8, u8) + Send + Sync> {
 }
 
 /// Unplugs the retired sinks, then makes `pad` what is wanted. Returns what failed, for the log.
-fn pad_work(retired: &[Arc<dyn PadSink>], pad: &Arc<dyn PadSink>, want: u8) -> Option<String> {
+/// A pad that goes away takes its rumble with it: no game tells the driver to stop it any more.
+fn pad_work(retired: &[Arc<dyn PadSink>], pad: &Arc<dyn PadSink>, want: u8, free: &Free) -> Option<String> {
     let mut failed = None;
     for r in retired {
         if let Err(e) = r.unplug() {
@@ -744,7 +750,9 @@ fn pad_work(retired: &[Arc<dyn PadSink>], pad: &Arc<dyn PadSink>, want: u8) -> O
         if let Err(e) = pad.unplug() {
             failed = Some(format!("pad unplug failed: {e}"));
         }
+        free.stop_rumble();
     } else if pad.plugged() != want {
+        free.stop_rumble();
         match pad.plug(want) {
             Ok(true) => {}
             Ok(false) => failed = Some(format!("could not plug {} pad", mode_name(want))),
@@ -812,11 +820,82 @@ impl Free {
         self.keep_awake_wake.set();
         self.tick_wake.set();
     }
+
+    /// The pad is gone: the phone is told to stop vibrating as if the game had.
+    fn stop_rumble(&self) {
+        self.rumble_next.store(RUMBLE_DIRTY, Ordering::SeqCst);
+    }
 }
 
 /// Discrete input differs: what one injection per burst could lose (a press and its release).
 fn edges_differ(a: &StateFrame, b: &StateFrame) -> bool {
-    a.buttons != b.buttons || a.hat != b.hat || a.mouse_buttons != b.mouse_buttons || a.keys != b.keys
+    a.buttons != b.buttons
+        || a.hat != b.hat
+        || a.mouse_buttons != b.mouse_buttons
+        || a.keys != b.keys
+        || trigger_pressed(a.lt) != trigger_pressed(b.lt)
+        || trigger_pressed(a.rt) != trigger_pressed(b.rt)
+}
+
+fn trigger_pressed(v: u16) -> bool {
+    v >= TRIGGER_PRESSED
+}
+
+/// What became of a report given to the pad.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Submit {
+    Taken,
+    /// The driver refused this one report: the pad still shows the one before.
+    Refused,
+    /// The driver can't be reached.
+    Failed,
+}
+
+/// The report the pad has yet to take: it refused the last one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PadOwed {
+    Nothing,
+    /// The newest STATE's: the next flush sends it again, changed or not.
+    State,
+    /// The neutral one of a release: the watchdog sends it again.
+    Neutral,
+}
+
+/// What a frame presses on the pad: buttons, hat direction and pulled triggers (0: not pulled).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PadPresses {
+    buttons: u16,
+    hat: u8,
+    triggers: [u16; 2],
+}
+
+impl PadPresses {
+    const NONE: PadPresses = PadPresses { buttons: 0, hat: HAT_CENTER, triggers: [0; 2] };
+
+    fn of(f: &StateFrame) -> PadPresses {
+        let pulled = |v: u16| if trigger_pressed(v) { v } else { 0 };
+        PadPresses { buttons: f.buttons, hat: pad_mapper::hat_of(f), triggers: [pulled(f.lt), pulled(f.rt)] }
+    }
+
+    /// What is pressed here and not in `other`.
+    fn not_in(self, other: &PadPresses) -> PadPresses {
+        let trigger = |i: usize| if other.triggers[i] == 0 { self.triggers[i] } else { 0 };
+        PadPresses {
+            buttons: self.buttons & !other.buttons,
+            hat: if self.hat == other.hat { HAT_CENTER } else { self.hat },
+            triggers: [trigger(0), trigger(1)],
+        }
+    }
+
+    /// These and `more`; a hat direction or trigger pressed in both is `more`'s.
+    fn and(self, more: &PadPresses) -> PadPresses {
+        let trigger = |i: usize| if more.triggers[i] != 0 { more.triggers[i] } else { self.triggers[i] };
+        PadPresses {
+            buttons: self.buttons | more.buttons,
+            hat: if more.hat == HAT_CENTER { self.hat } else { more.hat },
+            triggers: [trigger(0), trigger(1)],
+        }
+    }
 }
 
 // =====================================================================================================================

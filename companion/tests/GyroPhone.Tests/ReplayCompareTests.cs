@@ -21,6 +21,10 @@ namespace GyroPhone.Tests;
 /// compares what comes out. After a wanted change, write the files again with GP_REPLAY_WRITE=1 and port the
 /// change to Rust until its test passes too.
 ///
+/// The Rust engine is the one in use and has fixes this one lacks, so the sessions keep clear of what they change:
+/// a trigger pressed or let go inside one burst (Rust shows it as it does a button), and a rumble still on when the
+/// pad is switched (Rust stops it on the phone).
+///
 /// Input lines:
 ///   mode n | paired idHex name keyHex | start us        (the header: settings, then the engine starts)
 ///   (the engine's random bytes and its pairing keys are fixed streams: see Random and PairKey)
@@ -162,6 +166,9 @@ public class ReplayCompareTests
         private readonly FakePcPad _pcPad = new();
         private readonly HostEngine _engine;
         private readonly OutputMode _mode;
+        /// <summary>The Rust engine's TRIGGER_PRESSED.</summary>
+        private const int TriggerPressed = 120;
+        private readonly bool _triggersPulled;
         private ulong _s;
         private uint _draws;
         private long _t = 1_000_000_000;
@@ -186,6 +193,7 @@ public class ReplayCompareTests
         {
             _s = seed * 0x9E3779B97F4A7C15UL + 1;
             _mode = mode;
+            _triggersPulled = seed != 2;
             var settings = new HostSettings { HostId = Hex.Range(0x10, 16), HostName = "DESKTOP-OLEX", OutputMode = mode };
             _l.In($"mode {(int)mode}");
             if (paired)
@@ -293,6 +301,12 @@ public class ReplayCompareTests
                   string.Join(',', _pcPad.Axes.Select(a => BitConverter.SingleToUInt32Bits(a))));
         }
 
+        private void Rumble(byte large, byte small)
+        {
+            _l.In($"rumble {large} {small}");
+            _l.RaiseRumble(large, small);
+        }
+
         // ---- the phone ----
 
         private void Hello(FakePhone phone)
@@ -316,8 +330,9 @@ public class ReplayCompareTests
             if (Chance(10)) f.MouseButtons ^= (byte)(1 << R(6));
             if (Chance(40)) { f.Lx = (short)R(-32768, 32767); f.Ly = (short)R(-32768, 32767); }
             if (Chance(40)) { f.Rx = (short)R(-32768, 32767); f.Ry = (short)R(-32768, 32767); }
-            if (Chance(20)) f.Lt = (ushort)R(0, 1100);
-            if (Chance(20)) f.Rt = (ushort)R(0, 1100);
+            // All pressed or all let go in one session: see the class.
+            f.Lt = Trigger(f.Lt);
+            f.Rt = Trigger(f.Rt);
             int keys = Chance(25) ? R(1, 3) : 0;
             for (int i = 0; i < keys; i++)
             {
@@ -330,6 +345,14 @@ public class ReplayCompareTests
             if (Chance(1)) { f.MouseTotalX += R(-200000, 200000); f.MouseTotalY = unchecked(f.MouseTotalY * 7 + int.MaxValue / 3); }
             if (Chance(5)) f.WheelTotal += R(-3, 3) * (Chance(50) ? 120 : R(1, 40));
             if (Chance(3)) f.HWheelTotal += R(-240, 240);
+        }
+
+        private ushort Trigger(ushort was)
+        {
+            int to = R(0, 1100);
+            bool move = Chance(20);
+            if (!_triggersPulled) return move ? (ushort)(to % TriggerPressed) : was;
+            return move || was == 0 ? (ushort)Math.Max(to, TriggerPressed) : was;
         }
 
         private void AddGyroSamples()
@@ -531,7 +554,7 @@ public class ReplayCompareTests
                     for (int i = 0; i < n; i++) Rx(_phone, _phone.Sealed(PacketType.Motion, Bytes(Wire.MotionPlain)), flush: false);
                     Flush();
                 }
-                else if (r < 895) { _l.In($"rumble {(byte)_s} {(byte)(_s >> 8)}"); _l.RaiseRumble((byte)_s, (byte)(_s >> 8)); }
+                else if (r < 895) Rumble((byte)_s, (byte)(_s >> 8));
                 else if (r < 905) PcPad();
                 else if (r < 915) Calls();
                 else if (r < 920) Rx(_phone, _phone.Discover((uint)Next()));
@@ -684,6 +707,7 @@ public class ReplayCompareTests
                     break;
                 case 4:
                     var mode = (OutputMode)R(0, 2);
+                    Rumble(0, 0);
                     Call("set_output_mode", ((int)mode).ToString(), () => _engine.SetOutputMode(mode));
                     break;
                 case 5:

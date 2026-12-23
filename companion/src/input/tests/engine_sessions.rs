@@ -538,6 +538,128 @@ fn pad_recovers_after_failure() {
 }
 
 #[test]
+fn a_report_the_pad_refused_is_sent_again_though_nothing_changed() {
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    h.pad.set(|p| p.refuse = 1);
+    state(&h, &mut phone, |f| {
+        f.buttons = 1;
+        f.lx = 20000;
+        f.rt = 1023;
+    });
+    assert_eq!(0, h.pad.x360().last().map_or(0, |f| f.buttons));
+    h.clock.advance_ms(2);
+    state(&h, &mut phone, |_| {}); // the phone's repeat, 2 ms later
+    let shown = *h.pad.x360().last().unwrap();
+    assert_eq!((xusb_buttons::A, 20000, 255), (shown.buttons, shown.lx, shown.rt));
+    // Taken: the next repeat submits nothing.
+    let frames = h.pad.x360().len();
+    state(&h, &mut phone, |_| {});
+    assert_eq!(frames, h.pad.x360().len());
+
+    // The release is refused too: it still lets go.
+    h.clock.advance_ms(100);
+    h.pad.set(|p| p.refuse = 1);
+    state(&h, &mut phone, |f| {
+        f.buttons = 0;
+        f.lx = 0;
+        f.rt = 0;
+    });
+    assert_eq!(xusb_buttons::A, h.pad.x360().last().unwrap().buttons);
+    state(&h, &mut phone, |_| {});
+    assert_eq!(X360Frame::NEUTRAL, *h.pad.x360().last().unwrap());
+}
+
+#[test]
+fn a_press_the_pad_refused_still_shows_after_its_release() {
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    h.pad.set(|p| p.refuse = 1);
+    state(&h, &mut phone, |f| {
+        f.buttons = 1;
+        f.lt = 1023;
+    });
+    h.clock.advance_ms(5);
+    state(&h, &mut phone, |f| {
+        f.buttons = 0;
+        f.lt = 0;
+    });
+    let shown = *h.pad.x360().last().unwrap();
+    assert_eq!((xusb_buttons::A, 255), (shown.buttons, shown.lt));
+    h.tick(wire::WATCHDOG_TICK_MS);
+    assert_eq!(X360Frame::NEUTRAL, *h.pad.x360().last().unwrap());
+}
+
+#[test]
+fn a_refused_release_at_the_sessions_end_is_sent_again() {
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    state(&h, &mut phone, |f| f.buttons = 1);
+    h.pad.set(|p| p.refuse = 1);
+    let bye = phone.bye(bye_reason::USER);
+    h.send(&phone, &bye);
+    assert_eq!(xusb_buttons::A, h.pad.x360().last().unwrap().buttons);
+    h.tick(wire::WATCHDOG_TICK_MS);
+    assert_eq!(X360Frame::NEUTRAL, *h.pad.x360().last().unwrap());
+}
+
+#[test]
+fn a_refused_motion_reading_lets_go_of_nothing() {
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.engine.set_output_mode(output_mode::DUALSHOCK4);
+    h.connect(&mut phone);
+    state(&h, &mut phone, |f| f.buttons = 1);
+    let held = *h.pad.ds4().last().unwrap();
+    h.pad.set(|p| p.refuse = 1);
+    state(&h, &mut phone, |f| f.lx = 9000);
+    state(&h, &mut phone, |_| {});
+    let shown = *h.pad.ds4().last().unwrap();
+    assert_eq!(held.buttons, shown.buttons);
+    assert_ne!(held.lx, shown.lx);
+}
+
+#[test]
+fn trigger_tap_inside_one_burst_still_shows() {
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    burst(&h, &mut phone, |f| {
+        f.lt = 1023;
+        f.rt = 800;
+    });
+    burst(&h, &mut phone, |f| {
+        f.lt = 0;
+        f.rt = 0;
+    });
+    h.flush();
+    let shown = *h.pad.x360().last().unwrap();
+    assert_eq!((255, mapping::pad_mapper::trigger_byte(800)), (shown.lt, shown.rt));
+    h.clock.advance_ms(5);
+    state(&h, &mut phone, |_| {});
+    assert_eq!(255, h.pad.x360().last().unwrap().lt);
+    h.tick(wire::WATCHDOG_TICK_MS);
+    assert_eq!(X360Frame::NEUTRAL, *h.pad.x360().last().unwrap());
+}
+
+#[test]
+fn a_moving_trigger_inside_one_burst_is_one_report() {
+    let h = Harness::new();
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    state(&h, &mut phone, |f| f.lt = 400);
+    let frames = h.pad.x360().len();
+    for v in [500, 600, 700] {
+        burst(&h, &mut phone, |f| f.lt = v);
+    }
+    h.flush();
+    assert_eq!(frames + 1, h.pad.x360().len());
+}
+
+#[test]
 fn motion_only_burst_injects_once() {
     let h = Harness::new();
     let mut phone = h.new_phone();
@@ -705,6 +827,32 @@ fn rumble_repeats_while_on_and_a_few_times_after_it_stops() {
     let all = rumbles(&h, &mut phone);
     assert_eq!(on + 1 + 3, all.len());
     assert!(all[on..].iter().all(|r| *r == motors(0, 0)));
+}
+
+#[test]
+fn rumble_stops_with_the_pad() {
+    // The pad is lost underneath, or the output is switched, while the game rumbles it.
+    for lost in [true, false] {
+        let h = Harness::new();
+        let mut phone = h.new_phone();
+        h.connect(&mut phone);
+        h.pad.raise_rumble(200, 50);
+        h.flush();
+        h.sender.clear();
+        h.clock.advance_ms(20);
+        if lost {
+            h.pad.set(|p| {
+                p.fail_with = Some("target not plugged in");
+                p.lose_on_fail = true;
+                p.plug_fails = true;
+            });
+            state(&h, &mut phone, |f| f.buttons = 1);
+        } else {
+            h.engine.set_output_mode(output_mode::DUALSHOCK4);
+        }
+        h.tick(wire::WATCHDOG_TICK_MS);
+        assert_eq!(Some(&motors(0, 0)), rumbles(&h, &mut phone).first(), "lost: {lost}");
+    }
 }
 
 #[test]

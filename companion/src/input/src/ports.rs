@@ -118,11 +118,12 @@ pub trait PadSink: Send + Sync {
     /// call failed.
     fn plug(&self, mode: u8) -> Result<bool, SinkError>;
     fn unplug(&self) -> Result<(), SinkError>;
-    /// Err: the report did not reach the driver (its handle is gone after a driver reset, say).
-    fn submit_x360(&self, frame: &X360Frame) -> Result<(), SinkError>;
+    /// Ok(false): the driver refused this one report; the pad is still there and shows the last one it took. Err: the
+    /// driver can't be reached (its handle is gone after a driver reset, say).
+    fn submit_x360(&self, frame: &X360Frame) -> Result<bool, SinkError>;
     /// The DualShock 4's (or DualSense's) whole report: buttons, sticks and triggers with its gyro and
-    /// accelerometer.
-    fn submit_ds4(&self, frame: &Ds4Frame, motion: &Ds4Motion) -> Result<(), SinkError>;
+    /// accelerometer. Answers as `submit_x360`.
+    fn submit_ds4(&self, frame: &Ds4Frame, motion: &Ds4Motion) -> Result<bool, SinkError>;
     /// Who to tell, from the driver's thread, when the game changes rumble (large, small motor). None: nobody.
     fn set_rumble_handler(&self, handler: Option<Arc<dyn Fn(u8, u8) + Send + Sync>>);
     /// The XInput slot (0..3) our plugged Xbox 360 pad took, -1 when none is plugged, `SLOT_UNKNOWN` while it is
@@ -148,11 +149,11 @@ impl PadSink for NullPadSink {
     fn unplug(&self) -> Result<(), SinkError> {
         Ok(())
     }
-    fn submit_x360(&self, _frame: &X360Frame) -> Result<(), SinkError> {
-        Ok(())
+    fn submit_x360(&self, _frame: &X360Frame) -> Result<bool, SinkError> {
+        Ok(true)
     }
-    fn submit_ds4(&self, _frame: &Ds4Frame, _motion: &Ds4Motion) -> Result<(), SinkError> {
-        Ok(())
+    fn submit_ds4(&self, _frame: &Ds4Frame, _motion: &Ds4Motion) -> Result<bool, SinkError> {
+        Ok(true)
     }
     fn set_rumble_handler(&self, _handler: Option<Arc<dyn Fn(u8, u8) + Send + Sync>>) {}
 }

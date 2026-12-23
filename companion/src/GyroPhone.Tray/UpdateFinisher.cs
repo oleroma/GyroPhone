@@ -67,9 +67,9 @@ internal static class UpdateFinisher
     }
 
     /// <summary>Starts the finisher from <paramref name="newPath"/>. False if it couldn't be started.</summary>
-    public static bool Launch(string newPath, bool tray, Action<string> log)
+    public static bool Launch(string newPath, bool tray, bool paused, Action<string> log)
     {
-        var args = $"{Arg} {Environment.ProcessId}{(tray ? " " + TrayArg : "")}";
+        var args = $"{Arg} {Environment.ProcessId}{(tray ? " " + TrayArg : "")}{Program.PausedArgIf(paused)}";
         try
         {
             using var p = Process.Start(new ProcessStartInfo(newPath, args)
@@ -127,7 +127,7 @@ internal static class UpdateFinisher
                     : $"update: couldn't replace {exe}; starting the old build again");
                 if (tray)
                 {
-                    Start(exe, moved ? $"{Program.RestartedArg} {Program.UpdatedArg}" : $"{Program.RestartedArg} {FailedArg}", log);
+                    Start(exe, $"{Program.RestartedArg} {(moved ? Program.UpdatedArg : FailedArg)}{Program.PausedArgIf(args.Contains(Program.PausedArg))}", log);
                 }
                 // Only with the new exe in place: the old build keeps the DLLs it came with. After the companion
                 // starts: it loads them only when it needs them.

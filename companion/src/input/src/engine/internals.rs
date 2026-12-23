@@ -158,14 +158,13 @@ impl Inner {
     pub(super) fn release_all_locked(&mut self) {
         self.has_pending = false;
         self.catch_up.clear();
-        self.pad_hold_buttons = 0;
-        self.pad_hold_hat = HAT_CENTER;
+        self.pad_hold = PadPresses::NONE;
         self.pad_hold_until_us = i64::MIN;
         self.pad_held = false;
-        self.last_pending_buttons = 0;
-        self.last_pending_hat = HAT_CENTER;
+        self.last_pending = PadPresses::NONE;
         self.pad_press_us = [i64::MIN; 16];
         self.hat_press_us = i64::MIN;
+        self.trigger_press_us = [i64::MIN; 2];
         let held = self.injected_keys;
         let held_mouse = self.injected_mouse;
         let mut delivered = true;
@@ -186,22 +185,30 @@ impl Inner {
             self.inject_failed();
         }
         // Pad to neutral but stay plugged.
-        match self.pad_out() {
-            output_mode::XBOX360 => {
-                if self.try_submit_x360(&X360Frame::NEUTRAL) {
-                    self.last_x360 = X360Frame::NEUTRAL;
-                    self.pad_frame_valid = true;
-                }
-            }
+        self.ds4_motion.reset();
+        self.submit_neutral();
+    }
+
+    /// Gives the pad a report with nothing pressed; the watchdog sends it again while the pad refuses it.
+    pub(super) fn submit_neutral(&mut self) {
+        self.pad_owed = PadOwed::Nothing;
+        let submit = match self.pad_out() {
+            output_mode::XBOX360 => self.try_submit_x360(&X360Frame::NEUTRAL),
             output_mode::DUALSHOCK4 | output_mode::DUALSENSE => {
-                self.ds4_motion.reset();
                 let m = self.ds4_motion.current();
-                if self.try_submit_ds4(&Ds4Frame::NEUTRAL, &m) {
-                    self.last_ds4 = Ds4Frame::NEUTRAL;
-                    self.pad_frame_valid = true;
-                }
+                self.try_submit_ds4(&Ds4Frame::NEUTRAL, &m)
             }
-            _ => {}
+            _ => return,
+        };
+        match submit {
+            Submit::Taken => {
+                self.last_x360 = X360Frame::NEUTRAL;
+                self.last_ds4 = Ds4Frame::NEUTRAL;
+                self.pad_shown = PadPresses::NONE;
+                self.pad_frame_valid = true;
+            }
+            Submit::Refused => self.pad_owed = PadOwed::Neutral,
+            Submit::Failed => {}
         }
     }
 
@@ -340,7 +347,7 @@ impl Inner {
             loop {
                 let retired = std::mem::take(&mut self.pad_retired);
                 let (pad, want) = (self.pad.clone(), self.pad_want);
-                if let Some(failed) = pad_work(&retired, &pad, want) {
+                if let Some(failed) = pad_work(&retired, &pad, want, &self.free) {
                     self.log(failed);
                 }
                 if want == self.pad_want && self.pad_retired.is_empty() {
@@ -353,10 +360,23 @@ impl Inner {
         }
     }
 
+    /// The wanted pad did not get plugged: the watchdog tries again, as for one lost underneath.
+    pub(super) fn retry_unplugged_pad(&mut self) {
+        if self.pad_lost || self.pad_want == output_mode::NONE || self.pad.plugged() == self.pad_want {
+            return;
+        }
+        self.pad_lost = true;
+        self.pad_replug_at_us = self.clock.now_us().saturating_add(PAD_REPLUG_US);
+        self.pad_replug_gap_us = PAD_REPLUG_US * 2;
+    }
+
     /// The pad is what was asked for. A live session's pad gets its current frame and the phone hears of it.
     pub(super) fn pad_job_done(&mut self, inline: bool) {
         self.pad_busy = false;
         self.pad_frame_valid = false;
+        self.pad_owed = PadOwed::Nothing;
+        self.pad_shown = PadPresses::NONE;
+        self.retry_unplugged_pad();
         self.free.pad_idle.set();
         if inline {
             return;

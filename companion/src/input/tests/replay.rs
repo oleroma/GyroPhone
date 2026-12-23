@@ -60,16 +60,16 @@ impl PadSink for Lines {
         *p = output_mode::NONE;
         Ok(())
     }
-    fn submit_x360(&self, f: &X360Frame) -> Result<(), SinkError> {
+    fn submit_x360(&self, f: &X360Frame) -> Result<bool, SinkError> {
         self.put(format!("x360 {},{},{},{},{},{},{}", f.buttons, f.lx, f.ly, f.rx, f.ry, f.lt, f.rt));
-        Ok(())
+        Ok(true)
     }
-    fn submit_ds4(&self, f: &Ds4Frame, m: &Ds4Motion) -> Result<(), SinkError> {
+    fn submit_ds4(&self, f: &Ds4Frame, m: &Ds4Motion) -> Result<bool, SinkError> {
         self.put(format!(
             "ds4 {},{},{},{},{},{},{},{},{} {},{},{},{},{},{},{}",
             f.buttons, f.special, f.hat, f.lx, f.ly, f.rx, f.ry, f.lt, f.rt, m.clock, m.gx, m.gy, m.gz, m.ax, m.ay, m.az
         ));
-        Ok(())
+        Ok(true)
     }
     fn set_rumble_handler(&self, handler: Option<Arc<dyn Fn(u8, u8) + Send + Sync>>) {
         *self.rumble.lock().unwrap() = handler;

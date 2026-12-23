@@ -163,14 +163,14 @@ impl DualSense {
         }
     }
 
-    fn submit(&self, f: &Ds4Frame, m: &Ds4Motion) -> Result<(), SinkError> {
+    fn submit(&self, f: &Ds4Frame, m: &Ds4Motion) -> Result<bool, SinkError> {
         if !self.plugged() {
-            return Ok(());
+            return Ok(true);
         }
         // Never waits behind a plug or unplug (the pad thread's): that report is simply not sent.
-        let Ok(mut s) = self.state.try_lock() else { return Ok(()) };
+        let Ok(mut s) = self.state.try_lock() else { return Ok(true) };
         let s = &mut *s;
-        let Some(h) = s.handle.as_ref() else { return Ok(()) };
+        let Some(h) = s.handle.as_ref() else { return Ok(true) };
         dualsense_report::build(&mut s.report, f, m);
         match control(h, PAD_SUBMIT, &s.report, &mut []) {
             Err(e) if is_gone(e) => {
@@ -181,7 +181,7 @@ impl DualSense {
                 }
                 Err("the DualSense pad is gone")
             }
-            _ => Ok(()),
+            r => Ok(r.is_ok()),
         }
     }
 }
@@ -547,24 +547,24 @@ impl ViGEm {
         }
     }
 
-    fn submitted(&self, r: Result<(), u32>) -> Result<(), SinkError> {
+    fn submitted(&self, r: Result<(), u32>) -> Result<bool, SinkError> {
         match r {
             Err(e) if is_gone(e) => {
                 self.lost();
                 Err("the pad is gone")
             }
-            // Any other failure is that one report's; the next carries the whole state again.
-            _ => Ok(()),
+            // Any other failure is that one report's: the engine sends the state again.
+            r => Ok(r.is_ok()),
         }
     }
 
-    fn submit_x360(&self, f: &X360Frame) -> Result<(), SinkError> {
+    fn submit_x360(&self, f: &X360Frame) -> Result<bool, SinkError> {
         if self.plugged() != output_mode::XBOX360 {
-            return Ok(());
+            return Ok(true);
         }
         let serial = self.serial.load(Ordering::Acquire);
         if serial == 0 {
-            return Ok(());
+            return Ok(true);
         }
         let s = lock(&self.submit);
         let mut report = XusbSubmit {
@@ -581,13 +581,13 @@ impl ViGEm {
         self.submitted(self.bus.call(VIGEM_XUSB_SUBMIT_REPORT, &mut report, false, &s.event))
     }
 
-    fn submit_ds4(&self, f: &Ds4Frame, m: &Ds4Motion) -> Result<(), SinkError> {
+    fn submit_ds4(&self, f: &Ds4Frame, m: &Ds4Motion) -> Result<bool, SinkError> {
         if self.plugged() != output_mode::DUALSHOCK4 {
-            return Ok(());
+            return Ok(true);
         }
         let serial = self.serial.load(Ordering::Acquire);
         if serial == 0 {
-            return Ok(());
+            return Ok(true);
         }
         let mut s = lock(&self.submit);
         let s = &mut *s;
@@ -609,7 +609,7 @@ impl ViGEm {
         let mut simple = [0u8; 9];
         simple.copy_from_slice(&s.ds4_full[..9]);
         if s.ds4_simple_last == Some(simple) {
-            return Ok(());
+            return Ok(true);
         }
         let mut report = Ds4Submit { size: std::mem::size_of::<Ds4Submit>() as u32, serial, report: simple, _pad: [0; 3] };
         let r = self.bus.call(VIGEM_DS4_SUBMIT_REPORT, &mut report, false, &s.event);
@@ -692,20 +692,20 @@ impl PadSink for Pads {
         Ok(())
     }
 
-    fn submit_x360(&self, frame: &X360Frame) -> Result<(), SinkError> {
+    fn submit_x360(&self, frame: &X360Frame) -> Result<bool, SinkError> {
         match &self.vigem {
             Some(v) => v.submit_x360(frame),
-            None => Ok(()),
+            None => Ok(true),
         }
     }
 
-    fn submit_ds4(&self, frame: &Ds4Frame, motion: &Ds4Motion) -> Result<(), SinkError> {
+    fn submit_ds4(&self, frame: &Ds4Frame, motion: &Ds4Motion) -> Result<bool, SinkError> {
         if let Some(d) = self.dual_sense.as_ref().filter(|d| d.plugged()) {
             return d.submit(frame, motion);
         }
         match &self.vigem {
             Some(v) => v.submit_ds4(frame, motion),
-            None => Ok(()),
+            None => Ok(true),
         }
     }
 

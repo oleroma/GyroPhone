@@ -731,9 +731,11 @@ impl Inner {
         }
     }
 
-    /// Records when each pad button and hat direction of the frame just submitted was pressed.
+    /// Records when each pad button, hat direction and trigger of the frame just submitted was pressed.
     pub(super) fn note_pad_presses(&mut self, now_us: i64) {
-        let mut pressed = self.pending.buttons & !self.last_pending_buttons;
+        let now = PadPresses::of(&self.pending);
+        let new = now.not_in(&self.last_pending);
+        let mut pressed = new.buttons;
         let mut i = 0;
         while pressed != 0 {
             if pressed & 1 != 0 {
@@ -742,60 +744,65 @@ impl Inner {
             i += 1;
             pressed >>= 1;
         }
-        let hat = pad_mapper::hat_of(&self.pending);
-        if hat != self.last_pending_hat && hat != HAT_CENTER {
+        if new.hat != HAT_CENTER {
             self.hat_press_us = now_us;
         }
-        self.last_pending_buttons = self.pending.buttons;
-        self.last_pending_hat = hat;
+        for i in 0..2 {
+            if new.triggers[i] != 0 {
+                self.trigger_press_us[i] = now_us;
+            }
+        }
+        self.last_pending = now;
     }
 
     /// The pending frame was just injected with a newer one right behind it. SendInput queues both edges, but a game
-    /// polling the pad would miss a button held for microseconds, so a button or hat direction pressed within the
-    /// last PAD_EDGE_HOLD_US that the newer frame drops stays pressed for PAD_EDGE_HOLD_US. Anything held longer
-    /// lets go at once.
+    /// polling the pad would miss a button held for microseconds, so a button, hat direction or trigger pressed
+    /// within the last PAD_EDGE_HOLD_US that the newer frame drops stays pressed for PAD_EDGE_HOLD_US. Anything held
+    /// longer lets go at once.
     pub(super) fn hold_pad_edge(&mut self, now_us: i64) {
         let recent = now_us.saturating_sub(PAD_EDGE_HOLD_US);
-        let mut released = self.pending.buttons & !self.rx_frame.buttons;
-        let mut fresh = 0u16;
-        let mut i = 0;
-        while released != 0 {
-            if released & 1 != 0 && self.pad_press_us[i] > recent {
-                fresh |= 1 << i;
+        let mut fresh = self.last_pending.not_in(&PadPresses::of(&self.rx_frame));
+        for i in 0..self.pad_press_us.len() {
+            if self.pad_press_us[i] <= recent {
+                fresh.buttons &= !(1 << i);
             }
-            i += 1;
-            released >>= 1;
         }
-        let mut hat = self.last_pending_hat;
-        if hat == pad_mapper::hat_of(&self.rx_frame) || self.hat_press_us <= recent {
-            hat = HAT_CENTER;
+        if self.hat_press_us <= recent {
+            fresh.hat = HAT_CENTER;
         }
-        if fresh == 0 && hat == HAT_CENTER {
+        for i in 0..2 {
+            if self.trigger_press_us[i] <= recent {
+                fresh.triggers[i] = 0;
+            }
+        }
+        self.hold_presses(fresh, now_us);
+    }
+
+    /// Keeps `fresh` pressed on the pad for PAD_EDGE_HOLD_US, whatever newer frames say.
+    fn hold_presses(&mut self, fresh: PadPresses, now_us: i64) {
+        if fresh == PadPresses::NONE {
             return;
         }
-        if now_us >= self.pad_hold_until_us {
-            self.pad_hold_buttons = 0;
-            self.pad_hold_hat = HAT_CENTER;
-        }
-        self.pad_hold_buttons |= fresh;
-        if hat != HAT_CENTER {
-            self.pad_hold_hat = hat;
-        }
+        let held = if now_us >= self.pad_hold_until_us { PadPresses::NONE } else { self.pad_hold };
+        self.pad_hold = held.and(&fresh);
         self.pad_hold_until_us = now_us.saturating_add(PAD_EDGE_HOLD_US);
     }
 
-    /// Gives the pad the pending frame (with any buttons still held from a burst), when it changed.
+    /// Gives the pad the pending frame (with any presses still held from a burst), when it changed or the pad
+    /// refused the last one.
     pub(super) fn submit_pad(&mut self, now_us: i64) {
         self.pad_held = false;
         let mut merged = false;
         if now_us < self.pad_hold_until_us {
             let s = &self.pending;
-            let buttons = s.buttons | self.pad_hold_buttons;
-            let hat = if pad_mapper::hat_of(s) == HAT_CENTER { self.pad_hold_hat } else { s.hat };
-            if buttons != s.buttons || hat != s.hat {
+            let now = PadPresses::of(s);
+            let all = self.pad_hold.and(&now);
+            if all != now {
                 self.pad_merged.clone_from(&self.pending);
-                self.pad_merged.buttons = buttons;
-                self.pad_merged.hat = hat;
+                self.pad_merged.buttons = all.buttons;
+                self.pad_merged.hat = all.hat;
+                self.pad_merged.lt = self.pending.lt.max(all.triggers[0]);
+                self.pad_merged.rt = self.pending.rt.max(all.triggers[1]);
                 merged = true;
                 self.pad_held = true;
             }
@@ -804,7 +811,9 @@ impl Inner {
             return;
         }
         let s = if merged { &self.pad_merged } else { &self.pending };
-        match self.pad_out() {
+        let presses = PadPresses::of(s);
+        let changed = !self.pad_frame_valid || self.pad_owed != PadOwed::Nothing;
+        let submit = match self.pad_out() {
             output_mode::XBOX360 => {
                 let x = pad_mapper::to_x360(s);
                 let dropped = s.buttons & pad_mapper::X360_DROPPED_BUTTONS != 0;
@@ -812,73 +821,77 @@ impl Inner {
                     self.logged_x360_dropped = true;
                     self.log("M1-M4/SHARE have no Xbox 360 button; dropped");
                 }
-                if self.pad_frame_valid && x == self.last_x360 {
+                if !changed && x == self.last_x360 {
                     return;
                 }
-                if !self.try_submit_x360(&x) {
-                    self.pad_retry_after_us = now_us.saturating_add(PAD_RETRY_US); // the next flush after it sends it again
-                    return;
+                let submit = self.try_submit_x360(&x);
+                if submit == Submit::Taken {
+                    self.last_x360 = x;
+                    if self.trace.enabled() {
+                        self.trace.on_x360(&x, now_us);
+                    }
                 }
-                self.last_x360 = x;
-                if self.trace.enabled() {
-                    self.trace.on_x360(&x, now_us);
-                }
-                self.pad_frame_valid = true;
+                submit
             }
             // The DualSense takes the same buttons, sticks and motion.
             output_mode::DUALSHOCK4 | output_mode::DUALSENSE => {
                 let f = pad_mapper::to_ds4(s);
-                if self.pad_frame_valid && f == self.last_ds4 {
+                if !changed && f == self.last_ds4 {
                     return;
                 }
                 let m = self.ds4_motion.current();
-                if !self.try_submit_ds4(&f, &m) {
-                    self.pad_retry_after_us = now_us.saturating_add(PAD_RETRY_US);
-                    return;
+                let submit = self.try_submit_ds4(&f, &m);
+                if submit == Submit::Taken {
+                    self.last_ds4 = f;
+                    if self.trace.enabled() {
+                        self.trace.on_ds4(&f, now_us);
+                    }
                 }
-                self.last_ds4 = f;
-                if self.trace.enabled() {
-                    self.trace.on_ds4(&f, now_us);
-                }
-                self.pad_frame_valid = true;
+                submit
             }
-            _ => {}
+            _ => return,
+        };
+        match submit {
+            Submit::Taken => {
+                self.pad_shown = presses;
+                self.pad_frame_valid = true;
+                self.pad_owed = PadOwed::Nothing;
+            }
+            // The next STATE (a repeat or keepalive at the latest) sends it again. A press let go by then still shows.
+            Submit::Refused => {
+                self.pad_owed = PadOwed::State;
+                self.hold_presses(presses.not_in(&self.pad_shown), now_us);
+            }
+            // The next flush after it sends it again.
+            Submit::Failed => self.pad_retry_after_us = now_us.saturating_add(PAD_RETRY_US),
         }
     }
 
     // A pad failure (bus handle gone after a driver reset, say) must never stop keyboard, mouse or a release.
-    pub(super) fn try_submit_x360(&mut self, f: &X360Frame) -> bool {
+    pub(super) fn try_submit_x360(&mut self, f: &X360Frame) -> Submit {
         let t0 = self.clock.now_us();
-        match self.pad.submit_x360(f) {
-            Ok(()) => {
-                self.pad_submitted(t0);
-                true
-            }
-            Err(e) => {
-                self.pad_failed(e);
-                false
-            }
-        }
+        let result = self.pad.submit_x360(f);
+        self.pad_submitted(result, t0)
     }
 
-    pub(super) fn try_submit_ds4(&mut self, f: &Ds4Frame, m: &Ds4Motion) -> bool {
+    pub(super) fn try_submit_ds4(&mut self, f: &Ds4Frame, m: &Ds4Motion) -> Submit {
         let t0 = self.clock.now_us();
-        match self.pad.submit_ds4(f, m) {
-            Ok(()) => {
-                self.pad_submitted(t0);
-                true
-            }
-            Err(e) => {
-                self.pad_failed(e);
-                false
-            }
-        }
+        let result = self.pad.submit_ds4(f, m);
+        self.pad_submitted(result, t0)
     }
 
-    pub(super) fn pad_submitted(&mut self, t0: i64) {
+    fn pad_submitted(&mut self, result: Result<bool, SinkError>, t0: i64) -> Submit {
+        let taken = match result {
+            Ok(taken) => taken,
+            Err(e) => {
+                self.pad_failed(e);
+                return Submit::Failed;
+            }
+        };
         let took = self.clock.now_us().saturating_sub(t0).max(0);
         self.hand_off.pad_us = self.hand_off.pad_us.saturating_add(took);
         self.logged_pad_failure = false;
+        if taken { Submit::Taken } else { Submit::Refused }
     }
 
     /// MOTION: each new sample goes to the DualShock 4 or DualSense as its own report, with the buttons and sticks it
@@ -905,7 +918,8 @@ impl Inner {
         let f = if self.pad_frame_valid { self.last_ds4 } else { Ds4Frame::NEUTRAL };
         for i in 0..n.min(motion::MAX_SAMPLES) {
             let m = self.motion_out[i];
-            if !self.try_submit_ds4(&f, &m) {
+            // A refused reading is just skipped: the next one is newer.
+            if self.try_submit_ds4(&f, &m) == Submit::Failed {
                 return;
             }
         }
@@ -916,6 +930,7 @@ impl Inner {
         self.pad_frame_valid = false;
         // The sink says the pad is gone: plugging again blocks in the driver, so the watchdog has the pad thread do it.
         if !self.pad_lost && !self.pad_busy && self.pad_want != output_mode::NONE && self.pad.plugged() == output_mode::NONE {
+            self.free.stop_rumble();
             self.pad_lost = true;
             self.pad_replug_at_us = i64::MIN;
             self.pad_replug_gap_us = PAD_REPLUG_US;

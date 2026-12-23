@@ -41,6 +41,12 @@ internal static class Program
     /// <summary>Passed when restarting into a newer build, which then says it was updated.</summary>
     public const string UpdatedArg = "--updated";
 
+    /// <summary>Passed when the companion restarts itself while input is paused: it stays paused.</summary>
+    public const string PausedArg = "--paused";
+
+    /// <summary>What to add to a restart's arguments.</summary>
+    public static string PausedArgIf(bool paused) => paused ? $" {PausedArg}" : "";
+
     /// <summary>
     /// How long a locked settings.json or host.key is waited for before giving up. Longer when an update
     /// started the companion: then it starts right after a copy, when scanners and
@@ -52,6 +58,9 @@ internal static class Program
     private static readonly TimeSpan RestartWait = TimeSpan.FromSeconds(30);
 
     public static bool JustUpdated { get; private set; }
+
+    /// <summary>Restarted by itself while input was paused.</summary>
+    public static bool StartPaused { get; private set; }
 
     /// <summary>Started again on the old build because an update couldn't replace the exe.</summary>
     public static bool UpdateFailed { get; private set; }
@@ -118,6 +127,7 @@ internal static class Program
 
         JustUpdated = args.Contains(UpdatedArg);
         UpdateFailed = args.Contains(UpdateFinisher.FailedArg);
+        StartPaused = args.Contains(PausedArg);
         if (JustUpdated || UpdateFailed) LockedFileWaitMs = SettingsStore.LongLockedWaitMs;
         GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
         try
