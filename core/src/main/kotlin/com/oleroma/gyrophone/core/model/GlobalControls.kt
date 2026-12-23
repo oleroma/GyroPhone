@@ -96,6 +96,10 @@ object GlobalControls {
     private fun setsOf(c: Pair<TouchControl, List<Mapping>>): Set<Int> =
         c.second.flatMapTo(HashSet()) { m -> listOfNotNull(m.set, (m.target as? OutputTarget.Layer)?.set) } + c.first.gyro.map { it.set }
 
+    /** Copy [c] is the same as [w]'s own copy [have], each naming its workspace's sensitivities. */
+    private fun same(c: Pair<TouchControl, List<Mapping>>, have: Pair<TouchControl, List<Mapping>>, w: Workspace): Boolean =
+        c == have || pairs(c, have, w).isNotEmpty()
+
     /**
      * What each named sensitivity of copy [c] is in [w], whose own copy [have] is the same but for
      * those ids; empty when the copies differ in more. An id [w] never gave out (a copy from before
@@ -144,7 +148,8 @@ object GlobalControls {
     /**
      * Make global: control [id] of workspace [index] goes to every workspace, out of its group; its
      * syncs stay in this one, and go along only where they are with other global controls. A
-     * workspace that has another control with that id keeps it and gets none.
+     * workspace whose control with that id is the same (its copy from before a Make local) shares it
+     * again; one that has another control with that id keeps it and gets none.
      */
     fun makeGlobal(p: Profile, index: Int, id: String): Profile {
         val w = p.workspace(index)
@@ -154,7 +159,10 @@ object GlobalControls {
         val next = p.copy(workspaces = p.workspaces.map { x ->
             when {
                 x.id == w.id -> from
-                x.touchControls.any { it.id == id } -> x
+                x.touchControls.any { it.id == id } -> {
+                    val shared = x.copy(touchControls = x.touchControls.map { if (it.id == id) it.copy(global = true) else it })
+                    if (same(copy, copyIn(shared, id)!!, x)) ControlGroups.tidy(shared.copy(touchControls = shared.touchControls.map { if (it.id == id) it.copy(group = null) else it })) else x
+                }
                 else -> put(x, from, copy, null)
             }
         })

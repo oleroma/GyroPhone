@@ -75,4 +75,14 @@ class GlobalControlsTest {
         val local = GlobalControls.makeLocal(m2, "g")
         assertTrue(local.workspaces.all { w -> w.touchControls.single { it.id == "g" }.let { !it.global } })
     }
+
+    @Test
+    fun made_local_then_global_again_is_shared_again() {
+        val p = GlobalControls.makeGlobal(
+            two().updateWorkspace(0) { it.copy(touchControls = it.touchControls + button("g")) }, 0, "g",
+        )
+        val again = GlobalControls.makeGlobal(GlobalControls.makeLocal(p, "g"), 0, "g")
+        assertEquals(p, again)
+        assertEquals(p, GlobalControls.sync(p, again))
+    }
 }

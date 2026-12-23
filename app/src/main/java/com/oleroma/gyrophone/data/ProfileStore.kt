@@ -189,33 +189,43 @@ class ProfileStore(context: Context) {
     private val libraryFile = File(context.filesDir, "button_library.json")
 
     /**
-     * The button library (empty if none saved, or if the file cannot be read: it is then left alone).
-     * Items this build can't read are left out; the file keeps them, as saving over it is refused.
+     * The button library (empty if none saved, or if the file cannot be read). Items this build
+     * can't read are left out; saving keeps them in the file.
      */
     @Synchronized fun buttonLibrary(): List<LibraryButton> =
         if (!libraryFile.exists()) emptyList()
         else ButtonLibrary.decodeLenient(libraryFile.readText()).orEmpty()
 
-    /** Saves the button library; refuses to replace a file that exists but cannot be read. */
+    /** Saves the button library, keeping what this build can't read ([keptText]). */
     @Synchronized fun saveButtonLibrary(buttons: List<LibraryButton>) {
-        if (libraryFile.exists() && ButtonLibrary.decode(libraryFile.readText()) == null) return
-        replaceFile(libraryFile, ButtonLibrary.encode(buttons))
+        val old = keptText(libraryFile) { ButtonLibrary.decodeLenient(it) != null }
+        replaceFile(libraryFile, if (old == null) ButtonLibrary.encode(buttons) else ButtonLibrary.encode(buttons, old))
+    }
+
+    /** [file]'s text to save over; null without one, or when it is no list ([readable]): it is then kept beside it as ".unreadable.bak". */
+    private fun keptText(file: File, readable: (String) -> Boolean): String? {
+        if (!file.exists()) return null
+        val text = file.readText()
+        if (readable(text)) return text
+        val bak = File(file.path + ".unreadable.bak")
+        if (!bak.exists()) file.copyTo(bak)
+        return null
     }
 
     private val presetFile = File(context.filesDir, "mapping_presets.json")
 
     /**
-     * The chip and card presets of the mapping editor (empty if none saved, or unreadable: the file
-     * is then left alone). Presets this build can't read are left out, as in [buttonLibrary].
+     * The chip and card presets of the mapping editor (empty if none saved, or unreadable). Presets
+     * this build can't read are left out, as in [buttonLibrary].
      */
     @Synchronized fun mappingPresets(): List<MappingPreset> =
         if (!presetFile.exists()) emptyList()
         else MappingPresets.decodeLenient(presetFile.readText()).orEmpty()
 
-    /** Saves the mapping editor's presets; refuses to replace a file that exists but cannot be read. */
+    /** Saves the mapping editor's presets, keeping what this build can't read ([keptText]). */
     @Synchronized fun saveMappingPresets(presets: List<MappingPreset>) {
-        if (presetFile.exists() && MappingPresets.decode(presetFile.readText()) == null) return
-        replaceFile(presetFile, MappingPresets.encode(presets))
+        val old = keptText(presetFile) { MappingPresets.decodeLenient(it) != null }
+        replaceFile(presetFile, if (old == null) MappingPresets.encode(presets) else MappingPresets.encode(presets, old))
     }
 
     /** True once each workspace holds its own mappings (moved out of the mapping profiles). */

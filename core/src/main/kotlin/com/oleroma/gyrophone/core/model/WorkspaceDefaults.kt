@@ -92,8 +92,8 @@ object WorkspaceDefaults {
 
     /**
      * The keys that hide a parent's value of [key] when a level sets one of them itself: [key]
-     * then follows nothing (the shared value) instead. A shared touchpad value or gyro
-     * Sensitivity hides a direction's, Move X / Y's or gyro axis's own values above; an exact
+     * then follows nothing (the shared value) instead. A shared touchpad value or gyro value
+     * ([gyroShared]) hides a direction's, Move X / Y's or gyro axis's own values above; an exact
      * sensitivity hides a factor above (a factor is only ever of the nearest exact value).
      */
     private fun hidersOf(key: String): List<String> {
@@ -104,12 +104,18 @@ object WorkspaceDefaults {
         }
         gyroAxisSens[key]?.let { exact -> return listOf(gyroKey("sensitivity"), exact) }
         if (key in gyroAxisSens.values) return listOf(gyroKey("sensitivity"))
-        if (key in gyroAxisSpaces) return listOf(gyroKey("gyroSpace"))
+        gyroShared[key]?.let { return listOf(it) }
         return emptyList()
     }
 
-    /** Each gyro axis's own space key: hidden by a level's own Gyro space. */
-    private val gyroAxisSpaces: Set<String> = MotionAxis.entries.mapNotNull { GyroSettings.spaceProp(it)?.let(::gyroKey) }.toSet()
+    /** Each gyro or tilt axis's own space, ratchet mode, acceleration, glide, range and deadzone key, to its shared one's. */
+    private val gyroShared: Map<String, String> = (
+        MotionAxis.entries.flatMap { a ->
+            listOf(GyroSettings.spaceProp(a) to "gyroSpace", GyroSettings.modeProp(a) to "mode", GyroSettings.accelProp(a) to "accel") +
+                GyroSettings.glideProps(a).zip(listOf("inertia", "glideMs", "inertiaCurve"))
+        } + listOf("tiltXRangeDeg", "tiltYRangeDeg").map { it to "tiltRangeDeg" } +
+            listOf("tiltXDeadzoneDeg", "tiltYDeadzoneDeg").map { it to "tiltDeadzoneDeg" }
+        ).mapNotNull { (own, shared) -> own?.let { gyroKey(it) to gyroKey(shared) } }.toMap()
 
     private fun hiddenBy(key: String, own: Collection<String>): Boolean = hidersOf(key).any { it in own }
 

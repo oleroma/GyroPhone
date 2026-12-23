@@ -127,4 +127,21 @@ class SavedDataRobustnessTest {
         assertSame(HoldZone.DEFAULT, s.holdZone(Direction.UP, 2))
         assertSame(HoldZone.DEFAULT, s.holdZoneAt(4, 1))
     }
+
+    @Test fun savingTheLibraryKeepsWhatThisBuildCannotRead() {
+        val c = TouchControl("a", TouchKind.BUTTON, "A", 0.5f, 0.5f)
+        fun item(id: String, t: OutputTarget) = LibraryButton(id, c, listOf(Mapping(InputSource.Touch("a"), t)))
+        fun newer(text: String) = text.replace("\"type\": \"gyro_sens\"", "\"type\": \"newer_target\"")
+        val old = newer(ButtonLibrary.encode(listOf(item("lib1", OutputTarget.Key(4)), item("lib2", OutputTarget.GyroSens()))))
+        // The older build doesn't see lib2, so it gives that id again.
+        val now = listOf(item("lib1", OutputTarget.Key(5)), item("lib2", OutputTarget.Key(6)))
+        val saved = ButtonLibrary.encode(now, old)
+        assertEquals(now, ButtonLibrary.decodeLenient(saved))
+        // Back on the newer build it is all there, under an id of its own.
+        val read = ButtonLibrary.decode(saved.replace("newer_target", "gyro_sens"))
+        assertEquals(now + item("lib3", OutputTarget.GyroSens()), read)
+        // Saved once more, it is kept once.
+        assertEquals(saved, ButtonLibrary.encode(now, saved))
+        assertEquals(ButtonLibrary.encode(now), ButtonLibrary.encode(now, "not a list"))
+    }
 }

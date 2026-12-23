@@ -73,4 +73,17 @@ class ProfileExportTest {
         }
         assertEquals("a_b.gyrophone.json", ProfileExport.fileName("a/b"))
     }
+
+    @Test fun aDefaultsChipWithOtherOptionsHereKeepsItsOwn() {
+        val chip = Mapping(InputSource.Gyro(MotionAxis.YAW), OutputTarget.MouseAxis(MouseMotion.MOVE_X))
+        val there = stored.copy(defaults = stored.defaults.copy(mappings = listOf(chip.copy(buzz = true))))
+        val here = stored.copy(defaults = stored.defaults.copy(mappings = listOf(chip)))
+        fun yaw(ms: List<Mapping>) = ms.filter { it.source == chip.source }
+        val plain = there.copy(workspaces = there.workspaces.map { w -> w.copy(mappings = w.mappings.filter { it.source != chip.source }) })
+        val r = ProfileExport.read(ProfileExport.workspace(plain, 0))
+        val added = ProfileExport.addWorkspace(here, r).workspaces.last()
+        assertEquals(listOf(chip.copy(buzz = true)), yaw(com.oleroma.gyrophone.core.model.Inheritance.workspace(added, here.defaults)))
+        // The same there and here: it follows the Defaults.
+        assertEquals(emptyList<Mapping>(), yaw(ProfileExport.addWorkspace(there, r).workspaces.last().mappings))
+    }
 }

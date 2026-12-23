@@ -1483,6 +1483,17 @@ class GamepadRuntime(context: Context) {
         return saveEdit(before, GlobalControls.sync(before, WorkspaceDefaults.markOwn(before, change(before))))
     }
 
+    /**
+     * Saves [draft], the pad's edit mode's copy of the active profile. Its global controls were made
+     * the same at each step ([GlobalControls.sync]): compared with the profile from before the
+     * session, a Make local followed by Make global would look like a Make local alone.
+     */
+    fun saveDraft(draft: Profile) {
+        val before = _activeProfile.value
+        // Game presets are saved as they change (the Game dialog), so the live ones are kept.
+        saveEdit(before, WorkspaceDefaults.markOwn(before, draft.copy(gamePresets = before.gamePresets)))
+    }
+
     /** Puts [profile], the active one as it was before an edit, back exactly (the mapping editor's Undo). */
     fun restoreProfile(profile: Profile) {
         saveEdit(_activeProfile.value, profile)

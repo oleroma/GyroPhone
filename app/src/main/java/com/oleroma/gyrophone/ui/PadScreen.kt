@@ -2057,8 +2057,7 @@ fun PadScreen(
             fun finishEditing() {
                 val d = draft ?: return
                 val idx = editIndex.coerceIn(0, d.workspaces.lastIndex)
-                // Game presets are saved as they change (the Game dialog), so the live ones are kept.
-                runtime.editActiveProfile { d.copy(gamePresets = it.gamePresets) }
+                runtime.saveDraft(d)
                 if (runtime.workspaceIndex.value != idx) runtime.switchWorkspace(idx)
                 draft = null
                 selected = null
