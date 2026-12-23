@@ -115,6 +115,21 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
     /** A multi-finger touch that has not moved or changed into something else (see [multiTapOpen]). */
     private var tapCandidate = false
 
+    /**
+     * This touch may still end as a tap ([tapOpen]): it stayed in place, pressed nothing and was no long press,
+     * even if its motion started already (which waits only [quickTapNanos], so a slow tap never holds the cursor back).
+     */
+    private var mayTap = false
+
+    /** This motion took over a latch: a tap still lets it go. */
+    private var carriedLatch = false
+
+    /** The longest tap: a lift before the Tap time (from it on, a long press). */
+    private val tapNanos: Long get() = longPressNanos - 1
+
+    /** How long a still touch keeps the cursor, a scroll or a drag waiting. */
+    private val quickTapNanos: Long get() = min(TAP_QUICK_NS, tapNanos)
+
     /** Slots that reported a move in the current touch frame (MULTI). */
     private var movedMask = 0
 
@@ -398,6 +413,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         holdCount()
         if (count in 1..4) pulse(count, SurfaceInput.PRESS)
         armLong(if (state == State.TAP_WAIT) 0 else count, now)
+        if (count == 1) mayTap = true
         when (state) {
             State.IDLE -> {
                 state = State.TOUCH; primary = slot; t0 = now
@@ -406,7 +422,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
                 if (latchMask == 0 && !map.has(1, SurfaceInput.TAP_DRAG) && map.has(1, SurfaceInput.DOUBLE_TAP) &&
                     lastTapN == 1 && now - lastTapNs <= doubleTapNanos
                 ) {
-                    doubleHeld = true
+                    doubleHeld = true; mayTap = false // the double tap's touch is not a tap too
                     pendingTapN = 0; lastTapN = 0
                     longN = 0 // never a long press too
                     set(1, SurfaceInput.DOUBLE_TAP, true)
@@ -421,7 +437,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
                 // A finger added mid-move only scrolls; measure from here, so the cursor travel
                 // so far does not count as scroll travel.
                 rebase()
-                state = State.MULTI; tapCandidate = false; maxFingers = 2
+                state = State.MULTI; tapCandidate = false; mayTap = false; maxFingers = 2
             }
 
             State.TAP_WAIT -> {
@@ -430,7 +446,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
 
             State.TAP_TOUCH -> {
                 set(1, SurfaceInput.TAP_DRAG, false) // finish the click
-                state = State.MULTI; tapCandidate = false; maxFingers = 2
+                state = State.MULTI; tapCandidate = false; mayTap = false; maxFingers = 2
                 rebase()
             }
 
@@ -442,9 +458,17 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
                 if (state == State.SWIPE) restartTravel()
             }
             // Two fingers often start moving before the third lands: that is a swipe, not a scroll or zoom.
-            State.SCROLL, State.PINCH -> if (count >= 3 && map.moves(min(count, 4))) startSwipe(now, eventNs)
-            State.SCROLL_LIFT -> state = State.SCROLL
-            State.DRAG, State.IGNORE -> Unit
+            State.SCROLL, State.PINCH -> {
+                mayTap = false
+                if (count >= 3 && map.moves(min(count, 4))) startSwipe(now, eventNs)
+            }
+
+            State.SCROLL_LIFT -> {
+                mayTap = false
+                state = State.SCROLL
+            }
+
+            State.DRAG, State.IGNORE -> mayTap = false
         }
     }
 
@@ -466,10 +490,11 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         lastX[slot] = x; lastY[slot] = y
         lastEventNs[slot] = eventNs
         if (longN > 0 && !longOn && pastSlop(slot)) longN = 0
+        if (mayTap && pastSlop(slot, if (waitsForTap(now)) TAP_SLOP_DP else SLOW_TAP_SLOP_DP)) mayTap = false
         when (state) {
             // With tap-to-click off there is no tap to wait for: the cursor moves from the first motion.
             // A latch waits for a tap too: the tap lets it go.
-            State.TOUCH -> if (slot == primary && ((!map.taps(1) && latchMask == 0) || pastSlop(slot) || now - t0 > TAP_MAX_NS)) {
+            State.TOUCH -> if (slot == primary && ((!map.taps(1) && latchMask == 0) || pastSlop(slot) || now - t0 > quickTapNanos)) {
                 state = State.MOVE
                 startRun(slot)
             }
@@ -521,9 +546,8 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         movedMask = 0
         holdCount()
         armLong(0, now)
-        // The double tap's touch lifted: it ends, and is not a tap too.
-        val endedDouble = doubleHeld && count == 0
-        if (endedDouble) {
+        // The double tap's touch lifted: it ends.
+        if (doubleHeld && count == 0) {
             doubleHeld = false
             set(1, SurfaceInput.DOUBLE_TAP, false)
         }
@@ -537,48 +561,42 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             }
             return
         }
+        val tap = count == 0 && tapOpen(now)
         when (state) {
             State.TOUCH -> {
                 state = State.IDLE
-                if (!endedDouble && now - t0 <= TAP_MAX_NS) {
-                    // A tap on a latch lets it go, and is used up by that.
-                    if (latchMask != 0) releaseLatch() else if (map.taps(1)) tapped(1, now)
-                }
+                if (tap) tapEnds(1, now)
             }
 
             State.MOVE -> if (slot == primary) {
-                if (count == 0 && moved) fling(now)
+                if (count == 0 && moved && !tap) fling(now)
                 endPhase()
                 state = if (count == 0) State.IDLE else State.IGNORE
+                if (tap) tapEnds(touchMax, now)
             }
 
             State.TAP_TOUCH -> if (slot == primary) {
                 set(1, SurfaceInput.TAP_DRAG, false)
                 // The second tap: a double tap (never a tap too, when one is mapped).
-                if (now - t0 <= TAP_MAX_NS) pulse(
-                    1,
-                    if (map.has(1, SurfaceInput.DOUBLE_TAP)) SurfaceInput.DOUBLE_TAP else SurfaceInput.TAP
-                )
+                if (tap) pulseSecondTap()
                 state = State.IDLE
             }
 
             State.DRAG -> if (slot == primary) {
                 set(1, SurfaceInput.TAP_DRAG, false)
-                if (count == 0 && moved) fling(now)
+                if (count == 0 && moved && !tap) fling(now)
                 endPhase()
                 state = if (count == 0) State.IDLE else State.IGNORE
+                if (tap) pulseSecondTap()
             }
 
             State.MULTI -> when {
                 count == 0 -> {
-                    val tap = multiTapOpen(now) && !endedDouble
                     state = State.IDLE
-                    if (tap) {
-                        if (latchMask != 0) releaseLatch() else tapped(min(maxFingers, 4), now)
-                    }
+                    if (tap) tapEnds(maxFingers, now)
                 }
                 // Travel that stayed under the scroll and pinch thresholds is not cursor motion.
-                count == 1 && !multiTapOpen(now) -> {
+                count == 1 && !tapOpen(now) -> {
                     rebase(); state = State.MOVE; primary = firstUsed(); startRun(primary)
                 }
 
@@ -587,7 +605,9 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
 
             State.SCROLL -> when (count) {
                 0 -> {
-                    fling(now); endPhase(); state = State.IDLE
+                    if (!tap) fling(now)
+                    endPhase(); state = State.IDLE
+                    if (tap) tapEnds(maxFingers, now)
                 }
                 // Two fingers seldom lift together: wait a moment for the second before the cursor takes over.
                 1 -> {
@@ -599,7 +619,9 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             // Glides from this lift. A remaining finger that moved after the first lift is judged here
             // (it may have stopped since); one that stayed still is judged from the first lift.
             State.SCROLL_LIFT -> if (count == 0) {
-                fling(if (lastMoveNs > liftNs) now else liftNs, now); endPhase(); state = State.IDLE
+                if (!tap) fling(if (lastMoveNs > liftNs) now else liftNs, now)
+                endPhase(); state = State.IDLE
+                if (tap) tapEnds(maxFingers, now)
             }
 
             State.PINCH -> if (count < 2) {
@@ -609,9 +631,10 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             }
 
             State.SWIPE -> if (count == 0) {
-                if (moved) fling(now)
+                if (moved && !tap) fling(now)
                 endPhase()
                 state = State.IDLE
+                if (tap) tapEnds(maxFingers, now)
             } else {
                 rebase()
                 restartTravel()
@@ -666,6 +689,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             set(1, SurfaceInput.DOUBLE_TAP, false)
         }
         if (count == 0) touchMax = 0 // a cancelled touch never releases
+        mayTap = false
         if (scrubbing) {
             scrubbing = false; dropKeys()
         }
@@ -797,13 +821,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             // longer be its second tap: the later of the two, never a time already past.
             // The same test as settlePendingTap.
             var fire = lastTapNs + doubleTapNanos
-            if (count > 0 && t0 - lastTapNs <= doubleTapNanos) {
-                if (state == State.TOUCH) fire = max(fire, t0 + TAP_MAX_NS)
-                else if (state == State.MULTI && tapCandidate) fire = max(
-                    fire,
-                    min(t0 + MULTI_TAP_MAX_NS, lastDownNs + if (maxFingers >= 3) MULTI_TAP_HOLD_NS else TAP_MAX_NS),
-                )
-            }
+            if (mayBeSecondTap()) fire = max(fire, tapUntil())
             d = min(d, fire + 1)
         }
         when (state) {
@@ -825,7 +843,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             dzX = trX; dzY = trY
         }
         if (longN > 0 && !longOn && now - longT0 >= longPressNanos && map.has(longN, SurfaceInput.LONG_PRESS)) {
-            longOn = true
+            longOn = true; mayTap = false
             set(longN, SurfaceInput.LONG_PRESS, true)
         }
         when (state) {
@@ -833,7 +851,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
                 set(1, SurfaceInput.TAP_DRAG, false); state = State.IDLE
             }
             // Tap then hold without moving: drag, the button is already held.
-            State.TAP_TOUCH -> if (now - t0 > TAP_MAX_NS) {
+            State.TAP_TOUCH -> if (now - t0 > quickTapNanos) {
                 state = State.DRAG; startRun(primary)
             }
 
@@ -850,14 +868,41 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         settlePendingTap(now)
     }
 
+    /** A still multi-finger touch keeps its scroll or swipe waiting. */
+    private fun multiTapOpen(now: Long): Boolean = tapCandidate && now <= multiTapUntil(quickTapNanos)
+
     /**
      * Fingers of a multi-finger tap land and lift tens of ms apart, so the tap is timed from the
-     * newest finger, within an overall limit that keeps a resting hand from clicking. Three and
-     * four fingers get longer, as they take longer to put down and lift.
+     * newest finger (up to [fromLast]), within an overall limit that keeps a resting hand from clicking.
+     * Three and four fingers get longer, as they take longer to put down and lift.
      */
-    private fun multiTapOpen(now: Long): Boolean =
-        tapCandidate && now - t0 <= MULTI_TAP_MAX_NS &&
-                now - lastDownNs <= if (maxFingers >= 3) MULTI_TAP_HOLD_NS else TAP_MAX_NS
+    private fun multiTapUntil(fromLast: Long): Long = min(
+        t0 + max(MULTI_TAP_MAX_NS, fromLast + MULTI_TAP_SPREAD_NS),
+        lastDownNs + if (maxFingers >= 3) max(MULTI_TAP_HOLD_NS, fromLast) else fromLast,
+    )
+
+    /** The last moment at which lifting this touch is a tap. */
+    private fun tapUntil(): Long = if (touchMax > 1) multiTapUntil(tapNanos) else t0 + tapNanos
+
+    /** Lifting the touch now is a tap (or lets a latch go). */
+    private fun tapOpen(now: Long): Boolean = mayTap && now <= tapUntil() &&
+        (touchMax > 1 || latchMask != 0 || carriedLatch || state == State.TAP_TOUCH || state == State.DRAG || map.taps(1))
+
+    /** The touch is still in the states that wait for a quick tap before anything moves. */
+    private fun waitsForTap(now: Long): Boolean = when (state) {
+        State.TOUCH, State.TAP_TOUCH -> now - t0 <= quickTapNanos
+        State.MULTI -> tapCandidate
+        else -> false
+    }
+
+    /** A tap of [n] fingers (the touch already back in IDLE); on a latch it lets that go, and is used up by it. */
+    private fun tapEnds(n: Int, now: Long) {
+        if (latchMask != 0) releaseLatch() else if (n > 1 || map.taps(1)) tapped(min(n, 4), now)
+    }
+
+    /** The second tap of a tap-drag: a double tap (never a tap too, when one is mapped). */
+    private fun pulseSecondTap() =
+        pulse(1, if (map.has(1, SurfaceInput.DOUBLE_TAP)) SurfaceInput.DOUBLE_TAP else SurfaceInput.TAP)
 
     /** Leaves a scroll or pinch for a three/four-finger swipe measured from here. */
     private fun startSwipe(now: Long, eventNs: Long) {
@@ -886,12 +931,13 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             val spread = abs(spread() - downSpread()) / pxPerDp
             val pinches = m.pinches()
             if (pinches && spread > PINCH_LOCK_DP && spread > travel) {
-                tapCandidate = false
+                tapCandidate = false; mayTap = false
                 startPinch()
                 return
             }
             val start = if (tapCandidate) SCROLL_START_DP else SCROLL_LOCK_DP
             if (m.moves(2) && travel > start && (!pinches || travel >= spread)) {
+                if (tapCandidate) mayTap = false
                 tapCandidate = false
                 startScroll(now, eventNs)
             }
@@ -925,6 +971,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
                 latchN = 0; latchMask = 0; latchUntil = Long.MAX_VALUE
             } else releaseLatch()
         }
+        carriedLatch = carried != 0
         dirs.start(carried, latchZones)
         zoneCounts(n)
         swiped = false; moved = false
@@ -1120,6 +1167,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         // Swipes and held directions judge their own way, by their pies.
         val fired = dirs.step(rawX / pxPerDp, rawY / pxPerDp, settings)
         holdZones(n)
+        if (mayTap && (fired != 0 || !carriedLatch && holdsAny())) mayTap = false
         stopMovesOnHold(n)
         for (i in 0 until 4) if (fired and (1 shl i) != 0) pulse(n, SWIPES[i])
         // Any way: with each quick swipe, whichever way.
@@ -1154,6 +1202,12 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             val m = dirs.zones(d)
             for (z in 0 until TouchpadSettings.MAX_HOLD_ZONES) set(n, HOLDS[d], m and (1 shl z) != 0, z)
         }
+    }
+
+    /** The motion holds some direction. */
+    private fun holdsAny(): Boolean {
+        for (d in 0 until SWIPE_SLOTS) if (dirs.zones(d) != 0) return true
+        return false
     }
 
     /** The motion's directions have the zones [n] fingers have mapped. */
@@ -1559,7 +1613,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         count = 0
         aimCount = 0
         state = State.IDLE
-        tapCandidate = false
+        tapCandidate = false; mayTap = false; carriedLatch = false
         run.remX = 0f; run.remY = 0f; wheelRem = 0f; hwheelRem = 0f
         gliding = false; glideMotion = null
         zoomRem = 0f; zoomPending = 0
@@ -1613,10 +1667,12 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
      */
     private fun settlePendingTap(now: Long) {
         if (pendingTapN == 0) return
-        val candidate = count > 0 && t0 - lastTapNs <= doubleTapNanos &&
-                ((state == State.TOUCH && now - t0 <= TAP_MAX_NS) || (state == State.MULTI && multiTapOpen(now)))
-        if (!candidate && now - lastTapNs > doubleTapNanos) firePendingTap()
+        if (!(mayBeSecondTap() && now <= tapUntil()) && now - lastTapNs > doubleTapNanos) firePendingTap()
     }
+
+    /** The touch now down may still be the second tap of the waiting one ([pendingTapN]). */
+    private fun mayBeSecondTap(): Boolean =
+        count > 0 && mayTap && t0 - lastTapNs <= doubleTapNanos && state != State.TAP_TOUCH && state != State.DRAG
 
     /** Ends a long press and arms one for [n] fingers from [now] (0 = none). */
     private fun armLong(n: Int, now: Long) {
@@ -1722,10 +1778,10 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         return sqrt(ddx * ddx + ddy * ddy)
     }
 
-    private fun pastSlop(slot: Int): Boolean {
+    private fun pastSlop(slot: Int, slopDp: Float = TAP_SLOP_DP): Boolean {
         val ddx = lastX[slot] - downX[slot]
         val ddy = lastY[slot] - downY[slot]
-        val slop = TAP_SLOP_DP * pxPerDp
+        val slop = slopDp * pxPerDp
         return ddx * ddx + ddy * ddy > slop * slop
     }
 
@@ -1773,13 +1829,15 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
     }
 
     companion object {
-        const val TAP_MAX_NS = 180_000_000L          // touch shorter than this (and inside slop) is a tap
+        const val TAP_QUICK_NS = 180_000_000L        // a still touch longer than this starts moving, though it may still be a tap
 
 
         /** Three/four-finger tap: newest finger down to last up; any multi-finger tap: first down to last up. */
         const val MULTI_TAP_HOLD_NS = 250_000_000L
         const val MULTI_TAP_MAX_NS = 400_000_000L
+        private const val MULTI_TAP_SPREAD_NS = 150_000_000L // or, with a long Tap time, this over it: the fingers' stagger
         const val TAP_SLOP_DP = 10f                  // movement allowed inside a tap, per finger, from its down point
+        const val SLOW_TAP_SLOP_DP = 4f              // and once motion started: a small nudge of the cursor is no tap
         const val SCROLL_DP_PER_NOTCH = 24f          // at scrollSpeed 1
 
         /** Wheel units per notch (Windows WHEEL_DELTA). */

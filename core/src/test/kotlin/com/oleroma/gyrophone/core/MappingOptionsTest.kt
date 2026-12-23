@@ -674,4 +674,64 @@ class MappingOptionsTest {
         assertTrue(e.hold(600).none { A in it }) // not at the workspace's time (300 ms)
         assertTrue(A in e.hold(400).last()) // at the button's
     }
+
+    private fun MappingEngine.wheelFor(ms: Int): Int {
+        var sum = 0
+        repeat(ms / 5) { sum += snapshot().mouse.wheel; t += 5 * MS }
+        return sum
+    }
+
+    @Test
+    fun wheelStepsFollowTheirDelaysAndRepeats() {
+        fun steps(o: MapOptions): Int {
+            val e = keyEngine(Mapping(InputSource.Key(KEY_A), OutputTarget.Wheel(1), options = o))
+            e.down()
+            val held = e.wheelFor(20)
+            e.up()
+            return (held + e.wheelFor(1000)) / 120
+        }
+        assertEquals(1, steps(MapOptions(how = How.ONCE)))
+        assertEquals(1, steps(MapOptions(startDelayMs = 100)))
+        assertEquals(3, steps(MapOptions(how = How.REPEAT, repeat = 3)))
+    }
+
+    @Test
+    fun everyQuickTapOfAWheelButtonScrolls() {
+        for (how in listOf(How.HELD, How.ONCE, How.REPEAT)) {
+            val w = Workspace(
+                id = "w", name = "w", touchControls = listOf(TouchControl("b", TouchKind.BUTTON, "", 0.5f, 0.5f)),
+                mappings = listOf(Mapping(InputSource.Touch("b"), OutputTarget.Wheel(1), options = MapOptions(how = how, repeat = 1))),
+            )
+            val e = MappingEngine(single(w)) { t }.apply { touchpadPxPerDp = 1f; touchpadMinPulseNanos = 10 * MS }
+            var sum = 0
+            repeat(4) {
+                e.buttonDown(1, "b", 10f, 10f); sum += e.wheelFor(30)
+                e.buttonUp(1)
+                t += 120 * MS // no snapshot until the next tap
+            }
+            assertEquals("$how", 4, sum / 120)
+        }
+    }
+
+    @Test
+    fun onlyAKeyPressedAfterItEndsAStickyShift() {
+        val e = keyEngine(
+            a(MapOptions(how = How.TOGGLE, endsOnNextInput = true), usage = 0xE1),
+            Mapping(InputSource.Key(KEY_B), OutputTarget.Key(B)), Mapping(InputSource.Key(AndroidKey.BUTTON_X), OutputTarget.Key(C)),
+        )
+        fun key(code: Int, on: Boolean): Int {
+            e.setKey(dev, code, on)
+            return e.snapshot().keyboard.modifiers.also { t += 50 * MS }
+        }
+        // B is held before: letting it go ends nothing.
+        key(KEY_B, true); key(KEY_A, true)
+        assertEquals(2, key(KEY_A, false))
+        assertEquals(2, key(KEY_B, false))
+        // B is held throughout: X, pressed after, ends it as it is let go.
+        assertEquals(2, key(KEY_B, true)); assertEquals(0, key(KEY_B, false))
+        key(KEY_B, true); key(KEY_A, true); assertEquals(2, key(KEY_A, false))
+        assertEquals(2, key(AndroidKey.BUTTON_X, true))
+        assertEquals(0, key(AndroidKey.BUTTON_X, false))
+        assertEquals(setOf(B), e.keys())
+    }
 }

@@ -560,7 +560,7 @@ internal fun ControlMappingScreen(
 
     /** The How (null = Held) and Repeat count of the button or key [src] belongs to, or null when it is no button's. */
     fun buttonHowOf(src: InputSource): Pair<How?, Int>? {
-        ButtonHow.keyOf(src)?.let { k -> if (physicalTimings != null) return physicalTimings.firstOrNull { it.keyCode == k }.let { it?.how to (it?.repeat ?: 2) } }
+        ButtonHow.keyOf(src)?.let { k -> if (physicalTimings != null) return ButtonHow.timingOf(physicalTimings, k).let { it?.how to (it?.repeat ?: 2) } }
         return if (control.kind == TouchKind.BUTTON && ButtonHow.ownerOf(src) == control.id) control.how to control.repeat else null
     }
 

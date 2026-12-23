@@ -165,4 +165,28 @@ class ButtonToggleStateTest {
         val w = Workspace("w", "w", touchControls = controls)
         assertEquals(w, ControlGroups.syncToggles(w, listOf("a", "b"), ToggleRule.NEVER_BOTH))
     }
+
+    @Test fun aLayerWhileHeldStaysWhileTheButtonIsOn() {
+        val layer = Mapping(InputSource.Touch("a"), OutputTarget.Layer(1, whileHeld = true))
+        for (ends in listOf(0, 200)) {
+            val e = engine(listOf(button("a") { it.copy(endsAfterMs = ends) }), listOf(layer, press("a", A)))
+            e.tap("a")
+            assertEquals(1, e.layers.set)
+            if (ends == 0) e.tap("a") else { t += 300 * MS; e.keys() }
+            assertEquals(0, e.layers.set)
+            assertEquals(emptySet<Int>(), e.keys())
+            t += 100 * MS
+        }
+    }
+
+    @Test fun aKeyHeldBeforeDoesNotTurnItBack() {
+        val e = engine(
+            listOf(button("a") { it.copy(endsOnNextInput = true) }), listOf(press("a", A)),
+            pad = listOf(Mapping(InputSource.Key(KEY_X), OutputTarget.Key(C))),
+        )
+        e.setKey(dev, KEY_X, true); e.keys()
+        e.tap("a")
+        e.setKey(dev, KEY_X, false)
+        repeat(3) { assertEquals(setOf(A), e.keys()); t += 20 * MS }
+    }
 }

@@ -1,5 +1,8 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.AxisHalf
+import com.oleroma.gyrophone.core.model.AndroidAxis
+import com.oleroma.gyrophone.core.model.AndroidKey
 import com.oleroma.gyrophone.core.model.ButtonHow
 import com.oleroma.gyrophone.core.model.How
 import com.oleroma.gyrophone.core.model.InputSource
@@ -59,5 +62,18 @@ class ButtonHowTest {
         val out = ButtonHow.keys(w, listOf(Mapping(InputSource.Key(96), click), Mapping(InputSource.Key(97), click)))
         assertEquals(How.ONCE, out[0].options!!.mode)
         assertNull(out[1].options)
+    }
+
+    @Test fun aDpadDirectionATriggerAndABackButtonFollowTheirHowHoweverTheyCome() {
+        val w = Workspace("w", "W", keyTimings = listOf(
+            KeyTiming(AndroidKey.DPAD_UP, how = How.TOGGLE), KeyTiming(AndroidKey.BUTTON_L2, how = How.ONCE), KeyTiming(AndroidKey.BUTTON_C, how = How.ONCE),
+        ))
+        fun how(s: InputSource) = ButtonHow.keys(w, listOf(Mapping(s, click))).single().options?.mode
+        assertEquals(How.TOGGLE, how(InputSource.Axis(AndroidAxis.HAT_Y, AxisHalf.NEGATIVE)))
+        assertNull(how(InputSource.Axis(AndroidAxis.HAT_Y, AxisHalf.POSITIVE)))
+        assertEquals(How.ONCE, how(InputSource.Axis(AndroidAxis.LTRIGGER)))
+        assertEquals(How.ONCE, how(InputSource.Axis(AndroidAxis.BRAKE)))
+        assertNull(how(InputSource.Axis(AndroidAxis.RTRIGGER)))
+        assertEquals(How.ONCE, how(InputSource.Key(AndroidKey.BUTTON_1)))
     }
 }

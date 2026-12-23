@@ -1,5 +1,8 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.ButtonGesture
+import com.oleroma.gyrophone.core.model.How
+import com.oleroma.gyrophone.core.model.MapOptions
 import com.oleroma.gyrophone.core.engine.MappingEngine
 import com.oleroma.gyrophone.core.engine.PadDevice
 import com.oleroma.gyrophone.core.model.AndroidKey
@@ -300,5 +303,85 @@ class LayersTest {
         assertEquals(1, e.layers.set) // q still holds Layer 1
         e.setTouch("q", false)
         assertEquals(0, e.layers.set)
+    }
+
+    private fun timed(id: String, t: OutputTarget, o: MapOptions) = Mapping(InputSource.Touch(id), t, options = o)
+
+    @Test
+    fun anOverrideLetGoUnderASwitchDoesNotComeBack() {
+        val e = engine(listOf(touch("o", layer(1, override = true, held = true)), touch("s", layer(2, held = true)), touch("x", pad(GamepadButton.X), set = 1)))
+        e.setTouch("o", true); e.setTouch("s", true)
+        e.setTouch("o", false); e.setTouch("s", false)
+        assertEquals(MappingEngine.Layers(0, emptyList()), e.layers)
+    }
+
+    @Test
+    fun anOverrideStillHeldOutlastsTheSwitchBeforeIt() {
+        val o = layer(1, override = true, held = true)
+        val e = engine(listOf(touch("o", o), touch("o", o, set = 2), touch("s", layer(2, held = true)), touch("x", pad(GamepadButton.X), set = 1)))
+        e.setTouch("s", true); e.setTouch("o", true)
+        e.setTouch("s", false)
+        assertEquals(MappingEngine.Layers(0, listOf(1)), e.layers)
+        e.setTouch("o", false)
+        assertEquals(MappingEngine.Layers(0, emptyList()), e.layers)
+    }
+
+    @Test
+    fun aHeldLayerEndsAfterItsEndDelayOrHoldTime() {
+        for (o in listOf(MapOptions(endDelayMs = 200), MapOptions(how = How.HELD, minHoldMs = 200), MapOptions(how = How.ONCE, minHoldMs = 200)))
+            for (override in listOf(false, true)) {
+                val e = engine(listOf(timed("s", layer(1, override = override, held = true), o), touch("b", pad(GamepadButton.B), set = 1)))
+                e.buttons()
+                e.setTouch("s", true); e.buttons(); now += 20 * ms
+                e.setTouch("s", false); e.buttons()
+                e.setTouch("b", true); assertEquals("$o", b, e.buttons()); e.setTouch("b", false)
+                assertEquals("$o", true, e.touchpadDeadlineNanos() <= now + 300 * ms)
+                now += 300 * ms
+                e.buttons()
+                assertEquals("$o", MappingEngine.Layers(0, emptyList()), e.layers)
+            }
+    }
+
+    @Test
+    fun aToggledHeldLayerTurnsOffAgain() {
+        // Layer 1 maps the button itself to something else: its Toggle still ends it.
+        val e = engine(listOf(
+            timed("s", layer(1, held = true), MapOptions(how = How.TOGGLE)),
+            touch("s", pad(GamepadButton.X), set = 1), touch("b", pad(GamepadButton.B), set = 1),
+        ))
+        repeat(2) {
+            e.tap("s"); e.buttons(); now += 100 * ms
+            assertEquals(1, e.layers.set)
+            e.setTouch("b", true); assertEquals(b, e.buttons()); e.setTouch("b", false)
+            e.tap("s"); e.buttons(); now += 100 * ms
+            assertEquals(0, e.buttons())
+            assertEquals(0, e.layers.set)
+        }
+    }
+
+    @Test
+    fun aToggledLayerOnAControllerButtonTurnsOffAgain() {
+        val e = engine(emptyList(), listOf(Mapping(InputSource.Key(AndroidKey.BUTTON_A), layer(1, held = true), options = MapOptions(how = How.TOGGLE))))
+        fun press() {
+            e.setKey(xbox, AndroidKey.BUTTON_A, true); e.buttons(); now += 100 * ms
+            e.setKey(xbox, AndroidKey.BUTTON_A, false); e.buttons(); now += 100 * ms
+        }
+        press(); assertEquals(1, e.layers.set)
+        press(); assertEquals(0, e.layers.set)
+    }
+
+    @Test
+    fun aLongPressEndsWithItsPressInALayerWithoutIt() {
+        val key = AndroidKey.BUTTON_A
+        val e = engine(emptyList(), listOf(
+            Mapping(InputSource.Key(key), layer(1, held = true)),
+            Mapping(InputSource.KeyGesture(key, ButtonGesture.LONG_PRESS), pad(GamepadButton.A)),
+        ))
+        e.setKey(xbox, key, true)
+        repeat(50) { now += 10 * ms; e.buttons() }
+        e.setKey(xbox, key, false)
+        repeat(20) { now += 10 * ms; e.buttons() }
+        assertEquals(0, e.layers.set)
+        assertEquals(0, e.buttons())
     }
 }

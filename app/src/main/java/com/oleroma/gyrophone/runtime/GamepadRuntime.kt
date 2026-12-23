@@ -643,7 +643,7 @@ class GamepadRuntime(context: Context) {
     private val padGyro = FloatArray(3)
     private val padAccel = FloatArray(3)
 
-    /** The world's up for [GyroMouse.route] (gyro thread). */
+    /** The world's up for [GyroMouse.route], in the workspace's base orientation (gyro thread). */
     private val upNow = FloatArray(3)
 
     /** Some gyro display holds its heading to north (and so needs the magnetometer). */
@@ -1362,6 +1362,7 @@ class GamepadRuntime(context: Context) {
         val sm = appContext.getSystemService(SensorManager::class.java) ?: return
         val source = AccelSource(sm)
         tiltShake.reset()
+        gravityPose.resume()
         if (source.start { x, y, z, ts -> onAccelSample(source, x, y, z, ts) }) accel = source
     }
 
@@ -1401,7 +1402,7 @@ class GamepadRuntime(context: Context) {
             if (overlay) wifi.overlay.up(d.pitch, -d.yaw, -d.roll, g)
             for (f in feeds) f.up(d.pitch, -d.yaw, -d.roll, g)
             if (feeds.isNotEmpty() && vis.restFade.on) restDetector.up(d.pitch, -d.yaw, -d.roll, g, System.nanoTime(), feeds)
-            if (mapSpaced) gravityPose.setUp(m.pitch, -m.yaw, -m.roll, g, ts)
+            if (mapSpaced) gravityPose.setUp(s.pitch, -s.yaw, -s.roll, g, ts)
         }
         if (wifi.motion.wanted) {
             // The PC's DualShock 4 accelerometer: in g, right, up and toward the player.
@@ -2404,8 +2405,10 @@ class GamepadRuntime(context: Context) {
         val cam = if (real && (visuals || (overlayOn && active && dt > 0f))) gyroMouse.inSpace(local, space, upNow) else local
         // World and player space read the phone's pose against gravity.
         if (poseOn) {
-            gravityPose.rotate(local.yaw, local.pitch, local.roll, dt)
+            // Followed about the screen's own axes, so a new base orientation doesn't make it wrong; read in it.
+            gravityPose.rotate(screen.yaw, screen.pitch, screen.roll, dt)
             gravityPose.up(upNow)
+            gyroMouse.turnUp(upNow, wsGyro.yawAxis, wsGyro.gripPitch)
             gravityPoseUsed = true
         } else if (gravityPoseUsed) {
             // Not followed in local space: switched back, it starts again from gravity.

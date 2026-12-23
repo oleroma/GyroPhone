@@ -1,8 +1,11 @@
 package com.oleroma.gyrophone.core
 
 import com.oleroma.gyrophone.core.engine.GravityPose
+import com.oleroma.gyrophone.core.engine.GyroMouse
 import com.oleroma.gyrophone.core.model.GyroDisplayKind
+import com.oleroma.gyrophone.core.model.GyroSpace
 import com.oleroma.gyrophone.core.model.ProfileJson
+import com.oleroma.gyrophone.core.model.YawAxis
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.math.cos
@@ -59,5 +62,42 @@ class GravityPoseTest {
 
     @Test fun aSavedThreeDCameraDisplayReadsAsAPhone() {
         assertEquals(GyroDisplayKind.PHONE, ProfileJson.json.decodeFromString(GyroDisplayKind.serializer(), "\"CAMERA\""))
+    }
+
+    private val mouse = GyroMouse()
+
+    /** World yaw of a turn of 100°/s about the vertical, as the gyro thread measures it with base orientation [axis]. */
+    private fun worldYaw(pose: GravityPose, up: FloatArray, axis: YawAxis): Float {
+        // The phone turns right about [up]: ω = -100 up, and ω = pitch, -yaw, -roll.
+        val screen = GyroMouse.Motion(yaw = 100f * up[1], pitch = -100f * up[0], roll = 100f * up[2])
+        val now = FloatArray(3).also { pose.up(it) }
+        mouse.turnUp(now, axis, 0f)
+        val m = mouse.inSpace(mouse.withYawAxis(screen, axis), GyroSpace.WORLD, now)
+        return m.roll // stored roll is the shown yaw
+    }
+
+    @Test fun aNewYawAxisIsRightAtOnce() {
+        // Held upright, leaning back 30°.
+        val a = Math.toRadians(30.0)
+        val up = floatArrayOf(0f, cos(a).toFloat(), sin(a).toFloat())
+        val pose = GravityPose()
+        pose.setUp(up[0] * 1f, up[1] * 1f, up[2] * 1f, 1f, 1)
+        val before = worldYaw(pose, up, YawAxis.SCREEN_Z)
+        assertEquals(100f, kotlin.math.abs(before), 0.1f)
+        // No accelerometer reading since: the same turn is the same yaw, whatever the base orientation.
+        for (axis in listOf(YawAxis.SCREEN_Y, YawAxis.SCREEN_X, YawAxis.SCREEN_Y_FLIPPED))
+            assertEquals("$axis", before, worldYaw(pose, up, axis), 0.1f)
+    }
+
+    @Test fun comingBackHeldAnotherWayStartsFromGravity() {
+        val pose = GravityPose()
+        pose.setUp(0f, 1f, 0f, 1f, 1)
+        pose.resume()
+        val up = FloatArray(3)
+        pose.up(up)
+        assertEquals(1f, up[1], 1e-6f) // the last pose, until a reading comes
+        pose.setUp(0f, 0f, 1f, 1f, 2)
+        pose.up(up)
+        assertEquals(1f, up[2], 1e-6f)
     }
 }

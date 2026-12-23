@@ -160,7 +160,7 @@ internal class Shaper(var options: MapOptions, var trigger: Trigger = Trigger.HO
     }
 
     private fun startToggle(now: Long) {
-        latched = true; nextUsed = false; sameArmed = false; open(now)
+        latched = true; nextInput.start(); sameArmed = false; open(now)
         val timer = options.endsAfterMs.coerceIn(0, MapOptions.MAX_TOGGLE_MS)
         if (timer > 0) endNs = startNs + timer * MS
     }
@@ -194,8 +194,8 @@ internal class Shaper(var options: MapOptions, var trigger: Trigger = Trigger.HO
     private var swallow = false
     private var baseRiseNs = Long.MIN_VALUE
 
-    /** With [MapOptions.endsOnNextInput]: another input was pressed while it was on (it ends as that is let go). */
-    var nextUsed = false
+    /** With [MapOptions.endsOnNextInput]: the inputs pressed since it turned on. */
+    val nextInput = NextInputWatch()
 
     /** It has been seen on in a snapshot since it turned on ([MapOptions.endsOnSame] counts presses after that). */
     var sameArmed = false
@@ -235,13 +235,48 @@ internal class Shaper(var options: MapOptions, var trigger: Trigger = Trigger.HO
 
     fun reset() {
         raw = false; active = false; double = false; latched = false; eventOn = false; baseOn = false
-        swallow = false; nextUsed = false; sameArmed = false; baseRiseNs = Long.MIN_VALUE; pressMoved = false
+        swallow = false; nextInput.start(); sameArmed = false; baseRiseNs = Long.MIN_VALUE; pressMoved = false
         rawStartNs = Long.MIN_VALUE; lastRiseNs = Long.MIN_VALUE; startNs = Long.MIN_VALUE; endNs = Long.MIN_VALUE
     }
 
     companion object {
         private const val MS = 1_000_000L
         const val DEFAULT_PULSE_NS = 40_000_000L
+    }
+}
+
+/**
+ * Ends a toggle on the next input: once an input that went down after the toggle came on has been let go again.
+ * One held since before counts only when pressed again. Inputs are bits of [WORDS] words.
+ */
+internal class NextInputWatch {
+    private var armed = false
+    private val pressed = LongArray(WORDS)
+
+    /** The toggle came on: what its first snapshot shows held is no next input. */
+    fun start() {
+        armed = false
+        pressed.fill(0L)
+    }
+
+    /** One snapshot, with the inputs held [now] and in the one [before]; true = the toggle ends. */
+    fun step(now: LongArray, before: LongArray): Boolean {
+        if (!armed) {
+            armed = true; return false
+        }
+        var any = 0L
+        var down = 0L
+        for (i in 0 until WORDS) {
+            pressed[i] = pressed[i] or (now[i] and before[i].inv())
+            any = any or pressed[i]
+            down = down or (pressed[i] and now[i])
+        }
+        return any != 0L && down == 0L
+    }
+
+    companion object {
+        /** 256 keys, then the pad and mouse buttons and the D-pad. */
+        const val WORDS = 5
     }
 }
 
