@@ -321,6 +321,30 @@ class PhoneSessionFlowTest {
         assertTrue(hellos(again).none { !it.nP.contentEquals(h.nP) })
     }
 
+    @Test fun movingBackToAnOldAddressFindsThePcsNewOne() {
+        val f = flow(addr = null)
+        val newAddr = InetSocketAddress("192.168.1.77", Wire.PORT)
+        f.connect(0)
+        // Back on Wi-Fi with no session left: the PC's remembered address there is no longer its own.
+        f.moveTo(pcAddr, 100)
+        // Another scan's answer may have come the old way: it doesn't count.
+        assertTrue(hellos(f.deliver(announce(), 200, newAddr)).isEmpty())
+        assertEquals(pcAddr, f.hostAddr)
+        var reqId: Int? = null
+        var t = 100L
+        while (reqId == null && t < 2000) {
+            t += 10
+            reqId = sends(f.onTick(t)).firstNotNullOfOrNull { (WireCodec.decodePlain(it.bytes, it.bytes.size) as? Discover)?.reqId }
+        }
+        val answer = buf.copyOf(WireCodec.encodeAnnounce(Announce(reqId!!, hostId, AnnounceFlags.PAIRED_WITH_YOU, "PC"), buf))
+        val out = f.deliver(answer, t + 5, newAddr)
+        assertEquals(newAddr, sends(out).single().addr)
+        lastNp = hellos(out).single().nP
+        val next = f.deliver(welcome(lastNp!!, 0x0A0B0C0D), t + 10, from = newAddr)
+        assertEquals(SessionStatus.LIVE, f.status)
+        assertEquals(PhoneSessionFlow.Out.HostAddress(newAddr), next.filterIsInstance<PhoneSessionFlow.Out.HostAddress>().single())
+    }
+
     @Test fun movingBackWithNoAddressDiscoversAtOnce() {
         val f = flow()
         goLive(f)

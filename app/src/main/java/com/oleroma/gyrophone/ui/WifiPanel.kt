@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.oleroma.gyrophone.core.net.HostAction
 import com.oleroma.gyrophone.core.net.KeyStatus
 import com.oleroma.gyrophone.link.LinkState
 import com.oleroma.gyrophone.link.LinkStats
@@ -95,11 +96,16 @@ fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
         if (paired.isEmpty()) Text("None yet. Start GyroPhone Companion on the PC; it appears below.")
         paired.forEach { host ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(host.name, Modifier.weight(1f))
-                if (sessionActive && current == host.hostIdHex) {
-                    OutlinedButton(onClick = { wifi.disconnect() }) { Text("Disconnect") }
-                } else {
-                    OutlinedButton(onClick = { wifi.connect(host.hostIdHex) }) { Text("Connect") }
+                val inUse = sessionActive && current == host.hostIdHex
+                // The PC forgot this phone: Connect could only fail. It is offered for pairing under Found on this network.
+                val forgotten = !inUse && found.any { it.hostIdHex == host.hostIdHex && it.forgotPhone }
+                Column(Modifier.weight(1f)) {
+                    Text(host.name)
+                    if (forgotten) Text("Forgot this phone: pair again below", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+                when {
+                    inUse -> OutlinedButton(onClick = { wifi.disconnect() }) { Text("Disconnect") }
+                    !forgotten -> OutlinedButton(onClick = { wifi.connect(host.hostIdHex) }) { Text("Connect") }
                 }
                 OutlinedButton(onClick = { wifi.forget(host.hostIdHex) }) { Text("Forget") }
             }
@@ -127,19 +133,16 @@ fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
                             (if (!host.vigemOk) " · no gamepad driver" else ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    keyHint(host.name, host.keyStatus)?.takeIf { !host.paired }?.let {
+                    keyHint(host.name, host.keyStatus)?.takeIf { !host.paired || host.forgotPhone }?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
-                when {
-                    host.keyStatus == KeyStatus.READY && !host.paired -> if (!(sessionActive && current == host.hostIdHex)) {
-                        OutlinedButton(onClick = { wifi.connectByKey(host.hostIdHex) }) { Text("Connect") }
-                    } else Unit
-                    host.paired -> if (!(sessionActive && current == host.hostIdHex)) {
-                        OutlinedButton(onClick = { wifi.connect(host.hostIdHex) }) { Text("Connect") }
-                    } else Unit
-                    host.pairingOpen -> Button(onClick = { wifi.pair(host) }) { Text("Connect") }
-                    else -> Text("On the PC choose Pair new phone", style = MaterialTheme.typography.bodySmall)
+                val inUse = sessionActive && current == host.hostIdHex
+                if (!inUse) when (host.action) {
+                    HostAction.CONNECT_BY_KEY -> OutlinedButton(onClick = { wifi.connectByKey(host.hostIdHex) }) { Text("Connect") }
+                    HostAction.CONNECT -> OutlinedButton(onClick = { wifi.connect(host.hostIdHex) }) { Text("Connect") }
+                    HostAction.PAIR -> Button(onClick = { wifi.pair(host) }) { Text(if (host.forgotPhone) "Pair again" else "Connect") }
+                    HostAction.OPEN_PAIRING -> Text("On the PC choose Pair new phone", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

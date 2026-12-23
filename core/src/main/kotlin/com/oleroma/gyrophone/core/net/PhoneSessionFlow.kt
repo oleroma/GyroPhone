@@ -118,7 +118,8 @@ class PhoneSessionFlow(
     private var addrUnconfirmed = false
     /**
      * A [moveTo] attempt to a known address is running: the live session's packets, still coming the
-     * old way, neither move [hostAddr] off the new link nor end the attempt. Cleared by its WELCOME.
+     * old way, neither move [hostAddr] off the new link nor end the attempt. Cleared by its WELCOME. The
+     * address may be an old one: an ANNOUNCE answering the attempt's own DISCOVER still replaces it.
      */
     private var moving = false
     /** When ERROR SESSION_UNKNOWN last started an attempt (-1: never). */
@@ -241,7 +242,9 @@ class PhoneSessionFlow(
         // Unauthenticated (the hostId is public): only a HELLO target for the attempt running now, remembered
         // once the PC answers from there. Without an attempt the live session's address follows sealed packets.
         val att = attempt ?: return
-        if (moving) return
+        // While moving, only the answer to this attempt's own DISCOVER, which goes out on the new link alone, once
+        // the address moved to stayed quiet ([Wire.DISCOVERY_FALLBACK_MS]): the PC has another address there now.
+        if (moving && a.reqId != att.reqId) return
         if (from != hostAddr) {
             hostAddr = from
             addrUnconfirmed = true
