@@ -304,6 +304,7 @@ internal fun WorkspaceSettingsPage(
     set: Int,
     onSet: (Int) -> Unit,
     onWorkspaceChange: ((Workspace) -> Workspace) -> Unit,
+    onSetOrientation: () -> Unit = { runtime.setOrientation(granular = false) },
 ) {
     val current = index.coerceIn(0, profile.workspaces.lastIndex)
     val ws = profile.workspace(current)
@@ -323,7 +324,7 @@ internal fun WorkspaceSettingsPage(
     // Kept while the workspace and Defaults are: its own keys and children are worked out once, not per recomposition.
     val update by rememberUpdatedState(onWorkspaceChange)
     val level = remember(ws, profile.defaults, shown) { setLevel(ws, profile.defaults, shown) { change -> update(change) } }
-    WorkspaceSettings(runtime, level, profile.id + "/" + ws.id + "/" + shown)
+    WorkspaceSettings(runtime, level, profile.id + "/" + ws.id + "/" + shown, onSetOrientation = onSetOrientation)
 }
 
 @Composable

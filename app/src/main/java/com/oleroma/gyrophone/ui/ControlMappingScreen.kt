@@ -84,7 +84,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,8 +122,13 @@ import com.oleroma.gyrophone.core.model.ButtonLibrary
 import com.oleroma.gyrophone.core.model.LibraryButton
 import com.oleroma.gyrophone.core.model.MappingPreset
 import com.oleroma.gyrophone.core.model.MappingPresets
+import com.oleroma.gyrophone.core.model.BroughtPreset
+import com.oleroma.gyrophone.core.model.ChipEdit
+import com.oleroma.gyrophone.core.model.EditHistory
 import com.oleroma.gyrophone.core.model.PresetChip
 import com.oleroma.gyrophone.core.model.PresetLevel
+import com.oleroma.gyrophone.core.model.Profile
+import com.oleroma.gyrophone.core.model.SliderOverride
 import com.oleroma.gyrophone.core.model.Workspace
 import com.oleroma.gyrophone.core.model.WorkspaceDefaults
 import com.oleroma.gyrophone.core.model.ButtonGyro
@@ -159,29 +163,22 @@ import com.oleroma.gyrophone.core.model.holdDirection
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import kotlin.math.roundToInt
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 private const val MAX_RECENT = 12
-private const val MAX_UNDO = 50
+
+/** A change that is no step by itself (a label typed, a setting's slider dragged) is one once it has been still this long. */
+private const val UNDO_SETTLE_MS = 400L
 
 /**
- * One undo (or redo) step of the mapping editor: the [mappings] to put back, and the [control] when a preset
- * changed its settings too; or, for a step that changed more than this button (a named sensitivity deleted),
- * the whole [workspace] as it was, which Undo puts back exactly.
+ * What the mapping editor edits, for its Undo: the profile it is in ([shown] as drawn, [read] as it is right
+ * now), the workspace's [index] in it, and [restore], which puts an earlier one back.
  */
-/**
- * One Undo / Redo step: the mappings before, and the control before when a preset changed its settings too.
- * Adding, renaming or deleting a named sensitivity is a workspace step instead: the workspace from [wsFrom] to [wsTo] (what Undo puts back,
- * [NamedSens.rebase]), so what was done since stays.
- */
-private data class UndoStep(
-    val mappings: List<Mapping>,
-    val control: TouchControl? = null,
-    val wsFrom: Workspace? = null,
-    val wsTo: Workspace? = null,
-)
+internal class EditedProfile(val shown: Profile, val index: Int, val read: () -> Profile, val restore: (Profile) -> Unit)
+
 private const val MIN_SPLIT = 0.25f
 private const val MAX_SPLIT = 0.75f
 private const val PREF_SPLIT = "map.split"
@@ -207,8 +204,9 @@ private sealed interface Dragged {
         val from: BindableInput?,
         val inherited: Boolean = false,
         val n: Int = 0,
-        /** A chip preset's How and options, which the new chip takes. */
-        val options: MapOptions? = null,
+        /** A chip preset's chip (its How, options and range), which the new chip takes, and that preset. */
+        val entry: Bindings.Entry? = null,
+        val preset: MapPreset? = null,
         /** A gyro card whose Sensitivity line's own chip this is: onto the library it unmaps, onto another card's line it moves. */
         val sensFrom: BindableInput? = null,
     ) : Dragged
@@ -258,6 +256,9 @@ private class MapPreset(
     val control: TouchControl? = null,
     val user: Any? = null,
     val stick: Bindings.StickPreset? = null,
+    /** The named sensitivities it uses, by the ids it uses them by, and their kept values. */
+    val namedSens: List<NamedSens> = emptyList(),
+    val sensValues: List<SliderOverride> = emptyList(),
 )
 
 private enum class LibraryTab(val label: String) {
@@ -551,6 +552,8 @@ internal fun ControlMappingScreen(
     /** The touchpad: its label and presses show on the pad ([Workspace.touchpadLabelShown]); null = no such switch. */
     labelShown: Boolean? = null,
     onLabelShown: ((Boolean) -> Unit)? = null,
+    /** Edit mode's draft; null = the active profile, saved as it changes. */
+    draft: EditedProfile? = null,
 ) {
     // The edited set seen as Base, so the Base-only Bindings helpers edit it.
     val view = remember(mappings, editSet) { Bindings.viewSet(mappings, editSet) }
@@ -691,6 +694,20 @@ internal fun ControlMappingScreen(
         if (onNamedSens != null) onNamedSens(change)
         else runtime.editActiveProfile { p -> p.updateWorkspace(runtime.workspaceIndex.value, change) }
     }
+    val edited by rememberUpdatedState(
+        draft ?: EditedProfile(liveProfile, liveIndex, { runtime.activeProfile.value }, runtime::restoreProfile),
+    )
+
+    /** The workspace that names this editor's sensitivities, as it is right now. */
+    fun namingWorkspace(): Workspace = edited.read().workspace(edited.index)
+
+    /** [p]'s chips and settings as this workspace names its sensitivities; [editWorkspace] with [bringSens] adds the ones it lacks. */
+    fun brought(p: MapPreset): BroughtPreset = MappingPresets.bring(namingWorkspace(), p.chips, p.control, p.namedSens, p.sensValues)
+
+    fun bringSens(p: MapPreset?) {
+        if (p == null || p.namedSens.isEmpty()) return
+        editWorkspace { w -> MappingPresets.bring(w, p.chips, p.control, p.namedSens, p.sensValues).workspace }
+    }
     val library by runtime.buttonLibrary.collectAsStateWithLifecycle()
     val builtins = remember(control, inputs) { presetsFor(control, inputs, physical, ::buttonChips) }
     // Button presets: library buttons of this kind (a touch one's Base mappings as chips).
@@ -702,10 +719,13 @@ internal fun ControlMappingScreen(
                     MappingPresets.allInputs(Bindings.touchInputs(b.control)), keepFingers = true,
                 )
             }
-            MapPreset(ButtonLibrary.name(b), PresetLevel.BUTTON, chips, control = b.control.takeUnless { ButtonLibrary.presetOnly(b) }, user = b)
+            MapPreset(ButtonLibrary.name(b), PresetLevel.BUTTON, chips, control = b.control.takeUnless { ButtonLibrary.presetOnly(b) }, user = b,
+                namedSens = b.namedSens, sensValues = b.sensValues)
         }
     }
-    val ownPresets = remember(userPresets) { userPresets.map { MapPreset(it.name, it.level, it.chips, it.kind, it.control, it) } }
+    val ownPresets = remember(userPresets) { 
+        userPresets.map { MapPreset(it.name, it.level, it.chips, it.kind, it.control, it, namedSens = it.namedSens, sensValues = it.sensValues) }
+    }
     val presets = builtins + ownPresets + libraryPresets
     val extras = remember(inputs) { inputs.flatMap { it.extra }.distinct() }
 
@@ -875,10 +895,7 @@ internal fun ControlMappingScreen(
     val selected = shown.flatMap(::linesOf).firstOrNull { it.sources.first() == selectedSrc } ?: shown.firstOrNull()
     val selectedAllowed = remember(selected) { selected?.let(::allowedTargets).orEmpty() }
 
-    // Each step: the mappings before, and the control before when a preset changed its settings too.
-    val undo = remember(control.id) { mutableStateListOf<UndoStep>() }
-    // Each undone step, to redo: the mappings after it, and the control after it when the step changed it too.
-    val redo = remember(control.id) { mutableStateListOf<UndoStep>() }
+    var history by remember(control.id) { mutableStateOf(EditHistory(edited.read())) }
     var recent by remember { mutableStateOf(loadRecent(runtime)) }
     // The buzz chip being set up: its input, target and which of that target's chips (n).
     var hapticDraft by remember { mutableStateOf<Triple<BindableInput, OutputTarget, Int>?>(null) }
@@ -889,52 +906,43 @@ internal fun ControlMappingScreen(
         mutableFloatStateOf(runtime.uiPref(PREF_SPLIT)?.toFloatOrNull()?.coerceIn(MIN_SPLIT, MAX_SPLIT) ?: 0.5f)
     }
 
-    /** Puts back [step] (undoing or redoing it) and returns the step that takes it back again. */
-    fun apply(step: UndoStep): UndoStep {
-        // A workspace step (a named sensitivity deleted): exactly what it changed goes back, its mappings included.
-        if (step.wsFrom != null && step.wsTo != null) {
-            editWorkspace { w -> NamedSens.rebase(w, step.wsFrom, step.wsTo) }
-            return UndoStep(allMappings, null, step.wsTo, step.wsFrom)
-        }
-        val back = UndoStep(allMappings, if (step.control != null) currentControl else null)
-        emit(step.mappings)
-        // Undo brings back a preset's settings, not the card order arranged since.
-        if (step.control != null) onControlChange?.invoke { step.control.copy(cardOrder = it.cardOrder, customOrder = it.customOrder) }
-        return back
+    /** Makes what changed since the last step, if anything, a step of its own. */
+    fun record() {
+        history = history.record(edited.read())
+    }
+
+    // Whatever else is edited here (the label, a card's settings) is a step too, once it has been still for a moment.
+    LaunchedEffect(edited.shown) {
+        delay(UNDO_SETTLE_MS)
+        record()
+    }
+
+    /** Shows [to], a step back or forward. */
+    fun show(to: EditHistory?) {
+        if (to == null) return
+        // Its snackbar's Undo would undo the change before it.
+        snackbar.currentSnackbarData?.dismiss()
+        edited.restore(EditHistory.restored(to.now, edited.read()))
+        history = to.copy(now = edited.read())
     }
 
     fun undoLast() {
-        val step = undo.removeLastOrNull() ?: return
-        // Its snackbar's Undo would undo the change before it.
-        snackbar.currentSnackbarData?.dismiss()
-        redo.add(apply(step))
+        record()
+        show(history.back())
     }
 
     fun redoLast() {
-        val step = redo.removeLastOrNull() ?: return
-        snackbar.currentSnackbarData?.dismiss()
-        undo.add(apply(step))
+        record()
+        show(history.forward())
     }
 
-    /**
-     * Changes the workspace with [change] (then [after], such as this button's chips) as one Undo step, which Undo
-     * takes back exactly ([NamedSens.rebase]): adding, renaming or deleting a named sensitivity, or a gyro card's
-     * Sensitivity line changed. A change outside the workspace (the Defaults) is no step.
-     */
-    fun workspaceStep(message: String, change: (Workspace) -> Workspace, after: () -> Unit = {}) {
-        val prev = allMappings
-        var before: Workspace? = null
-        editWorkspace { w -> if (before == null) before = w; change(w) }
-        after()
-        // The workspace after it (this button's chips too): read with an edit that changes nothing.
-        var now: Workspace? = null
-        editWorkspace { w -> now = w; w }
-        val was = before ?: return
-        val got = now ?: return
-        if (was == got) return
-        undo.add(UndoStep(prev, null, wsFrom = got, wsTo = was))
-        if (undo.size > MAX_UNDO) undo.removeAt(0)
-        redo.clear()
+    /** Everything [edit] changes, wherever it is, as one Undo step, with [message] and its Undo in a snackbar. */
+    fun step(message: String, edit: () -> Unit) {
+        record()
+        val before = history
+        edit()
+        record()
+        if (history === before) return
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
             val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
@@ -942,33 +950,24 @@ internal fun ControlMappingScreen(
         }
     }
 
-    /** [edit] (a Sensitivity line's link, and the chips it moves) as one Undo step, like [workspaceStep]. */
-    fun settingsStep(message: String, edit: () -> Unit) = workspaceStep(message, { it }, edit)
-
     // Each shown card's inputs ([cardInputs], set once it exists below), so [change] keeps a Buzz card buzzing.
     var cardGroups: () -> List<List<BindableInput>> = { emptyList() }
 
     /**
-     * [next] is the edited set's view; undo keeps every set as it was. [controlBefore]: the control
-     * before a preset changed its settings too (undo brings them back).
+     * [next] is the edited set's view; undo keeps every set as it was. [alongside]: what else changes in the
+     * same step, before the mappings do (a preset's settings).
      */
-    fun change(next: List<Mapping>, message: String, controlBefore: TouchControl? = null, keepBuzz: Boolean = true) {
-        val prev = allMappings
+    fun change(next: List<Mapping>, message: String, keepBuzz: Boolean = true, alongside: () -> Unit = {}) {
         // A card with Buzz on keeps it for the chips added to it ([toggleBuzz] turns it off).
         val buzzed = if (!keepBuzz) next else cardGroups().filter { Bindings.buzzes(currentMappings, it) }
             .fold(next) { m, c -> Bindings.setBuzz(m, c, true) }
         // A zone left empty closes up: the ones after it move down.
         // Mapping something to a cleared action replaces the clear.
         val all = Inheritance.tidy(Bindings.compactZones(Bindings.viewSet(buzzed, currentSet)))
-        if (all == prev && controlBefore == null) return
-        undo.add(UndoStep(prev, controlBefore))
-        if (undo.size > MAX_UNDO) undo.removeAt(0)
-        redo.clear()
-        emit(all)
-        scope.launch {
-            snackbar.currentSnackbarData?.dismiss()
-            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
-            if (result == SnackbarResult.ActionPerformed) undoLast()
+        step(message) {
+            val prev = allMappings
+            alongside()
+            if (all != prev) emit(all)
         }
     }
 
@@ -977,28 +976,16 @@ internal fun ControlMappingScreen(
         runtime.setUiPref(PREF_RECENT, prefJson.encodeToString(recentSerializer, recent))
     }
 
+    /** The range a new chip of [t] starts with; null = none. */
+    fun startRange(t: OutputTarget): AxisRange? = ChipEdit.startRange(t, sensLevel().gyro, sensLevel().touchpad.sensitivity)
+
     fun assign(input: BindableInput, t: OutputTarget) {
         if (!allows(allowedTargets(input), t)) return
         addRecent(t)
         var next = Bindings.addTarget(currentMappings, input, t)
-        if (t is OutputTarget.TouchSens) {
-            val base = sensLevel().touchpad.sensitivity
-            next = next.map { if (Bindings.belongs(it, input) && it.target == t && it.range == null) it.copy(range = AxisRange(base * 0.8f, base * 1.2f)) else it }
-        }
-        val newRange = when (t) {
-            OutputTarget.TapTime -> TAP_TIME_RANGE
-            is OutputTarget.GyroGlide -> GLIDE_RANGE
-            is OutputTarget.TiltRange -> TILT_RANGE
-            else -> null
-        }
-        if (newRange != null) {
-            next = next.map { if (Bindings.belongs(it, input) && it.target == t && it.range == null) it.copy(range = newRange) else it }
-        }
-        if (t is OutputTarget.GyroSens) {
-            // It needs a range to do anything: around the sensitivity it would change.
-            val g = sensLevel().gyro
-            val base = if (t.named > 0) g.sensitivity else g.sensitivityOf(if (t.axis == MotionAxis.NONE) MotionAxis.ROLL else t.axis)
-            next = next.map { if (Bindings.belongs(it, input) && it.target == t && it.range == null) it.copy(range = AxisRange(base * 0.8f, base * 1.2f)) else it }
+        val start = startRange(t)
+        if (start != null) {
+            next = next.map { if (Bindings.belongs(it, input) && it.target == t && it.range == null) it.copy(range = start) else it }
         }
         change(
             next,
@@ -1139,12 +1126,13 @@ internal fun ControlMappingScreen(
         val keys = inheritCards(card)
         val before = currentControl
         val on = !before.inherit.containsAll(keys)
-        onControlChange?.invoke { c -> c.copy(inherit = if (on) c.inherit + keys else c.inherit - keys) }
-        change(currentMappings, (if (on) "Inherits the workspace: " else "Stopped inheriting: ") + actionTitle(before, card), controlBefore = before)
+        step((if (on) "Inherits the workspace: " else "Stopped inheriting: ") + actionTitle(before, card)) {
+            onControlChange?.invoke { c -> c.copy(inherit = if (on) c.inherit + keys else c.inherit - keys) }
+        }
     }
 
-    /** Every input the cards show chips of: each card's Wheres and zones, on each trigger. */
-    fun bulkInputs(): List<BindableInput> = inputs.filterNot(Bindings::isTriggerOf).flatMap(::lineInputs).distinctBy { it.sources }
+    /** Every input the cards show chips of, a physical button's gyro cards too: each card's Wheres and zones, on each trigger. */
+    fun bulkInputs(): List<BindableInput> = (inputs + physicalMotionId?.let { Bindings.gyroInputs(it) }.orEmpty()).filterNot(Bindings::isTriggerOf).flatMap(::lineInputs).distinctBy { it.sources }
 
     /** [input] maps nothing here, so it does not do what the level above maps it to (a clear on its Hold overrides it all). */
     fun clear(input: BindableInput) {
@@ -1207,31 +1195,33 @@ internal fun ControlMappingScreen(
      * written only where they change something. Chips that just repeat the level above follow it.
      */
     fun applyPreset(p: MapPreset, card: BindableInput?, replace: Boolean, withSettings: Boolean) {
+        val brought = brought(p)
         val next = when (p.level) {
             PresetLevel.CHIP -> {
                 val c = card ?: return
-                val ch = p.chips.single()
+                val ch = brought.chips.single()
                 val base = if (!replace) currentMappings
                 else cardInputs(cardOf(c)).fold(currentMappings) { m, ti -> Bindings.setTargets(m, ti, emptyList()) }
                 val now = Bindings.entries(base, c)
                 val e = Bindings.Entry(ch.target, ch.options, ch.range, ch.perDp)
                 if (now.any { it.target == e.target && it.shape == e.shape }) base else Bindings.setEntries(base, c, now + e)
             }
-            PresetLevel.CARD -> MappingPresets.place(currentMappings, p.chips, cardSlots(cardOf(card ?: return)), replace)
-            PresetLevel.BUTTON -> MappingPresets.place(currentMappings, p.chips, controlInputs, replace, ::placeOf, keepFingers = true)
+            PresetLevel.CARD -> MappingPresets.place(currentMappings, brought.chips, cardSlots(cardOf(card ?: return)), replace)
+            PresetLevel.BUTTON -> MappingPresets.place(currentMappings, brought.chips, controlInputs, replace, ::placeOf, keepFingers = true)
         }
         val cards = if (p.level == PresetLevel.BUTTON || card == null) inputs.filterNot(Bindings::isTriggerOf) else listOf(cardOf(card))
         val keys = if (withSettings) presetSettings(p) else emptySet()
-        val from = p.control
-        val ws = workspace
+        val from = brought.control
+        val ws = workspace?.copy(namedSens = brought.workspace.namedSens, sliders = brought.workspace.sliders)
         val before = currentControl
         val changed = from != null && ws != null && keys.isNotEmpty() && MappingPresets.applySettings(before, from, keys, ws) != before
-        if (changed) onControlChange?.invoke { MappingPresets.applySettings(it, from!!, keys, ws!!) }
         change(
             followSame(next, cards),
             (if (replace) "Replaced with " else "Added ") + p.label + if (changed) " and its settings" else "",
-            controlBefore = if (changed) before else null,
-        )
+        ) {
+            bringSens(p)
+            if (changed) onControlChange?.invoke { MappingPresets.applySettings(it, from!!, keys, ws!!) }
+        }
     }
 
     /** A preset asking Add or Replace, for a card (null: the whole control). */
@@ -1424,16 +1414,16 @@ internal fun ControlMappingScreen(
 
     /**
      * [m] (the edited set's view) with [card]'s chips as [row] has them: each in the zone of the
-     * dividers before it, in its order. Zones left empty close up in [change]. A chip keeps the
-     * options it had where [m] maps it ([RowItem.Chip.zone] is where it came from); [carry] gives
-     * a chip just dropped (n -1) its options. Exact duplicates (same target and How on one When)
+     * dividers before it, in its order. Zones left empty close up in [change]. A chip stays as it
+     * is where [m] maps it ([RowItem.Chip.zone] is where it came from), one with no How of its own still
+     * following its button's; [carry] is the chip just dropped (n -1). Exact duplicates (same target and How on one When)
      * are kept once.
      */
     fun withRow(
         m: List<Mapping>,
         card: BindableInput,
         row: List<RowItem>,
-        carry: Pair<OutputTarget, MapOptions?>? = null,
+        carry: Bindings.Entry? = null,
     ): List<Mapping> {
         val lists = mutableListOf(mutableListOf<RowItem.Chip>())
         for (item in row) when (item) {
@@ -1448,13 +1438,10 @@ internal fun ControlMappingScreen(
             val wheres = wheresIn(card, z)
             for ((w, wi) in wheres.withIndex()) for ((tr, ti) in trigInputs(wi ?: continue)) {
                 val here = chips.filter { it.trigger == tr && it.where == w }
-                // Moved here from another zone or Where: the options it had there.
+                // Moved here from another zone or Where: as it was there.
                 out = Bindings.setEntries(out, ti, here.map { c ->
-                    val had = if (c.n < 0) null else Bindings.entry(m, trig(chipInput(card, c), c.trigger), c.target, c.n)
-                    Bindings.Entry(
-                        c.target, if (c.n < 0) carry?.takeIf { it.first == c.target }?.second else chipOptions(m, card, c),
-                        had?.range, had?.perDp,
-                    )
+                    val had = if (c.n < 0) carry else Bindings.entry(m, trig(chipInput(card, c), c.trigger), c.target, c.n)
+                    had ?: Bindings.Entry(c.target, null)
                 })
             }
         }
@@ -1585,7 +1572,7 @@ internal fun ControlMappingScreen(
                     val to = sensRow(sh)
                     val link = sensLinkOf(d.target, g.axis)
                     if (to != null && link != null) {
-                        settingsStep("Moved " + Describe.shortTarget(d.target)) {
+                        step("Moved " + Describe.shortTarget(d.target)) {
                             from.set(null)
                             to.set(link.copy(scale = own.scale))
                         }
@@ -1593,7 +1580,7 @@ internal fun ControlMappingScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                 } else if (libraryBounds.contains(dragPos)) {
-                    settingsStep("Removed " + Describe.shortTarget(d.target)) { from.set(null) }
+                    step("Removed " + Describe.shortTarget(d.target)) { from.set(null) }
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             }
@@ -1607,7 +1594,8 @@ internal fun ControlMappingScreen(
             if (link != null && row != null) {
                 // One Undo step: the axis following it, and the chip leaving the card it came from.
                 val moved = d.from?.takeIf { !d.inherited }
-                settingsStep("Mapped " + Describe.shortTarget(d.target)) {
+                step("Mapped " + Describe.shortTarget(d.target)) {
+                    bringSens(d.preset)
                     row.set(link)
                     if (moved != null) {
                         val next = Bindings.removeEntry(currentMappings, moved, d.target, d.n)
@@ -1653,21 +1641,27 @@ internal fun ControlMappingScreen(
                         }.takeIf { it in Bindings.triggersOf(zi) } ?: Trigger.HOLD
                         // A new one already mapped there goes to the next When that does not map it yet
                         // (On touch Crouch, then Long press Crouch), its settings opened to pick When and How.
-                        // A moved chip keeps its options (Toggle, Once, delays...).
-                        // A chip preset's new chip takes its How and options.
-                        val kept = from?.let {
-                            (if (d.inherited) null else Bindings.entry(currentMappings, it, d.target, d.n)?.options)
-                                ?: Bindings.options(parentView, it, d.target)
-                        } ?: d.options
-                        val shape = (kept ?: MapOptions()).shape
-                        fun maps(t: Trigger) = Bindings.entries(currentMappings, trig(zi, t)).any { it.target == d.target && it.shape == shape }
+                        // A moved chip stays as it is, its range too; a chip preset's comes as saved; a new one
+                        // starts as a tap on the library adds it.
+                        val kept = from?.let { f ->
+                            (if (d.inherited) null else Bindings.entry(currentMappings, f, d.target, d.n))
+                                ?: Bindings.entries(parentView, f).firstOrNull { it.target == d.target }
+                        } ?: d.entry
+                        val entry = kept?.copy(buzz = c != null && kept.buzz) ?: Bindings.Entry(d.target, null, startRange(d.target))
+                        // Alike: the same How, whether a chip's own or its button's.
+                        fun shapeOn(e: Bindings.Entry, t: Trigger): Pair<How, Int> {
+                            val s = trig(zi, t).sources.first()
+                            val (how, repeat) = buttonHowOf(s) ?: (null to 1)
+                            return ChipEdit.shapeOn(e, s, how, repeat)
+                        }
+                        fun maps(t: Trigger) = Bindings.entries(currentMappings, trig(zi, t)).any { it.target == d.target && shapeOn(it, t) == shapeOn(entry, t) }
                         val fresh = if (from == null && maps(tr0)) Bindings.triggersOf(zi).firstOrNull { !maps(it) } else null
                         val tr = fresh ?: tr0
                         val base = if (from == null || c != null || d.inherited) currentMappings else Bindings.removeEntry(currentMappings, from, d.target, d.n)
                         // Already there alike (same When and How): just moved there, not twice.
                         val twin = row.indexOfFirst {
                             it is RowItem.Chip && it.target == d.target && it.trigger == tr && it.where == w &&
-                                (chipOptions(base, card, it) ?: MapOptions()).shape == shape
+                                (chipOptions(base, card, it) ?: MapOptions()).shape == shapeOn(entry, tr)
                         }
                         var to = i
                         if (c == null && twin >= 0 && zoneIn(row, twin) == zone) {
@@ -1676,13 +1670,13 @@ internal fun ControlMappingScreen(
                         }
                         row.add(to.coerceIn(0, row.size), RowItem.Chip(zone, d.target, tr, w, -1))
                         // A faded chip dropped on a card is mapped there as its own (on its own card, that replaces it).
-                        val placed = withRow(base, card, row, if (from != null || d.options != null) d.target to kept else null)
+                        val placed = withRow(base, card, row, entry)
                         change(
                             Inheritance.tidy(placed),
                             (if (from == null || d.inherited) "Mapped " else "Moved ") + Describe.shortTarget(d.target) + " to " + actionTitle(currentControl, zi),
-                        )
+                        ) { bringSens(d.preset) }
                         if (fresh != null || onNewLine) chipDialog = card to RowItem.Chip(zone, d.target, tr, w,
-                            Bindings.entries(placed, trig(zi, tr)).filter { it.target == d.target }.indexOfFirst { it.shape == shape }.coerceAtLeast(0))
+                            Bindings.entries(placed, trig(zi, tr)).filter { it.target == d.target }.indexOfFirst { it.shape == entry.shape }.coerceAtLeast(0))
                     }
                     done = true
                 } else if (from != null && libraryBounds.contains(dragPos)) {
@@ -2033,7 +2027,7 @@ internal fun ControlMappingScreen(
                                         MappingPresets.newId(userPresets.map { it.id }), name, PresetLevel.CARD,
                                         MappingPresets.kindOf(input), MappingPresets.chipsOf(view, cardSlots(input)),
                                         control.takeIf { !physical && !control.isTouchpadStandIn },
-                                    ),
+                                    ).withSens(namingWorkspace()),
                                 )
                                 scope.launch { snackbar.showSnackbar("Saved card preset " + name + " (Presets)") }
                             }
@@ -2185,13 +2179,17 @@ internal fun ControlMappingScreen(
                                 preset = true,
                                 level = p.level,
                                 dragging = (dragged as? Dragged.Preset)?.preset == p ||
-                                    (chip != null && (dragged as? Dragged.Target)?.let { it.from == null && it.target == chip.target && it.options == chip.options } == true),
+                                    (chip != null && (dragged as? Dragged.Target)?.let { it.preset == p } == true),
                                 dragKey = "preset:" + p.level + ":" + p.label + ":" +
                                     ((p.user as? MappingPreset)?.id ?: (p.user as? LibraryButton)?.id ?: ""),
                                 onClick = { presetAsk = p to (if (p.level == PresetLevel.BUTTON) null else selected) },
                                 // A chip preset drags as its chip; a card or button preset asks where it lands.
                                 onDragStart = { at ->
-                                    if (chip != null) startDrag(Dragged.Target(chip.target, null, options = chip.options), at)
+                                    if (chip != null) {
+                                        val ch = brought(p).chips.single()
+                                        val entry = Bindings.Entry(ch.target, ch.options, ch.range ?: startRange(ch.target), ch.perDp)
+                                        startDrag(Dragged.Target(ch.target, null, entry = entry, preset = p), at)
+                                    }
                                     else startDrag(Dragged.Preset(p), at)
                                 },
                             )
@@ -2202,7 +2200,7 @@ internal fun ControlMappingScreen(
                                 enabled = selected != null && allows(selectedAllowed, t),
                                 mapped = t in current,
                                 preset = false,
-                                dragging = (dragged as? Dragged.Target)?.let { it.from == null && it.target == t } == true,
+                                dragging = (dragged as? Dragged.Target)?.let { it.from == null && it.preset == null && it.target == t } == true,
                                 dragKey = t,
                                 onClick = { selected?.let { pick(it, t) } },
                                 onDragStart = { at -> startDrag(Dragged.Target(t, null), at) },
@@ -2213,11 +2211,11 @@ internal fun ControlMappingScreen(
                         NamedSensManager(
                             namedSens,
                             onAdd = { touch ->
-                                workspaceStep(if (touch) "Added touch sensitivity" else "Added gyro sensitivity", { w -> NamedSens.add(w, touch).first })
+                                step(if (touch) "Added touch sensitivity" else "Added gyro sensitivity") { editWorkspace { w -> NamedSens.add(w, touch).first } }
                             },
                             onRename = { ns ->
                                 askName("Rename sensitivity", ns.name) { n ->
-                                    if (n != ns.name) workspaceStep("Renamed " + ns.name, { w -> NamedSens.rename(w, ns.id, n) })
+                                    if (n != ns.name) step("Renamed " + ns.name) { editWorkspace { w -> NamedSens.rename(w, ns.id, n) } }
                                 }
                             },
                             onDelete = { ns ->
@@ -2227,8 +2225,10 @@ internal fun ControlMappingScreen(
                                 }
                                 // One step that Undo takes back exactly: the sensitivity, its slider chips and value, every
                                 // link to it and this button's chips.
-                                workspaceStep("Deleted " + ns.name, { NamedSens.delete(it, ns.id) }) {
-                                    if (currentMappings.any(gone)) emit(Inheritance.tidy(Bindings.compactZones(Bindings.viewSet(currentMappings.filterNot(gone), currentSet))))
+                                step("Deleted " + ns.name) {
+                                    editWorkspace { NamedSens.delete(it, ns.id) }
+                                    // A global control keeps its chips in a workspace that still has the sensitivity.
+                                    if (!currentControl.global && currentMappings.any(gone)) emit(Inheritance.tidy(Bindings.compactZones(Bindings.viewSet(currentMappings.filterNot(gone), currentSet))))
                                 }
                             },
                         )
@@ -2330,7 +2330,7 @@ internal fun ControlMappingScreen(
                                 if (sets.size < MappingSet.MAX) {
                                     TextButton(onClick = {
                                         val id = (1..MappingSet.MAX).first { n -> sets.none { it.id == n } }
-                                        onSetsChange((sets + MappingSet(id)).sortedBy { it.id }, null)
+                                        step("Added layer " + id) { onSetsChange((sets + MappingSet(id)).sortedBy { it.id }, null) }
                                         onEditSet(id)
                                     }, contentPadding = compact) { Text("+ Layer") }
                                 }
@@ -2338,6 +2338,8 @@ internal fun ControlMappingScreen(
                             }
                     }
                     val actionButtons: @Composable () -> Unit = {
+                            // Changed since the last step (one still being typed or dragged): Undo takes that back first.
+                            val unrecorded = remember(history, edited.shown) { !EditHistory.same(history.now, edited.shown) }
                             Box {
                                 TextButton(onClick = { sortMenu = true }, contentPadding = compact) { Text("Sort ▾") }
                                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -2385,11 +2387,11 @@ internal fun ControlMappingScreen(
                                         val own = view.filter { m -> m.set == MappingSet.BASE && controlInputs.any { Bindings.belongs(m, it) } }
                                         val touch = !physical && !control.isTouchpadStandIn
                                         runtime.addToLibrary(
-                                            LibraryButton(
+                                            ButtonLibrary.withSens(LibraryButton(
                                                 ButtonLibrary.newId(library.map { it.id }), control.copy(group = null, sizeSync = null, toggleSync = null),
                                                 mappings = if (touch) own else emptyList(), name = name,
                                                 chips = if (touch) emptyList() else buttonChips(view),
-                                            ),
+                                            ), namingWorkspace()),
                                         )
                                         scope.launch {
                                             snackbar.showSnackbar("Saved button preset " + name + if (touch) " (Presets, and the Add menu's library)" else " (Presets)")
@@ -2415,12 +2417,12 @@ internal fun ControlMappingScreen(
                             if (openSettings != null) TextButton(onClick = openSettings, contentPadding = compact) { Text("⚙ Settings") }
                             TextButton(
                                 onClick = { undoLast() },
-                                enabled = undo.isNotEmpty(),
+                                enabled = history.undo.isNotEmpty() || unrecorded,
                                 contentPadding = compact
                             ) { Text("↶ Undo") }
                             TextButton(
                                 onClick = { redoLast() },
-                                enabled = redo.isNotEmpty(),
+                                enabled = history.redo.isNotEmpty() && !unrecorded,
                                 contentPadding = compact
                             ) { Text("↷ Redo") }
                     }
@@ -2691,8 +2693,8 @@ internal fun ControlMappingScreen(
                     runtime.saveMappingPreset(
                         MappingPreset(
                             MappingPresets.newId(userPresets.map { it.id }), name, PresetLevel.CHIP, MappingPresets.kindOf(input),
-                            listOf(PresetChip(MappingPresets.slot(ti.sources.first()), chip.target, e?.options, e?.range)),
-                        ),
+                            listOf(PresetChip(MappingPresets.slot(ti.sources.first()), chip.target, e?.options, e?.range, e?.perDp)),
+                        ).withSens(namingWorkspace()),
                     )
                     scope.launch { snackbar.showSnackbar("Saved chip preset " + name + " (Presets)") }
                 }
@@ -2782,16 +2784,12 @@ internal fun ControlMappingScreen(
                     TextButton(onClick = {
                         setMenu = null
                         if (editSet == st.id) onEditSet(MappingSet.BASE)
-                        onSetsChange?.invoke(sets.filterNot { it.id == st.id }, st.id)
-                        // The undo and redo steps hold the deleted layer's mappings: either would bring them back without it.
-                        undo.clear()
-                        redo.clear()
-                        snackbar.currentSnackbarData?.dismiss()
+                        step("Deleted " + st.label) { onSetsChange?.invoke(sets.filterNot { it.id == st.id }, st.id) }
                     }) { Text("Delete", color = colors.error) }
                 } else {
                     TextButton(onClick = {
                         setMenu = null
-                        onSetsChange?.invoke(sets.map { if (it.id == st.id) it.copy(name = setName.trim()) else it }, null)
+                        step("Renamed " + st.label) { onSetsChange?.invoke(sets.map { if (it.id == st.id) it.copy(name = setName.trim()) else it }, null) }
                     }) { Text("Rename") }
                 }
             },
@@ -2833,11 +2831,11 @@ internal fun ControlMappingScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         sensDialog = null
-                        if (sr.link == null || v != l.scale) settingsStep("Changed " + g.axis.label + " sensitivity") { sr.set(l.copy(scale = v)) }
+                        if (sr.link == null || v != l.scale) step("Changed " + g.axis.label + " sensitivity") { sr.set(l.copy(scale = v)) }
                     }) { Text("Done") }
                 },
                 dismissButton = {
-                    if (sr.link != null) TextButton(onClick = { sensDialog = null; settingsStep("Removed " + g.axis.label + " sensitivity") { sr.set(null) } }) { Text("Remove") }
+                    if (sr.link != null) TextButton(onClick = { sensDialog = null; step("Removed " + g.axis.label + " sensitivity") { sr.set(null) } }) { Text("Remove") }
                 },
             )
         }
@@ -3810,15 +3808,6 @@ private fun chipValue(target: OutputTarget, source: InputSource, e: Bindings.Ent
     }
 }
 
-/** A new Tap time chip's range (ms). */
-private val TAP_TIME_RANGE = AxisRange(150f, 600f)
-
-/** A new Gyro glide chip's range (ms). */
-private val GLIDE_RANGE = AxisRange(150f, 600f)
-
-/** A new Tilt range chip's range (degrees). */
-private val TILT_RANGE = AxisRange(15f, 45f)
-
 /** Touch sensitivity typed into a range goes up to this. */
 private const val MAX_TOUCH_SENS_TYPED = 50f
 
@@ -3843,7 +3832,7 @@ private fun chipRange(target: OutputTarget, current: AxisRange?, g: GyroSettings
         is OutputTarget.GyroSens -> {
             val c = g.gameCountsPer360
             val base = if (target.named > 0) g.sensitivity else g.sensitivityOf(if (target.axis == MotionAxis.NONE) MotionAxis.ROLL else target.axis)
-            val initial = AxisRange(base * 0.8f, base * 1.2f)
+            val initial = ChipEdit.aroundSens(base)
             val hint = "The gyro sensitivity at the input's 0 and at full; it changes evenly between them while the input " +
                     "is active (a finger on the button, a trigger off its rest) and goes back when it lets go. " +
                     "Drag one handle past the other to reverse it. Tap near a handle to type a value above the Slider cap."
@@ -3860,7 +3849,7 @@ private fun chipRange(target: OutputTarget, current: AxisRange?, g: GyroSettings
         is OutputTarget.TouchSens -> {
             val base = touchSens
             ChipRange(
-                current, AxisRange(base * 0.8f, base * 1.2f), null, 0f..10f, 0f..MAX_TOUCH_SENS_TYPED, 0.05f, { "%.2f".format(it) },
+                current, ChipEdit.aroundSens(base), null, 0f..10f, 0f..MAX_TOUCH_SENS_TYPED, 0.05f, { "%.2f".format(it) },
                 "The touchpad's Move sensitivity at the input's 0 and at full; it changes evenly between them while " +
                     "the input is active and goes back when it lets go (unless a Toggle keeps it). Drag one handle past the other to reverse it.",
             )
@@ -3870,7 +3859,7 @@ private fun chipRange(target: OutputTarget, current: AxisRange?, g: GyroSettings
             val lo = Workspace.MIN_LONG_PRESS_MS.toFloat()
             val hi = Workspace.MAX_LONG_PRESS_MS.toFloat()
             ChipRange(
-                current, TAP_TIME_RANGE, null, lo..hi, lo..hi, 10f, { "%.0f ms".format(it) },
+                current, ChipEdit.TAP_TIME_RANGE, null, lo..hi, lo..hi, 10f, { "%.0f ms".format(it) },
                 "The Tap time at the input's 0 and at full: how long a tap may last, and the gap of a double tap, for " +
                     "the workspace's buttons, touchpad and keys without their own. It changes the taps to come while the " +
                     "input is active and goes back when it lets go (unless a Toggle keeps it). Drag one handle past the other to reverse it.",
@@ -3881,7 +3870,7 @@ private fun chipRange(target: OutputTarget, current: AxisRange?, g: GyroSettings
             val lo = GyroSettings.MIN_GLIDE_MS
             val hi = GyroSettings.MAX_GLIDE_MS
             ChipRange(
-                current, GLIDE_RANGE, null, lo..hi, lo..hi, 5f, { "%.0f ms".format(it) },
+                current, ChipEdit.GLIDE_RANGE, null, lo..hi, lo..hi, 5f, { "%.0f ms".format(it) },
                 "The gyro's inertia glide at the input's 0 and at full: how long the view glides on after a ratchet " +
                     "turns the gyro off. Inertia must be on (Settings › Gyro). It changes while the input is active and goes " +
                     "back when it lets go (unless a Toggle keeps it). Drag one handle past the other to reverse it.",
@@ -3892,7 +3881,7 @@ private fun chipRange(target: OutputTarget, current: AxisRange?, g: GyroSettings
             val lo = GyroSettings.MIN_TILT_RANGE_DEG
             val hi = GyroSettings.MAX_TILT_RANGE_DEG
             ChipRange(
-                current, TILT_RANGE, null, lo..hi, lo..hi, 1f, { "%.0f°".format(it) },
+                current, ChipEdit.TILT_RANGE, null, lo..hi, lo..hi, 1f, { "%.0f°".format(it) },
                 "The tilt range at the input's 0 and at full: how far you tilt the phone for a full Tilt. It changes " +
                     "while the input is active and goes back when it lets go (unless a Toggle keeps it). Drag one handle past the other to reverse it.",
             )

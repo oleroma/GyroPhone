@@ -140,6 +140,7 @@ import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.ButtonHow
 import com.oleroma.gyrophone.core.model.ButtonLibrary
 import com.oleroma.gyrophone.core.model.ControlGroups
+import com.oleroma.gyrophone.core.model.ControlSizing
 import com.oleroma.gyrophone.core.model.ToggleRule
 import com.oleroma.gyrophone.core.model.Describe
 import com.oleroma.gyrophone.core.model.FingerAxis
@@ -1125,6 +1126,14 @@ fun PadScreen(
             val d = draft ?: return
             if (isCorner(d, id) && d.cornerSameSize) d.corners.map { it.id }
                 .forEach { resizeOne(it, size) } else resizeOne(id, size)
+        }
+
+        /** The size sliders: the control and what sizes along with it, its group or its size sync ([ControlSizing]). */
+        fun resizeLinked(id: String, width: Float, height: Float) = editWorkspace { wk ->
+            val sized = ControlSizing.resize(wk.touchControls, id, width, height, portrait, w / unit, h / unit)
+            wk.copy(touchControls = sized.mapIndexed { i, c ->
+                if (c === wk.touchControls[i]) c else place(c, c.placeX(portrait), c.placeY(portrait))
+            })
         }
 
         /**
@@ -2916,7 +2925,12 @@ fun PadScreen(
                 }
                 // The workspace's settings page: edit mode's ⚙ and the touchpad editor's Settings.
                 val workspacePage: @Composable () -> Unit = {
-                    WorkspaceSettingsPage(runtime, d, editIndex, mapSet, { mapSet = it }, onWorkspaceChange = { change -> editWorkspace(change) })
+                    WorkspaceSettingsPage(
+                        runtime, d, editIndex, mapSet, { mapSet = it },
+                        onWorkspaceChange = { change -> editWorkspace(change) },
+                        // On the draft like every other setting here: Done saves it, Discard drops it.
+                        onSetOrientation = { runtime.orientDraft { change -> draft = draft?.let { change(it, editIndex) } } },
+                    )
                 }
                 // Rename, duplicate, delete and copy: fixed above the page.
                 val workspaceTop: @Composable () -> Unit = {
@@ -2942,6 +2956,7 @@ fun PadScreen(
                     // Its settings are the workspace's: the editor's Settings shows them.
                     ControlMappingScreen(
                         control = TOUCHPAD_STAND_IN,
+                        draft = EditedProfile(d, editIndex, { draft ?: d }, { draft = it }),
                         mappings = ws.mappings,
                         runtime = runtime,
                         label = ws.touchpadLabel,
@@ -3043,7 +3058,7 @@ fun PadScreen(
                         inPortrait = portrait,
                         workspaceOpacity = ws.controlOpacity,
                         onChange = { changed -> updateControl(sel.id) { changed } },
-                        onSize = { resize(sel.id, it) },
+                        onSize = { width, height -> resizeLinked(sel.id, width, height) },
                         onDuplicate = duplicateSel,
                         onDelete = {
                             editWorkspace { Bindings.removeTouchControl(it, sel.id) }
@@ -3077,6 +3092,7 @@ fun PadScreen(
                     val editorPage: @Composable () -> Unit = {
                         ControlMappingScreen(
                             control = sel,
+                            draft = EditedProfile(d, editIndex, { draft ?: d }, { draft = it }),
                             mappings = ws.mappings,
                             runtime = runtime,
                             label = sel.label,
@@ -3125,7 +3141,7 @@ fun PadScreen(
                                     )
                                 }
                             },
-                            onSize = { resize(sel.id, it) },
+                            onSize = { width, height -> resizeLinked(sel.id, width, height) },
                             onMappingsChange = { m -> editWorkspace { SliderOverrides.pruned(it.copy(mappings = m)) } },
                             // Opened from the mapping editor: back to it; else it opens over these.
                             onEditMappings = { pages.over = menu == EditMenu.CONTEXT },

@@ -28,6 +28,9 @@ data class LibraryButton(
     val chips: List<PresetChip> = emptyList(),
     /** A saved group: its members after [control], as placed when saved; empty for one control. */
     val more: List<TouchControl> = emptyList(),
+    /** The named sensitivities it uses, by the ids it uses them by, and their kept values; none for one saved before these were. */
+    val namedSens: List<NamedSens> = emptyList(),
+    val sensValues: List<SliderOverride> = emptyList(),
 )
 
 object ButtonLibrary {
@@ -63,7 +66,10 @@ object ButtonLibrary {
     fun save(w: Workspace, c: TouchControl, taken: Collection<String>): LibraryButton {
         val mappings = w.mappings.filter { MappingProfiles.touchId(it.source) == c.id }
         val used = setsOf(mappings)
-        return LibraryButton(newId(taken), c.copy(group = null, sizeSync = null, toggleSync = null), mappings, w.sets.filter { it.id in used }.map { it.copy(settings = null) })
+        return withSens(
+            LibraryButton(newId(taken), c.copy(group = null, sizeSync = null, toggleSync = null), mappings, w.sets.filter { it.id in used }.map { it.copy(settings = null) }),
+            w,
+        )
     }
 
     /** [members] of [w] (a group, in its order) as one library item, given an id not in [taken]. */
@@ -71,12 +77,32 @@ object ButtonLibrary {
         val ids = members.mapTo(HashSet()) { it.id }
         val mappings = w.mappings.filter { MappingProfiles.touchId(it.source) in ids }
         val used = setsOf(mappings)
-        return LibraryButton(
+        return withSens(LibraryButton(
             newId(taken),
             members.first().copy(group = null, sizeSync = null, toggleSync = null),
             mappings,
             w.sets.filter { it.id in used }.map { it.copy(settings = null) },
             more = members.drop(1).map { it.copy(group = null, sizeSync = null, toggleSync = null) },
+        ), w)
+    }
+
+    /** [b], made in [w], with the named sensitivities of [w] it uses. */
+    fun withSens(b: LibraryButton, w: Workspace): LibraryButton {
+        val ids = usedSens(b)
+        return if (ids.isEmpty()) b else b.copy(namedSens = NamedSensCarry.definitions(w, ids), sensValues = NamedSensCarry.values(w, ids))
+    }
+
+    private fun usedSens(b: LibraryButton): List<Int> =
+        (members(b).flatMap { NamedSensCarry.used(it, emptyList()) } + NamedSensCarry.used(null, b.mappings + b.chips.map { Mapping(it.slot, it.target) })).distinct()
+
+    /** [w] with the named sensitivities [b] uses, and [b] using them by [w]'s ids. */
+    private fun fit(w: Workspace, b: LibraryButton): Pair<Workspace, LibraryButton> {
+        if (b.namedSens.isEmpty()) return w to b
+        val (to, ids) = NamedSensCarry.into(w, usedSens(b), b.namedSens, b.sensValues)
+        return to to b.copy(
+            control = NamedSensCarry.control(b.control, ids),
+            more = b.more.map { NamedSensCarry.control(it, ids) },
+            mappings = NamedSensCarry.mappings(b.mappings, ids),
         )
     }
 
@@ -116,10 +142,12 @@ object ButtonLibrary {
     }
 
     /**
-     * [w] with [b] added as control [id], at [placed] (the caller's placement of it). Mappings of
-     * mapping sets [w] does not have are added with those sets, so layer buttons keep working.
+     * [workspace] with [button] added as control [id], at [placed] (the caller's placement of it). Mappings of
+     * mapping sets it does not have are added with those sets, so layer buttons keep working, and
+     * so are the named sensitivities it uses.
      */
-    fun addTo(w: Workspace, b: LibraryButton, id: String, placed: (TouchControl) -> TouchControl): Workspace {
+    fun addTo(workspace: Workspace, button: LibraryButton, id: String, placed: (TouchControl) -> TouchControl): Workspace {
+        val (w, b) = fit(workspace, button)
         val control = placed(b.control.copy(id = id, group = null, sizeSync = null, display = b.control.display?.migrated()))
         val mappings = WorkspaceMappings.rekeyAll(b.mappings, b.control.id, id)
         val missing = setsOf(mappings).filter { set -> w.sets.none { it.id == set } }
@@ -132,11 +160,12 @@ object ButtonLibrary {
     }
 
     /**
-     * [w] with saved group [b] added as a new group: member i becomes control [ids] i, the first
+     * [workspace] with [saved] group added as a new group: member i becomes control [ids] i, the first
      * placed by [placed] and the others moved with it (in both orientations), so the group keeps
      * its shape. Mappings come along as in [addTo].
      */
-    fun addGroupTo(w: Workspace, b: LibraryButton, ids: List<String>, placed: (TouchControl) -> TouchControl): Workspace {
+    fun addGroupTo(workspace: Workspace, saved: LibraryButton, ids: List<String>, placed: (TouchControl) -> TouchControl): Workspace {
+        val (w, b) = fit(workspace, saved)
         val members = members(b)
         require(ids.size == members.size)
         val taken = w.touchControls.mapNotNullTo(HashSet()) { it.group }

@@ -294,7 +294,33 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         touchBase = heldTouchNow?.over(under, namedTouch) ?: under
         val t = withTouchSens(touchBase).resolved(namedTouch)
         if (t != touchpad.settings) touchpad.settings = t
+        applySurfaces()
     }
+
+    /**
+     * Sets the touch buttons' surface settings: each button's own over the workspace's in effect,
+     * the Touch sensitivity sliders' included, so a Move without its own sensitivity follows them.
+     * A held button's touchpad speed is the touchpad's alone. Runs when a setting, slider or held
+     * button changes, never per motion sample.
+     */
+    private fun applySurfaces() {
+        if (surfaces.isEmpty()) return
+        val under = withTouchSens(if (ws.sliders.isEmpty()) eff.touchpad else SliderOverrides.overTouch(eff.touchpad, ws.sliders))
+        if (under == surfaceBase && namedTouchNow.contentEquals(surfaceNamed) && ws === surfaceWs) return
+        surfaceBase = under
+        surfaceNamed = namedTouchNow.copyOf()
+        surfaceWs = ws
+        for (c in ws.touchControls) {
+            val s = surfaces[c.id] ?: continue
+            val t = c.surfaceSettings(under).resolved(namedTouch)
+            if (t != s.settings) s.settings = t
+        }
+    }
+
+    /** What [applySurfaces] last worked the buttons' settings out from. */
+    private var surfaceBase: TouchpadSettings? = null
+    private var surfaceNamed = FloatArray(0)
+    private var surfaceWs: Workspace? = null
 
     /**
      * Gyro glide and Tilt range chips ([OutputTarget.GyroGlide], [OutputTarget.TiltRange]) in
@@ -387,6 +413,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         if (settleTouch() && !namedTouchChanged) {
             val t = withTouchSens(touchBase).resolved(namedTouch)
             if (t != touchpad.settings) touchpad.settings = t
+            applySurfaces()
         }
         val tap = if (tapBestSeq < 0L) -1 else SliderOverrides.tapMs(tapVal)
         if (tap != tapNow) {
@@ -1783,6 +1810,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
             }
         }
         surfaceList = surfaces.values.toTypedArray()
+        surfaceBase = null
         tapStates.clear(); tapList.clear()
         for (d in deviceList) d.gestures.clear()
         anyDevice.gestures.clear()
@@ -4151,7 +4179,6 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         eff = e
         touchpad.settings = e.touchpad
         updateGyroNow()
-        for (c in ws.touchControls) surfaces[c.id]?.let { s -> s.settings = c.surfaceSettings(e.touchpad) }
         tapBase = SliderOverrides.tapTime(ws.sliders) ?: e.longPressMs
         applyTapTimes()
         updateGyroNow()

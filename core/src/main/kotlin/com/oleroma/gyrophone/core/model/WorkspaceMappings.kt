@@ -164,16 +164,36 @@ object WorkspaceMappings {
     }
 
     /**
+     * [target] with the named sensitivities [src] brings along ([withButtons]: its buttons' too), and
+     * [src] using them by [target]'s ids.
+     */
+    private fun fit(target: Workspace, src: Workspace, withButtons: Boolean): Pair<Workspace, Workspace> {
+        val newSets = src.sets.filter { s -> target.sets.none { it.id == s.id } }
+        val used = NamedSensCarry.used(null, src.mappings) +
+            (if (withButtons) src.touchControls.flatMap { NamedSensCarry.used(it, emptyList()) } else emptyList()) +
+            newSets.flatMap { s -> s.settings?.let(NamedSensCarry::usedBySettings).orEmpty() }
+        if (used.isEmpty()) return target to src
+        val (to, ids) = NamedSensCarry.into(target, used.distinct(), src.namedSens, NamedSensCarry.values(src, used))
+        return to to src.copy(
+            mappings = NamedSensCarry.mappings(src.mappings, ids),
+            touchControls = src.touchControls.map { NamedSensCarry.control(it, ids) },
+            sets = src.sets.map { s -> s.copy(settings = s.settings?.let { NamedSensCarry.settings(it, ids) }) },
+        )
+    }
+
+    /**
      * [target] with [source]'s touch mappings. Touchpad, gyro, tilt and shake mappings of the
-     * workspace itself are copied as they are, and [source]'s sets join [target]'s (a set id both have takes [source]'s name).
+     * workspace itself are copied as they are, and [source]'s sets join [target]'s (a set id both have takes [source]'s
+     * name and keeps [target]'s settings). Named sensitivities become [target]'s of the same name ([NamedSensCarry]).
      * [withButtons]: [target]'s buttons are replaced by [source]'s, with their places and mappings.
      * Else [target] keeps its buttons; each takes the mappings of the [source] button of the same
      * kind and name ([buttonName], ignoring case), and one with no match keeps its own.
      */
     fun copy(target: Workspace, source: Workspace, withButtons: Boolean): Copied {
-        val src = resolve(source)
-        val sets = (src.sets + target.sets.filter { t -> src.sets.none { it.id == t.id } }).sortedBy { it.id }
-        val base = target.copy(
+        val (fitted, src) = fit(target, resolve(source), withButtons)
+        val sets = (src.sets.map { s -> target.sets.firstOrNull { it.id == s.id }?.let { s.copy(settings = it.settings) } ?: s } +
+            target.sets.filter { t -> src.sets.none { it.id == t.id } }).sortedBy { it.id }
+        val base = fitted.copy(
             sets = sets,
             touchpad = target.touchpad.copy(mapped = true),
         )

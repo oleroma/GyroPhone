@@ -76,7 +76,7 @@ internal fun ControlSettingsScreen(
     runtime: GamepadRuntime,
     inPortrait: Boolean,
     onControlChange: (TouchControl) -> Unit,
-    onSize: (Float) -> Unit,
+    onSize: (width: Float, height: Float) -> Unit,
     onMappingsChange: (List<Mapping>) -> Unit,
     onEditMappings: () -> Unit,
     onDuplicate: () -> Unit,
@@ -155,7 +155,7 @@ internal fun LookSettings(
     control: TouchControl,
     inPortrait: Boolean,
     onControlChange: (TouchControl) -> Unit,
-    onSize: (Float) -> Unit,
+    onSize: (width: Float, height: Float) -> Unit,
     workspaceOpacity: Float = 0.5f,
 ) {
     val current by rememberUpdatedState(control)
@@ -216,13 +216,10 @@ internal fun LookSettings(
     if ((control.kind == TouchKind.BUTTON || control.kind == TouchKind.CURVE) && control.shape == TouchShape.SQUARE) {
         // Width and height apart: each slider keeps the other side as it is.
         val height = size * control.aspect
-        fun sized(w: Float, h: Float) = current.withPlacement(
-            inPortrait, current.placeX(inPortrait), current.placeY(inPortrait), w,
-        ).copy(aspect = h / w)
-        SizeSlider("Width", size) { onControlChange(sized(it, height)) }
-        SizeSlider("Height", height) { onControlChange(sized(size, it)) }
+        SizeSlider("Width", size) { onSize(it, height) }
+        SizeSlider("Height", height) { onSize(size, it) }
     } else {
-        SizeSlider("Size", size, onSize)
+        SizeSlider("Size", size) { onSize(it, it) }
     }
 }
 

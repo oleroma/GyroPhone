@@ -128,6 +128,10 @@ public sealed class SettingsStore
         {
             var dir = System.IO.Path.GetDirectoryName(Path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            // The file as the last change left it, before this one: a run of saves (a dragged slider)
+            // would otherwise leave only its first step in the backups.
+            bool due = DateTime.UtcNow - _lastBackupUtc >= BackupEvery, had = File.Exists(Path);
+            if (due && had) TakeBackup(onlyIfChanged: true, null);
             var tmp = Path + ".tmp";
             // On the disk before the rename: a power cut then leaves the old file or the new one, never zeros.
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -137,17 +141,20 @@ public sealed class SettingsStore
             }
             if (File.Exists(Path)) File.Replace(tmp, Path, Path + ".bak");
             else File.Move(tmp, Path);
-            if (DateTime.UtcNow - _lastBackupUtc >= BackupEvery) TakeBackup(onlyIfChanged: true, null);
+            if (due && !had) TakeBackup(onlyIfChanged: true, null);
         }
     }
 
     /// <summary>How many automatic backups are kept in <see cref="BackupDir"/>, newest first.</summary>
     public const int BackupsKept = 20;
 
-    /// <summary>A save takes an automatic backup when the last one is this old.</summary>
+    /// <summary>A save first backs up the file it replaces when the last backup is this old.</summary>
     public static readonly TimeSpan BackupEvery = TimeSpan.FromMinutes(10);
 
     private DateTime _lastBackupUtc = DateTime.MinValue;
+
+    /// <summary>For tests: the next save finds the last backup old enough for another.</summary>
+    internal void MakeBackupDue() => _lastBackupUtc = DateTime.MinValue;
 
     /// <summary>The automatic backups' folder: "backups" beside the settings file.</summary>
     public string BackupDir => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path) ?? ".", "backups");

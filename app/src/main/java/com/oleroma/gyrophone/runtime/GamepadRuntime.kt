@@ -51,6 +51,7 @@ import com.oleroma.gyrophone.core.model.GyroSpace
 import com.oleroma.gyrophone.core.model.HapticFeel
 import com.oleroma.gyrophone.core.model.GlobalControls
 import com.oleroma.gyrophone.core.model.NavCorners
+import com.oleroma.gyrophone.core.model.Orientation
 import com.oleroma.gyrophone.core.model.OutputTarget
 import com.oleroma.gyrophone.core.model.Profile
 import com.oleroma.gyrophone.core.model.WorkspaceSet
@@ -518,11 +519,30 @@ class GamepadRuntime(context: Context) {
      * level and facing ahead (its saved grip cleared), and every PC overlay shown levels. Nothing
      * held is let go.
      */
-    fun setOrientation(granular: Boolean) {
-        val fresh = screenUpNs != 0L && System.nanoTime() - screenUpNs < UP_FRESH_NS
-        if (fresh) applyOrientation(screenUp.copyOf(), granular)
-        else readUp(screen = true) { up -> if (up != null) applyOrientation(up, granular) }
+    fun setOrientation(granular: Boolean) = withScreenUp { up -> applyOrientation(up, granular) }
+
+    /**
+     * Set orientation for edit mode's draft (main thread): [edit] gets the change to make to the draft and
+     * its workspace, saved or discarded with the rest of it. The workspace in play stays as it is till then.
+     */
+    fun orientDraft(edit: ((Profile, Int) -> Profile) -> Unit) = withScreenUp { up ->
+        val axis = YawAxis.nearest(up)
+        edit { p, index ->
+            val g = p.workspace(index).gyro
+            Orientation.set(p, index, axis, g.gripPitch, levelUp(up, g.gyroSpace, axis, g.gripPitch))
+        }
     }
+
+    /** The world's up in the screen's frame now (right, up, toward the player), given to [use] on the main thread. */
+    private fun withScreenUp(use: (FloatArray) -> Unit) {
+        val fresh = screenUpNs != 0L && System.nanoTime() - screenUpNs < UP_FRESH_NS
+        if (fresh) use(screenUp.copyOf())
+        else readUp(screen = true) { up -> if (up != null) use(up) }
+    }
+
+    /** A display's level for "Fade when phone rests": [up] in the frame it is fed in. */
+    private fun levelUp(up: FloatArray, space: GyroSpace, axis: YawAxis, pitch: Float): List<Float> =
+        (if (space == GyroSpace.LOCAL) gyroMouse.upInFrame(up, axis, pitch) else up).toList()
 
     /** [setOrientation] with [up], the world's up in the screen's frame (right, up, toward the player). */
     private fun applyOrientation(up: FloatArray, granular: Boolean) {
@@ -533,8 +553,7 @@ class GamepadRuntime(context: Context) {
         val index = _workspaceIndex.value
         val g0 = before.workspace(index).gyro
         val pitch = if (granular) YawAxis.pitchOf(up) else g0.gripPitch
-        // A display's level for "Fade when phone rests": the way up now, in the frame it is fed in.
-        val levelUp = (if (gyroSpace() == GyroSpace.LOCAL) gyroMouse.upInFrame(up, axis, pitch) else up).toList()
+        val levelUp = levelUp(up, gyroSpace(), axis, pitch)
         gyroMouse.yawAxis = axis
         gyroMouse.gripPitch = pitch
         // The PC overlays: the frame they now get, with its up, then the press that starts them over.
@@ -542,24 +561,13 @@ class GamepadRuntime(context: Context) {
         val n = sqrt(levelUp[0] * levelUp[0] + levelUp[1] * levelUp[1] + levelUp[2] * levelUp[2])
         if (n > 0f) overlay.up(levelUp[0], levelUp[1], levelUp[2], n)
         overlay.levelDisplays()
-        val ids = HashSet<String>()
         for (f in gyroFeeds) {
             val d = f.display
             if (!d.kind.pose) continue
             f.display = d.copy(rest = null, levelUp = levelUp)
             f.startOver()
-            ids += f.id
         }
-        fun level(c: TouchControl): TouchControl {
-            val d = c.display ?: return c
-            if (c.id !in ids) return c
-            return c.copy(display = d.copy(rest = null, levelUp = levelUp))
-        }
-        val edited = before.updateWorkspace(index) { w ->
-            w.copy(gyro = w.gyro.copy(yawAxis = axis, gripPitch = pitch), touchControls = w.touchControls.map(::level))
-        }.let { it.copy(corners = it.corners.map(::level)) }
-        // The base orientation is the workspace's own from now on.
-        val changed = WorkspaceDefaults.markOwn(before, edited)
+        val changed = Orientation.set(before, index, axis, pitch, levelUp)
         if (changed == before) return
         // Saved like editActiveProfile, but the engine keeps its profile: neither is a mapping.
         val set = WorkspaceMappings.store(WorkspaceMappings.settle(before, changed))
@@ -1472,7 +1480,16 @@ class GamepadRuntime(context: Context) {
         val before = _activeProfile.value
         // A workspace setting changed by hand stops following the workspace defaults.
         // A global control changed in one workspace changes in all of them.
-        val changed = GlobalControls.sync(before, WorkspaceDefaults.markOwn(before, change(before)))
+        return saveEdit(before, GlobalControls.sync(before, WorkspaceDefaults.markOwn(before, change(before))))
+    }
+
+    /** Puts [profile], the active one as it was before an edit, back exactly (the mapping editor's Undo). */
+    fun restoreProfile(profile: Profile) {
+        saveEdit(_activeProfile.value, profile)
+    }
+
+    /** Saves the active profile [before] as [changed] and shows it; returns the new resolved set. */
+    private fun saveEdit(before: Profile, changed: Profile): Profile {
         if (changed == before) return before
         val set = WorkspaceMappings.store(WorkspaceMappings.settle(before, changed))
         if (set != stored) {
@@ -1518,9 +1535,10 @@ class GamepadRuntime(context: Context) {
         val c = w.touchControls.firstOrNull { it.id == id } ?: return
         val f = c.curveFrame ?: return
         val now = f.copy(curve = f.inRange(curve), edited = System.currentTimeMillis())
-        val changed = before.updateWorkspace(wi) { ws ->
+        // A global frame changes in every workspace.
+        val changed = GlobalControls.sync(before, before.updateWorkspace(wi) { ws ->
             ws.copy(touchControls = ws.touchControls.map { if (it.id == id) it.copy(curveFrame = now) else it })
-        }
+        })
         val set = WorkspaceMappings.store(WorkspaceMappings.settle(before, changed))
         if (set != stored) {
             stored = set
