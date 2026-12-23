@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.Trigger
 import com.oleroma.gyrophone.core.engine.SurfaceMap
 import com.oleroma.gyrophone.core.engine.SwipeGuide
 import com.oleroma.gyrophone.core.engine.Touchpad
@@ -308,5 +309,17 @@ class HoldZonesTest {
         assertEquals(-20f, start[1], 0.01f)
         assertEquals(false, drag.drag(start, 0f, -5f, true))
         assertEquals(-5f, start[1], 0.01f)
+    }
+
+    @Test
+    fun aQuickSwipeAloneKeepsTheFirstZone() {
+        val quick = Mapping(InputSource.Surface(1, SurfaceInput.SWIPE_UP, "b"), OutputTarget.Key(4))
+        val double = Mapping(InputSource.Surface(1, SurfaceInput.SWIPE_UP, "b", on = Trigger.DOUBLE_TAP), OutputTarget.Key(4))
+        val second = Mapping(InputSource.Surface(1, SurfaceInput.HOLD_UP, "b", zone = 1), OutputTarget.Key(5))
+        assertEquals(listOf(quick, second), Bindings.compactZones(listOf(quick, second)))
+        assertEquals(listOf(double, second), Bindings.compactZones(listOf(double, second)))
+        // Another direction's doesn't.
+        val left = quick.copy(source = InputSource.Surface(1, SurfaceInput.SWIPE_LEFT, "b"))
+        assertEquals(0, (Bindings.compactZones(listOf(left, second))[1].source as InputSource.Surface).zone)
     }
 }

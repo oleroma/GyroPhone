@@ -19,6 +19,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+/** How a finger on the touchpad takes part ([Touchpad.down]). */
+enum class Aim {
+    /** In the gesture: taps, swipes, multi-finger motions. */
+    NONE,
+
+    /** Only the one-finger Move: a button's finger while background ones hold the gesture. */
+    BUTTON,
+
+    /** Only the one-finger Move: a background finger while a button's hold the gesture. */
+    BACKGROUND,
+}
+
 /**
  * Laptop-style touchpad gestures from raw pointer events (px; engine-clock nanoseconds for the
  * gesture timers, the events' own times for speeds), turned into the surface inputs of [map]
@@ -299,7 +311,15 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
     private val aimX = FloatArray(MAX_FINGERS)
     private val aimY = FloatArray(MAX_FINGERS)
     private val aimRun = Array(MAX_FINGERS) { Run() }
+    private val aimKind = Array(MAX_FINGERS) { Aim.NONE }
+
+    // Each aiming finger's travel since it landed (px), for a Move on a stick ([level]).
+    private val aimTrX = FloatArray(MAX_FINGERS)
+    private val aimTrY = FloatArray(MAX_FINGERS)
     private var aimCount = 0
+
+    /** What a background finger's aim follows: the touchpad's chips with none blocked by a button ([Aim.BACKGROUND]); null = [map]. */
+    var backgroundMap: SurfaceMap? = null
 
     /** Fingers down, aiming ones included. */
     val fingers: Int get() = count + aimCount
@@ -367,11 +387,20 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         return (if (x) trX else -trY) / pxPerDp
     }
 
+    /** Move X or Y of [fingers] fingers as a stick: the motion's own [level], plus with one finger the aiming ones' [travel]. */
+    private fun moveLevel(fingers: Int, level: Float, travel: FloatArray): Float {
+        val own = if (phaseN == fingers) level else 0f
+        if (fingers != 1 || aimCount == 0) return own
+        var px = 0f
+        for (i in 0 until MAX_FINGERS) if (aimUsed[i]) px += travel[i]
+        return (own + px / pxPerDp / STICK_FULL_DP).coerceIn(-1f, 1f)
+    }
+
     fun level(fingers: Int, input: SurfaceInput, zone: Int = 0): Float {
         if (fingers !in 1..4 || zone !in 0 until TouchpadSettings.MAX_HOLD_ZONES) return 0f
         return when (input) {
-            SurfaceInput.MOTION_X -> if (phaseN == fingers) levelX else 0f
-            SurfaceInput.MOTION_Y -> if (phaseN == fingers) levelY else 0f
+            SurfaceInput.MOTION_X -> moveLevel(fingers, levelX, aimTrX)
+            SurfaceInput.MOTION_Y -> moveLevel(fingers, levelY, aimTrY)
             SurfaceInput.PINCH -> if (fingers == 2 && state == State.PINCH) pinchLevel else 0f
             else -> {
                 val b = SurfaceMap.bit(fingers, input, zone)
@@ -386,15 +415,15 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
     }
 
     /**
-     * A finger landed. An [aiming] finger (a touch button's finger driving the cursor) only
-     * moves the cursor, from its first motion: it never taps, drags or joins a multi-finger gesture.
+     * A finger landed. One that aims ([aim]) only does the one-finger Move, from its first
+     * motion: it never taps, drags or joins a multi-finger gesture.
      * [eventNs] is the touch's own time (same clock as [now]), used only for speeds; [now] runs the timers.
      */
-    fun down(pointer: Long, x: Float, y: Float, now: Long, aiming: Boolean = false, eventNs: Long = now) {
+    fun down(pointer: Long, x: Float, y: Float, now: Long, aim: Aim = Aim.NONE, eventNs: Long = now) {
         advance(now)
         gliding = false // any touch stops a glide at once
-        if (aiming) {
-            aimDown(pointer, x, y, now, eventNs); return
+        if (aim != Aim.NONE) {
+            aimDown(pointer, x, y, now, eventNs, aim); return
         }
         movedMask = 0
         val known = slotOf(pointer)
@@ -460,7 +489,10 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             // Two fingers often start moving before the third lands: that is a swipe, not a scroll or zoom.
             State.SCROLL, State.PINCH -> {
                 mayTap = false
-                if (count >= 3 && map.moves(min(count, 4))) startSwipe(now, eventNs)
+                when {
+                    count >= 3 && map.moves(min(count, 4)) -> startSwipe(now, eventNs)
+                    state == State.PINCH -> repinch()
+                }
             }
 
             State.SCROLL_LIFT -> {
@@ -480,7 +512,10 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
             val dxPx = x - aimX[a];
             val dyPx = y - aimY[a]
             aimX[a] = x; aimY[a] = y
-            emit(aimRun[a], dxPx, dyPx, eventNs)
+            aimTrX[a] += dxPx; aimTrY[a] += dyPx
+            val m = (if (aimKind[a] == Aim.BACKGROUND) backgroundMap ?: map else map).motion[0]
+            if (m.cursor) emit(aimRun[a], dxPx, dyPx, eventNs, m)
+            if (m.scroll) scrollStep(dxPx, dyPx, m)
             return
         }
         val slot = slotOf(pointer)
@@ -628,7 +663,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
                 endKeys()
                 endPinch()
                 state = if (count == 0) State.IDLE else State.IGNORE
-            }
+            } else repinch()
 
             State.SWIPE -> if (count == 0) {
                 if (moved && !tap) fling(now)
@@ -1456,6 +1491,13 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         set(2, SurfaceInput.PINCH_IN, pinchLevel <= -0.5f)
     }
 
+    /** Other fingers make the pinch now (one landed or lifted): it goes on from their spread, which is no zoom by itself. */
+    private fun repinch() {
+        val s = spread()
+        pinchStart += s - lastSpread
+        lastSpread = s
+    }
+
     private fun endPinch() {
         pinchLevel = 0f
         set(2, SurfaceInput.PINCH_OUT, false)
@@ -1710,9 +1752,9 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
 
     /**
      * One cursor step of [r]'s finger, taken at event time [eventNs]. [m] routes the travel
-     * (Move X / Y to cursor X / Y); null = straight (an aiming finger).
+     * (Move X / Y to cursor X / Y).
      */
-    private fun emit(r: Run, dxPx: Float, dyPx: Float, eventNs: Long, m: SurfaceMap.Motion? = null) {
+    private fun emit(r: Run, dxPx: Float, dyPx: Float, eventNs: Long, m: SurfaceMap.Motion) {
         if (dxPx == 0f && dyPx == 0f) return
         val ddx = dxPx / pxPerDp
         val ddy = dyPx / pxPerDp
@@ -1730,11 +1772,11 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         val fast = ((r.speed - ACCEL_LOW_DP_PER_MS) / (ACCEL_HIGH_DP_PER_MS - ACCEL_LOW_DP_PER_MS)).coerceIn(0f, 1f)
         val inX = ddx * f.sensitivityX * (1f + f.accelerationX * fast)
         val inY = ddy * f.sensitivityY * (1f + f.accelerationY * fast)
-        val fx = (if (m == null) inX else m.cxx * inX + m.cxy * inY) + r.remX
+        val fx = m.cxx * inX + m.cxy * inY + r.remX
         val ix = fx.toInt()
         r.remX = fx - ix
         dx += ix
-        val fy = (if (m == null) inY else m.cyx * inX + m.cyy * inY) + r.remY
+        val fy = m.cyx * inX + m.cyy * inY + r.remY
         val iy = fy.toInt()
         r.remY = fy - iy
         dy += iy
@@ -1801,7 +1843,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
     }
 
     /** An aiming finger landed: it records where it is, and finishes a tap's click so its aim never drags. */
-    private fun aimDown(pointer: Long, x: Float, y: Float, now: Long, eventNs: Long) {
+    private fun aimDown(pointer: Long, x: Float, y: Float, now: Long, eventNs: Long, aim: Aim) {
         if (aimSlotOf(pointer) >= 0 || slotOf(pointer) >= 0) {
             move(pointer, x, y, now, eventNs); return
         }
@@ -1813,6 +1855,7 @@ class Touchpad(settings: TouchpadSettings = TouchpadSettings(), map: SurfaceMap?
         }
         aimIds[a] = pointer; aimUsed[a] = true
         aimX[a] = x; aimY[a] = y
+        aimKind[a] = aim; aimTrX[a] = 0f; aimTrY[a] = 0f
         aimRun[a].start(eventNs)
         aimCount++
     }

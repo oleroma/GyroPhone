@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.GamepadAxis
 import com.oleroma.gyrophone.core.engine.MappingEngine
 import com.oleroma.gyrophone.core.hid.HidUsage
 import com.oleroma.gyrophone.core.model.BuiltinProfiles
@@ -304,5 +305,31 @@ class TouchFingersTest {
         e.moveTrack("a", out)
         assertTrue(out[0] - x0 > 60f)
         assertEquals(0f, out[1], 0.01f)
+    }
+
+    /** A thumb on inheriting button "a" and a second one on the background, [dx] px apart from its landing; Move goes to [x]. */
+    private fun secondThumb(x: OutputTarget): Pair<Out, Int> {
+        val w = Workspace(
+            id = "w", name = "w",
+            touchControls = listOf(TouchControl("a", TouchKind.BUTTON, "a", 0.5f, 0.5f, inherit = setOf(InheritCard(1, SurfaceInput.MOTION_X)))),
+            mappings = listOf(Mapping(InputSource.Surface(1, SurfaceInput.MOTION_X), x)),
+        )
+        var now = 0L
+        val e = MappingEngine(single(w).noTouchpadDefaults()) { now }.apply { touchpadPxPerDp = 1f; touchpadMinPulseNanos = 40 * MS }
+        val o = Out()
+        e.buttonDown(1, "a", 200f, 700f)
+        e.touchpadDown(7, 1500f, 600f)
+        for (f in 1..20) { now = f * FRAME; e.touchpadMove(7, 1500f + f * 10f, 600f); e.snap(o) }
+        return o to e.snapshot().gamepad.rx
+    }
+
+    @Test fun aSecondFingerDoesWhatMoveIsSetTo() {
+        val (stick, rx) = secondThumb(OutputTarget.PadAxis(GamepadAxis.RX))
+        assertEquals(0, stick.dx)
+        assertTrue(rx > 0)
+        assertEquals(0, secondThumb(OutputTarget.NoOutput).first.dx)
+        assertTrue(secondThumb(OutputTarget.MouseAxis(MouseMotion.MOVE_X)).first.dx > 100)
+        val wheel = secondThumb(OutputTarget.MouseAxis(MouseMotion.HWHEEL)).first
+        assertEquals(0, wheel.dx); assertTrue(wheel.hwheel != 0)
     }
 }

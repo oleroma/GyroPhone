@@ -29,6 +29,7 @@ interface TouchTarget {
     fun buttonCancel(pointer: Long)
     fun setTouchStick(id: String, x: Float, y: Float)
     fun setTouchArea(id: String, kind: TouchAreaKind, held: Boolean)
+    fun touchAreaCancel(id: String, kind: TouchAreaKind)
 }
 
 /** [MappingEngine] as the pad's fingers drive it. */
@@ -45,6 +46,7 @@ fun MappingEngine.touchTarget(): TouchTarget = object : TouchTarget {
     override fun buttonCancel(pointer: Long) = e.buttonCancel(pointer)
     override fun setTouchStick(id: String, x: Float, y: Float) = e.setTouchStick(id, x, y)
     override fun setTouchArea(id: String, kind: TouchAreaKind, held: Boolean) = e.setTouchArea(id, kind, held)
+    override fun touchAreaCancel(id: String, kind: TouchAreaKind) = e.touchAreaCancel(id, kind)
 }
 
 /** What the pad shows of its fingers (swipe lines, sticks, curve frames, highlights): the screen's side of [PadTouches]. */
@@ -262,7 +264,7 @@ class PadTouches(
         when (step) {
             TouchStep.MOVED -> fingers[pointer]?.let { track(pointer, it, x, y, at, landing = false) }
             TouchStep.STILL -> {}
-            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> untrack(pointer)
+            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> untrack(pointer, step)
         }
     }
 
@@ -283,7 +285,7 @@ class PadTouches(
             TouchStep.STILL -> {}
             TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> {
                 extraSticks.remove(e.control.id)
-                releaseStick(e.control.id)
+                releaseStick(e.control.id, step)
             }
         }
     }
@@ -323,7 +325,7 @@ class PadTouches(
         when (step) {
             TouchStep.MOVED -> controls.firstOrNull { it.id == stickId }?.let { deflect(it, x, y) }
             TouchStep.STILL -> {}
-            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> dropStick(pointer)
+            TouchStep.LIFTED, TouchStep.PALM, TouchStep.TAKEN -> dropStick(pointer, step)
         }
     }
 
@@ -361,23 +363,30 @@ class PadTouches(
         holdStick(c, x, y)
     }
 
-    private fun dropStick(pointer: Long) {
+    /** Finger [pointer] lets go of its stick by [step] (lifted, or cancelled by the system). */
+    private fun dropStick(pointer: Long, step: TouchStep) {
         val id = stickOwner.remove(pointer) ?: return
-        releaseStick(id)
+        releaseStick(id, step)
     }
 
-    private fun releaseStick(id: String) {
+    private fun releaseStick(id: String, step: TouchStep) {
         engine.setTouchStick(id, 0f, 0f)
         ui.stickReleased(id)
-        if (mapped(id, TouchAreaKind.HELD)) engine.setTouchArea(id, TouchAreaKind.HELD, false)
+        if (mapped(id, TouchAreaKind.HELD)) endArea(id, TouchAreaKind.HELD, step)
     }
 
-    /** Counts fingers in a zone / outside their control; the area is held while there is one. */
-    private fun count(counts: HashMap<String, Int>, id: String, kind: TouchAreaKind, by: Int) {
+    /** Area [id], [kind] is let go by [step]: only a lift taps or releases, not a touch the system cancelled. */
+    private fun endArea(id: String, kind: TouchAreaKind, step: TouchStep) = when (step) {
+        TouchStep.PALM, TouchStep.TAKEN -> engine.touchAreaCancel(id, kind)
+        TouchStep.MOVED, TouchStep.STILL, TouchStep.LIFTED -> engine.setTouchArea(id, kind, false)
+    }
+
+    /** Counts fingers in a zone / outside their control; the area is held while there is one. A finger leaves by [step]. */
+    private fun count(counts: HashMap<String, Int>, id: String, kind: TouchAreaKind, by: Int, step: TouchStep = TouchStep.MOVED) {
         val n = (counts[id] ?: 0) + by
         if (n <= 0) counts.remove(id) else counts[id] = n
         if (n == 1 && by > 0) engine.setTouchArea(id, kind, true)
-        if (n <= 0) engine.setTouchArea(id, kind, false)
+        if (n <= 0) endArea(id, kind, step)
         // A finger sliding in or out changes no ownership, so the zone's highlight follows here.
         if (kind == TouchAreaKind.ZONE && (n <= 0 || (n == 1 && by > 0))) ui.zonesChanged()
     }
@@ -401,7 +410,7 @@ class PadTouches(
             }
 
             pointer in stickOwner -> {
-                dropStick(pointer)
+                dropStick(pointer, TouchStep.LIFTED)
                 FingerJob.STICK
             }
 
@@ -469,11 +478,11 @@ class PadTouches(
         count(outsideCount, o.id, TouchAreaKind.OUTSIDE, if (out) 1 else -1)
     }
 
-    /** Finger [pointer] lifted: it leaves its zones and its control's outside. */
-    private fun untrack(pointer: Long) {
+    /** Finger [pointer] ended by [step]: it leaves its zones and its control's outside. */
+    private fun untrack(pointer: Long, step: TouchStep) {
         val f = fingers.remove(pointer) ?: return
-        for (z in f.zones) count(zoneCount, z, TouchAreaKind.ZONE, -1)
-        if (f.outside) count(outsideCount, f.origin!!.id, TouchAreaKind.OUTSIDE, -1)
+        for (z in f.zones) count(zoneCount, z, TouchAreaKind.ZONE, -1, step)
+        if (f.outside) count(outsideCount, f.origin!!.id, TouchAreaKind.OUTSIDE, -1, step)
     }
 
     /** What a finger was doing before an interrupting zone stopped it. */

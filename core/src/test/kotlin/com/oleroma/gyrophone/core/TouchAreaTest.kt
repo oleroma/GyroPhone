@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.Trigger
 import com.oleroma.gyrophone.core.engine.MappingEngine
 import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.InputSource
@@ -79,5 +80,20 @@ class TouchAreaTest {
         val labels = Bindings.touchInputs(b).map { it.label }
         assertTrue(labels.containsAll(listOf("Outside", "Inside")))
         assertTrue(InputSource.TouchArea("b", TouchAreaKind.ZONE).isTouch)
+    }
+
+    @Test
+    fun aCancelledTouchNeitherTapsNorReleases() {
+        val stick = TouchControl("s", TouchKind.STICK, "", 0.3f, 0.5f)
+        fun chip(on: Trigger, key: Int) = Mapping(InputSource.TouchArea("s", TouchAreaKind.HELD, on), OutputTarget.Key(key))
+        val e = MappingEngine(single(Workspace(
+            id = "w", name = "w", touchControls = listOf(stick), mappings = listOf(chip(Trigger.TAP, H), chip(Trigger.RELEASE, O)),
+        ))) { t }.apply { touchpadMinPulseNanos = 10 * MS }
+        e.setTouchArea("s", TouchAreaKind.HELD, true); e.keys(); t += 50 * MS
+        e.touchAreaCancel("s", TouchAreaKind.HELD)
+        assertEquals(emptySet<Int>(), e.keys())
+        e.setTouchArea("s", TouchAreaKind.HELD, true); e.keys(); t += 50 * MS
+        e.setTouchArea("s", TouchAreaKind.HELD, false)
+        assertEquals(setOf(H, O), e.keys())
     }
 }

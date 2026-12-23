@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.engine.Aim
 import com.oleroma.gyrophone.core.engine.SurfaceMap
 import com.oleroma.gyrophone.core.engine.Touchpad
 import com.oleroma.gyrophone.core.model.FingerGestures
@@ -90,7 +91,7 @@ private class Driver(val pad: Touchpad, val stepMs: Long = 5) {
 
     /** A touch button's finger driving the cursor (click-through, touchpad over buttons). */
     fun aim(ms: Long, x: Float, y: Float, id: Long) {
-        until(ms); pad.down(id, x, y, t, aiming = true)
+        until(ms); pad.down(id, x, y, t, aim = Aim.BUTTON)
     }
 
     fun move(ms: Long, x: Float, y: Float, id: Long = 1) {
@@ -914,7 +915,7 @@ class TouchpadTest {
 
     private fun flick(aiming: Boolean): List<Int> {
         val p = pad(TouchpadSettings())
-        p.down(1, 0f, 0f, 0, aiming)
+        p.down(1, 0f, 0f, 0, if (aiming) Aim.BUTTON else Aim.NONE)
         return (1..5).map { f -> p.move(1, f * 16f, 0f, f * 8 * MS); p.dx.also { p.drainMotion() } }
     }
 
@@ -1075,5 +1076,24 @@ class TouchpadTest {
         assertEquals(listOf(0, L, 0), d.buttons.edges())
         assertEquals(0, d.dxWhileLeft)
         assertEquals(150, d.dx)
+    }
+
+    @Test
+    fun otherFingersTakingOverAPinchDontZoom() {
+        // Nothing is mapped to three fingers: the pinch goes on with whichever two are down.
+        val map = SurfaceMap(listOf(Mapping(InputSource.Surface(2, SurfaceInput.PINCH), OutputTarget.Zoom)))
+        val d = Driver(pad(NO_GLIDE).apply { this.map = map })
+        d.down(0, 100f, 300f, 1); d.down(10, 300f, 300f, 2)
+        for (i in 1..5) d.move(10 + i * 10L, 300f + i * 8f, 300f, 2)
+        d.until(150)
+        val before = d.wheel
+        assertTrue(before > 0)
+        d.down(150, 900f, 300f, 3)
+        d.up(200, 1)
+        d.until(300)
+        assertEquals(before, d.wheel)
+        d.move(300, 940f, 300f, 3)
+        d.until(400)
+        assertTrue(d.wheel > before)
     }
 }

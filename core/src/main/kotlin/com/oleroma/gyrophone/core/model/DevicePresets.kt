@@ -80,6 +80,10 @@ data class DevicePreset(
     /** [keyCode]'s own timings, or null: the workspace's. */
     fun timing(keyCode: Int): KeyTiming? = timings.firstOrNull { it.keyCode == keyCode }
 
+    /** With every key's times back to the workspace's; each keeps its How. */
+    fun withoutTimes(): DevicePreset =
+        copy(timings = timings.map { it.copy(longPressMs = null, doubleTapMs = null) }.filter { it.how != null })
+
     /** [keyCode] with its timings [change]d; one left with none of its own is dropped. */
     fun withTiming(keyCode: Int, change: (KeyTiming) -> KeyTiming): DevicePreset {
         val t = change(timing(keyCode) ?: KeyTiming(keyCode))
@@ -141,7 +145,10 @@ data class KeyTiming(
     val how: How? = null,
     /** [how] Repeat's count. */
     val repeat: Int = 2,
-)
+) {
+    /** It has a time of its own. */
+    val timed: Boolean get() = longPressMs != null || doubleTapMs != null
+}
 
 /** How a stick's travel past its inner deadzone turns into output ([StickTuning.curve]). */
 @Serializable

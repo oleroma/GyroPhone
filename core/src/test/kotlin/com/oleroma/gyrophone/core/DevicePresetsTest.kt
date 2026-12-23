@@ -1,5 +1,8 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.DevicePreset
+import com.oleroma.gyrophone.core.model.KeyTiming
+import com.oleroma.gyrophone.core.model.How
 import com.oleroma.gyrophone.core.engine.MappingEngine
 import com.oleroma.gyrophone.core.engine.PadDevice
 import com.oleroma.gyrophone.core.hid.HidUsage
@@ -146,5 +149,13 @@ class DevicePresetsTest {
         assertEquals(DevicePresets.standardPhone(), resolved.devicePresets.single().phone)
         assertEquals(DevicePresets.standardPhone(), resolved.workspaces.single().phone)
         assertTrue(WorkspaceMappings.store(resolved).workspaces.single().phone.isEmpty())
+    }
+
+    @Test
+    fun resettingTimesKeepsEachKeysHow() {
+        val p = DevicePreset("p", "P", timings = listOf(
+            KeyTiming(1, longPressMs = 200), KeyTiming(2, doubleTapMs = 200, how = How.REPEAT, repeat = 3), KeyTiming(3, how = How.TOGGLE),
+        ))
+        assertEquals(listOf(KeyTiming(2, how = How.REPEAT, repeat = 3), KeyTiming(3, how = How.TOGGLE)), p.withoutTimes().timings)
     }
 }

@@ -384,4 +384,24 @@ class LayersTest {
         assertEquals(0, e.layers.set)
         assertEquals(0, e.buttons())
     }
+
+    @Test
+    fun aTapWaitingForADoubleTapALayerTookAwayStillTaps() {
+        val key = AndroidKey.BUTTON_A
+        fun gesture(g: ButtonGesture, t: OutputTarget, set: Int = 0) = Mapping(InputSource.KeyGesture(key, g), t, set)
+        val e = engine(listOf(touch("s", layer(1, held = true))), listOf(
+            gesture(ButtonGesture.TAP, pad(GamepadButton.A)), gesture(ButtonGesture.DOUBLE_TAP, pad(GamepadButton.B)),
+            gesture(ButtonGesture.TAP, pad(GamepadButton.X), set = 1),
+        ))
+        e.setKey(xbox, key, true); e.buttons(); now += 20 * ms
+        e.setKey(xbox, key, false); e.buttons(); now += 20 * ms
+        e.setTouch("s", true)
+        e.setKey(xbox, key, true)
+        var shown = 0
+        repeat(10) { shown = shown or e.buttons(); now += 5 * ms }
+        assertEquals(x, shown)
+        repeat(300) { e.buttons(); now += 5 * ms }
+        // Nothing is left waiting: the sender may sleep.
+        assertEquals(true, e.touchpadDeadlineNanos() > now)
+    }
 }

@@ -101,7 +101,7 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
     var menuFor by remember { mutableStateOf<DevicePreset?>(null) }
     var mapSet by remember { mutableIntStateOf(MappingSet.BASE) }
     val board = remember(device, preset?.id) { ControlBoard() }
-    var undo by remember { mutableStateOf<Pair<String, DevicePreset>?>(null) }
+    var undo by remember { mutableStateOf<Swapped?>(null) }
     // "Press a button": waiting for a press on an attached device, to open that control's editor.
     var learning by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -173,12 +173,12 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                     count = { e -> counts.getOrPut(e.id) { DevicePresets.remaps(device, all, e.inputs).sumOf { it.targets.size } } },
                     onOpen = { editing = it },
                     onSwap = { a, b ->
-                        val before = preset
+                        val swap = Swapped("Swapped ${a.label} and ${b.label}", preset) { DevicePresets.swap(it, device, a.id, a.inputs, b.id, b.inputs) }
                         runtime.editActiveProfile { p ->
                             val now = p.devicePresets.firstOrNull { it.id == preset.id } ?: return@editActiveProfile p
-                            DevicePresets.put(p, DevicePresets.swap(now, device, a.id, a.inputs, b.id, b.inputs))
+                            DevicePresets.put(p, swap.swap(now))
                         }
-                        undo = "Swapped ${a.label} and ${b.label}" to before
+                        undo = swap
                     },
                 )
                 BoardArea(board, Modifier.fillMaxSize()) {
@@ -198,11 +198,14 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                     BoardOverlay(
                         board,
                         lines = ::lines,
-                        undo = undo?.first,
+                        undo = undo?.message,
                         onUndo = {
-                            val old = undo?.second
+                            val old = undo
                             undo = null
-                            if (old != null) runtime.editActiveProfile { DevicePresets.put(it, old) }
+                            if (old != null) runtime.editActiveProfile { p ->
+                                val now = p.devicePresets.firstOrNull { it.id == old.before.id } ?: return@editActiveProfile p
+                                DevicePresets.put(p, old.undo(now))
+                            }
                         },
                         onUndoGone = { undo = null },
                     )
@@ -322,7 +325,13 @@ private fun PresetTab(name: String, selected: Boolean, onClick: () -> Unit, onLo
     }
 }
 
-/** A long press on a preset's tab: its name, Reset all (its keys' own timings), Duplicate and Delete. */
+/** A swap just made on [before], for its Undo: [swap] made it, and done again takes it back. */
+private class Swapped(val message: String, val before: DevicePreset, val swap: (DevicePreset) -> DevicePreset) {
+    /** [now] without the swap; an edit made since stays. */
+    fun undo(now: DevicePreset): DevicePreset = if (now == swap(before)) before else swap(now)
+}
+
+/** A long press on a preset's tab: its name, Reset all (its keys' own times), Duplicate and Delete. */
 @Composable
 private fun PresetMenu(
     runtime: GamepadRuntime,
@@ -355,12 +364,12 @@ private fun PresetMenu(
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp),
                     )
-                    // Keys' own long press / double tap times (their ⚙): all back to the workspace's.
-                    val timed = profile.devicePresets.firstOrNull { it.id == preset.id }?.timings.orEmpty().size
+                    // Keys' own long press / double tap times (their ⚙): all back to the workspace's. Their How stays.
+                    val timed = profile.devicePresets.firstOrNull { it.id == preset.id }?.timings.orEmpty().count { it.timed }
                     ResetAllButton("Workspace" + if (timed > 0) " ($timed keys)" else "", timed > 0) {
                         runtime.editActiveProfile { p ->
                             val now = p.devicePresets.firstOrNull { it.id == preset.id } ?: return@editActiveProfile p
-                            DevicePresets.put(p, now.copy(timings = emptyList()))
+                            DevicePresets.put(p, now.withoutTimes())
                         }
                     }
                 }
