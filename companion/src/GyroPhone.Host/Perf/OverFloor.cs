@@ -29,6 +29,12 @@ public static class OverFloor
     }
 
     /// <summary>
+    /// A second's histogram as a Diagnostics line, right after its "sec" line, so tools/diag/gpdiag.py pools packets the
+    /// way a record does. The companion makes it: the input program does nothing more for it.
+    /// </summary>
+    public static string LogLine(int[] hist) => "overhist " + string.Join(',', hist);
+
+    /// <summary>
     /// The <paramref name="p"/> quantile of the pooled histogram, ms, read straight through each bucket (so it is
     /// exact to the bucket's width); −1 when empty; the last bucket reads as its lower edge.
     /// </summary>

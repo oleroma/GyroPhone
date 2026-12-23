@@ -251,22 +251,27 @@ public sealed record DeliveryNumbers(long N, double P50, double P99, double Max,
     public double SlowPer1000 => N == 0 ? 0 : Slow * 1000.0 / N;
 }
 
-/// <summary>Adds up <see cref="Delivery"/> results. One thread at a time (the caller's).</summary>
+/// <summary>
+/// Adds up <see cref="Delivery"/> results in a histogram, so adding one and reading the numbers take the same time however
+/// long it runs: the thread that times the moves does both. One thread at a time (the caller's).
+/// </summary>
 public sealed class DeliveryTally
 {
     /// <summary>"Slow": a delivery over 2 ms.</summary>
     public static readonly long SlowTicks = Stopwatch.Frequency / 500;
 
-    private readonly List<long> _lat;
-    private long _max, _slow, _unmatched, _merged, _stray;
+    /// <summary>The steps' width, µs, and how many there are: a raw move pairs with one at most 50 ms older, so they cover every delivery (the last holds the rest).</summary>
+    private const int StepUs = 10, Steps = 5_001;
 
-    public DeliveryTally(int capacity = 4096) => _lat = new List<long>(capacity);
+    private readonly int[] _steps = new int[Steps];
+    private long _n, _max, _slow, _unmatched, _merged, _stray;
 
-    public bool Empty => _lat.Count == 0 && _unmatched == 0 && _stray == 0;
+    public bool Empty => _n == 0 && _unmatched == 0 && _stray == 0;
 
     public void Add(in Delivery d)
     {
-        _lat.Add(d.Ticks);
+        _steps[Math.Clamp((long)(Ms(d.Ticks) * 1000) / StepUs, 0, Steps - 1)]++;
+        _n++;
         if (d.Ticks > _max) _max = d.Ticks;
         if (d.Ticks > SlowTicks) _slow++;
         _merged += d.Merged;
@@ -277,20 +282,24 @@ public sealed class DeliveryTally
 
     public static double Ms(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
 
-    /// <summary>The numbers so far (sorts the times it holds).</summary>
-    public DeliveryNumbers Numbers()
+    /// <summary>The numbers so far.</summary>
+    public DeliveryNumbers Numbers() => new(_n, RankedMs(_n / 2), RankedMs(_n * 99 / 100), Ms(_max), _slow, _unmatched, _merged, _stray);
+
+    /// <summary>The time of the <paramref name="rank"/>th fastest move (from 0), ms: its step's middle, never over the slowest.</summary>
+    private double RankedMs(long rank)
     {
-        _lat.Sort();
-        int n = _lat.Count;
-        return new DeliveryNumbers(n,
-            n > 0 ? Ms(_lat[n / 2]) : 0,
-            n > 0 ? Ms(_lat[Math.Min(n - 1, n * 99 / 100)]) : 0,
-            Ms(_max), _slow, _unmatched, _merged, _stray);
+        long seen = 0;
+        for (int i = 0; i < Steps; i++)
+        {
+            seen += _steps[i];
+            if (seen > rank) return Math.Min((i * StepUs + StepUs / 2) / 1000.0, Ms(_max));
+        }
+        return 0;
     }
 
     public void Clear()
     {
-        _lat.Clear();
-        _max = _slow = _unmatched = _merged = _stray = 0;
+        Array.Clear(_steps);
+        _n = _max = _slow = _unmatched = _merged = _stray = 0;
     }
 }

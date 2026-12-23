@@ -649,6 +649,8 @@ pub struct HostEngine {
     rec_out: Mutex<Vec<RecorderOut>>,
     /// What `EngineHooks::diagnostics_changed` was last told.
     diag_applied: Mutex<bool>,
+    /// One change of the flight record at a time (`set_flight`).
+    flight_gate: Mutex<()>,
     /// The exact sleep Diagnostics' PC stall watch uses; None: no stall watch.
     stall_sleep: Mutex<Option<TickSleepFactory>>,
     stall_watch: Mutex<Option<Arc<StallWatch>>>,

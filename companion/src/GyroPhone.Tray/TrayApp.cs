@@ -85,6 +85,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     private bool? _usbRuleOk;
     // Diagnostics as last seen in the input process's status (the log here follows it).
     private bool _diagnosticsOn;
+    private int _diagnosticsMinutes;
     private bool _padErrorShown, _updateWaitsShown;
     private bool _pairShownOnce;
     private bool _firewallHintShown;
@@ -335,7 +336,9 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
                 ThreadPool.QueueUserWorkItem(_ => SaveDiagnosticsNow());
                 break;
             case "link-second":
-                _perf.Link.Add(payload.Deserialize<LinkSecond>(PipeChannel.Json));
+                var second = payload.Deserialize<LinkSecond>(PipeChannel.Json);
+                _perf.Link.Add(second);
+                if (_debug.Enabled && second.Over is { } over) _debug.Add(DebugTrace.Kind.Link, OverFloor.LogLine(over));
                 break;
             case "phone-second":
                 _perf.Phone.Add(payload.Deserialize<PhoneSecond>(PipeChannel.Json));
@@ -490,8 +493,10 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
     {
         if (St == null) return;
         bool on = Set.Diagnostics;
-        if (on == _diagnosticsOn && on == _debug.Enabled) return;
+        // Keep can also change in the input process (tools/gp-log.sh).
+        if (on == _diagnosticsOn && on == _debug.Enabled && Set.DiagnosticsMinutes == _diagnosticsMinutes) return;
         _diagnosticsOn = on;
+        _diagnosticsMinutes = Set.DiagnosticsMinutes;
         if (on != _debug.Enabled)
         {
             if (on) DebugTrace.SetLayout(KeyboardLayoutProbe.Read());
@@ -1794,7 +1799,13 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         return (LinkPaths.Describe(l, pc), LinkPaths.Setup(l, pc));
     }
 
-    public bool SetUpFpsHelper() => FpsHelperSetup.Install(_log.Write);
+    public bool SetUpFpsHelper()
+    {
+        if (!FpsHelperSetup.Install(_log.Write)) return false;
+        // The network arrival watch goes through the helper too: with Diagnostics already on, it can start now.
+        _net.SetOn(Set.Diagnostics, Set.DiagnosticsMinutes);
+        return true;
+    }
 
     public void OpenPerfFolder()
     {

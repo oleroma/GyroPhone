@@ -184,6 +184,7 @@ impl HostEngine {
             inline_workers: options.inline_workers,
             rec_out: Mutex::new(Vec::new()),
             diag_applied: Mutex::new(diag),
+            flight_gate: Mutex::new(()),
             stall_sleep: Mutex::new(None),
             stall_watch: Mutex::new(None),
         });
@@ -305,17 +306,23 @@ impl HostEngine {
     }
 
     /// Diagnostics' per-packet record (`FlightRecorder`): made outside the engine lock, sized for the minutes Diagnostics
-    /// keeps, handed to the input log under the lock, dropped when Diagnostics goes off.
+    /// keeps, handed to the input log under the lock, dropped when Diagnostics goes off. A new size (Keep) takes the
+    /// old record's packets over: nearly all before the lock, the few that came meanwhile under it.
     pub(super) fn set_flight(&self, on: bool) {
-        let f = if on {
-            let minutes = self.lock(Role::Ui).settings.diagnostics_minutes;
-            Some(Arc::new(FlightRecorder::new(minutes)))
-        } else {
-            None
+        let _one = self.flight_gate.lock().unwrap_or_else(|e| e.into_inner());
+        let (minutes, old) = {
+            let g = self.lock(Role::Ui);
+            (g.settings.diagnostics_minutes, g.recorder.as_ref().and_then(|r| r.flight.clone()))
         };
+        let new = on.then(|| Arc::new(FlightRecorder::new(minutes)));
+        let carry = new.as_ref().zip(old.as_ref());
+        let next = carry.map_or(0, |(new, old)| new.take_over(old, 0, false));
         let mut g = self.lock(Role::Ui);
+        if let Some((new, old)) = carry {
+            new.take_over(old, next, true);
+        }
         if let Some(r) = g.recorder.as_mut() {
-            r.flight = f;
+            r.flight = new;
         }
     }
 

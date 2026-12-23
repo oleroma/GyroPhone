@@ -111,6 +111,72 @@ class GpDiagTest(unittest.TestCase):
         self.assertIn("Network arrivals: 5 datagrams; 4 of 4 PC packets paired", out)
         self.assertTrue(any("2 came 3 ms+ over the floor: 1 mostly waited in the PC, 1 mostly came late to the PC" in l for l in out), out)
 
+    def test_minutes_of_different_sessions_and_saves_stay_apart(self):
+        # The A/B input program test restarts the session clock with every switch: three rounds of B, one bad.
+        def rounds(slow_per_round):
+            secs = []
+            for session, slow in enumerate(slow_per_round):
+                secs += [{"t": i + 1.0, "session": session, "rx": 1000, "slow": slow} for i in range(50)]
+            return secs
+        secs = rounds([0, 0, 30])
+        self.assertEqual([len(b) for b in gpdiag.blocks(secs)], [50, 50, 50])
+        lo, hi = gpdiag.likely_range(secs, "slow")
+        self.assertLess(lo, 50)
+        self.assertGreater(hi, 150)
+
+        # The session is told from the clock starting again, and each save is its own.
+        quiet, bad = SEC_NEW.replace("slow 3", "slow 0"), SEC_NEW.replace("slow 3", "slow 30")
+        f = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+        for i in range(100):
+            text = quiet if i < 50 else bad
+            f.write(f"{1_600_000_000_000 + i * 1000}\tpc\tlink\t{i % 50 + 1:10.3f} sec           {text}\n")
+        f.close()
+        other = save([quiet] * 50)
+        try:
+            _, secs = gpdiag.load([f.name, other])
+            self.assertEqual([len(b) for b in gpdiag.blocks(secs)], [50, 50, 50])
+            # The same save twice (two saves of one session overlap) counts its seconds once.
+            self.assertEqual(len(gpdiag.load([other, other])[1]), 50)
+        finally:
+            os.unlink(f.name)
+            os.unlink(other)
+
+    def test_the_slowest_1_percent_is_of_packets_not_seconds(self):
+        # 99 good seconds and a bad one: 1000 packets each, the bad one's all 20-30 ms late, half a percent of the run.
+        good = [1000] + [0] * 17
+        bad = [500] + [0] * 14 + [500] + [0] * 2
+        lines = []
+        for i in range(100):
+            lines += [SEC_NEW.replace("over 0.1/0.6", "over 0.1/24.9" if i == 50 else "over 0.1/0.1"),
+                      gpdiag.OVER_HIST + ",".join(map(str, bad if i == 50 else good))]
+        f = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+        f.write(f"1\tpc\tlink\t{gpdiag.OVER_HIST}1,2,3\n")  # its second line was already out of the log
+        for i, text in enumerate(lines):
+            row = text if i % 2 else f"{i // 2 + 1:10.3f} sec           {text}"
+            f.write(f"{1_700_000_000_000 + i * 500}\tpc\tlink\t{row}\n")
+        f.close()
+        try:
+            _, secs = gpdiag.load([f.name])
+            t = gpdiag.totals(secs)
+            self.assertTrue(t["over_pooled"])
+            self.assertAlmostEqual(t["over_p99"], 0.1 * 99_000 / 99_500)
+            self.assertNotIn("older save", gpdiag.summary_lines("run", secs)[0])
+        finally:
+            os.unlink(f.name)
+
+    def test_the_histogram_reads_as_the_apps(self):
+        hist = [0] * 18
+        hist[0], hist[10] = 90, 10  # 0-0.1 ms and 4-5 ms
+        self.assertAlmostEqual(gpdiag.hist_quantile(hist, 0.45), 0.05)
+        self.assertAlmostEqual(gpdiag.hist_quantile(hist, 0.95), 4.5)
+        self.assertEqual(gpdiag.hist_quantile([0] * 17 + [5], 0.5), 50)
+        self.assertIsNone(gpdiag.hist_quantile([0] * 18, 0.5))
+
+    def test_an_older_save_shows_a_typical_second(self):
+        secs = [dict(gpdiag.parse_sec(SEC_NEW), t=i + 1.0, session=0, over_p99=20.0 if i < 5 else 0.6) for i in range(100)]
+        self.assertEqual(gpdiag.totals(secs)["over_p99"], 0.6)
+        self.assertIn("older save", gpdiag.summary_lines("run", secs)[0])
+
     def test_ab_marks_split_a_save(self):
         f = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
         t0 = 1_700_000_000_000

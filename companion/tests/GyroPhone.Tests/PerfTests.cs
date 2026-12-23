@@ -184,6 +184,98 @@ public class PerfTests
         public string? NameOf(int pid) => pid == Game ? "Discovery" : "other";
     }
 
+    private sealed class FakeLoad : ISystemLoad
+    {
+        public LoadSample? Sample() => new LoadSample(50, 1, 1, 5, [new("Discovery", 40), new("other", 3)]);
+        public void Dispose() { }
+    }
+
+    /// <summary>A second passes: the programs' frames at 100 fps in it, the input moving or not, and the monitor's tick just after it.</summary>
+    private static void Second(PerfMonitor m, FakeClock clock, FakeSource src, bool moving, params int[] drawing)
+    {
+        long start = clock.NowUs / 1_000_000 * 1_000_000;
+        for (int i = 0; i < 100; i++)
+            foreach (int pid in drawing) src.Present!(pid, start + i * 10_000 + pid);
+        clock.NowUs = start + 1_020_000;
+        m.Link.Add(new LinkSecond(start + 1_010_000, 1000, 0, 0, 0, 0, 0) { Moving = moving ? 900 : 0 });
+        m.Tick();
+    }
+
+    [Fact]
+    public void ARecordIsTheGamesPlayedNotTheProgramDrawingAtSave()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gp-perf-" + Guid.NewGuid().ToString("N"));
+        var (clock, src, front) = (new FakeClock { NowUs = 1_000_000 }, new FakeSource(), new FakeForeground());
+        var m = new PerfMonitor(src, new FakeLoad(), front, clock, dir, _ => { });
+        m.SetDiagnostics(true, 3);
+        for (int s = 0; s < 10; s++) Second(m, clock, src, moving: true, Game);
+        // The game is closed; a browser draws in front for longer than the game was played, then Save.
+        front.Pid = Other;
+        for (int s = 0; s < 15; s++) Second(m, clock, src, moving: false, Other);
+        Assert.Equal("other", m.GameName);
+        var run = m.Save(3, "x")!;
+        Assert.Equal("Discovery", run.Game);
+        Assert.InRange(run.GameSeconds, 4, 8); // the browser's frames aren't the game's
+        Assert.Equal(0, run.BusySeconds); // nor is the game a program keeping the PC busy
+        m.Dispose();
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public void AGameBehindAWindowThatShowsNoFramesIsNotPlayed()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gp-perf-" + Guid.NewGuid().ToString("N"));
+        var (clock, src, front) = (new FakeClock { NowUs = 1_000_000 }, new FakeSource(), new FakeForeground());
+        var m = new PerfMonitor(src, new FakeLoad(), front, clock, dir, _ => { });
+        m.SetDiagnostics(true, 3);
+        for (int s = 0; s < 6; s++) Second(m, clock, src, moving: true, Game);
+        front.Pid = Other;
+        m.Check(true);
+        for (int s = 0; s < 4; s++) Second(m, clock, src, moving: true, Game);
+        Assert.Equal("Discovery", m.GameName); // still followed while it draws
+        Assert.Null(m.Busy); // and still not a program keeping the PC busy
+        var run = m.Save(3, "x")!;
+        Assert.Equal("Discovery", run.Game);
+        Assert.Equal(6, run.Playing!.Seconds);
+        Assert.Equal(4, run.Other!.Seconds);
+        Assert.Equal(0, run.BusySeconds);
+        m.Dispose();
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public void RaisingKeepWhileDiagnosticsIsOnKeepsTheGamesFramesLonger()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "gp-perf-" + Guid.NewGuid().ToString("N"));
+        var (clock, src) = (new FakeClock { NowUs = 1_000_000 }, new FakeSource());
+        var m = new PerfMonitor(src, new FakeLoad(), new FakeForeground(), clock, dir, _ => { });
+        m.SetDiagnostics(true, 1);
+        Second(m, clock, src, true, Game);
+        m.SetDiagnostics(true, 5);
+        for (int s = 0; s < 240; s++) Second(m, clock, src, true, Game);
+        Assert.InRange(m.Save(5, "x")!.GameSeconds, 230, 241);
+        m.Dispose();
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
+    public void ANewSizeKeepsTheNewestArrivals()
+    {
+        var ring = new ArrivalRing();
+        ring.Add(new Arrival(1, 100, 5)); // off: nothing kept
+        Assert.Equal(0, ring.Count);
+        ring.Resize(4);
+        for (int i = 1; i <= 6; i++) ring.Add(new Arrival(i, 100, 5));
+        ring.Resize(8);
+        ring.Add(new Arrival(7, 100, 5));
+        Assert.Equal([3, 4, 5, 6, 7], ring.Newest(ring.Count).Select(a => a.AtUs));
+        ring.Resize(2);
+        ring.Add(new Arrival(8, 100, 5));
+        Assert.Equal([7, 8], ring.Newest(ring.Count).Select(a => a.AtUs));
+        ring.Resize(0);
+        Assert.Equal(0, ring.Count);
+    }
+
     [Fact]
     public void DiagnosticsSaveKeepsARecord()
     {
@@ -369,6 +461,17 @@ public class PcBusyTests
     public void GameAndGyroPhoneDontCount()
     {
         Assert.Null(PcBusy.Of(Load(("Discovery", 55), ("GyroPhoneCompanion", 6), ("dwm", 4), ("chrome", 3)), "Discovery", "GyroPhoneCompanion"));
+    }
+
+    [Fact]
+    public void AProgramsProcessesCountTogetherOverEveryProcessor()
+    {
+        // As Windows gives them on 16 processors: % of one, a build on ten of them, its processes numbered or not.
+        KeyValuePair<string, double>[] processes =
+            [new("_Total", 1600), new("Idle", 1000), new("java", 300), new("java", 200), new("Java#1", 100), new("chrome", 32), new("quiet", 0)];
+        var top = ProgramLoad.Busiest(processes, 16);
+        Assert.Equal([new("java", 37.5), new("chrome", 2)], top);
+        Assert.Equal("java 38%, chrome 2%", PcBusy.Of(new LoadSample(40, 1, 1, 5, top), "Discovery")!.Value.Text);
     }
 
     [Fact]

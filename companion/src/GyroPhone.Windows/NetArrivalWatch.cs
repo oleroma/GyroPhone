@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Security.Principal;
+using GyroPhone.Host.Perf;
 
 namespace GyroPhone.Windows;
 
@@ -22,10 +23,7 @@ public sealed class NetArrivalWatch : IDisposable
 
     private readonly Action<string> _log;
     private readonly object _gate = new();
-    private long[] _at = [];
-    private int[] _size = [];
-    private ushort[] _port = [];
-    private long _head;
+    private readonly ArrivalRing _ring = new();
     private CancellationTokenSource? _stop;
     private Task? _run;
     private EtwNetArrivals? _direct;
@@ -38,27 +36,15 @@ public sealed class NetArrivalWatch : IDisposable
     /// <summary>Diagnostics on or off (UI thread), and the minutes it keeps.</summary>
     public void SetOn(bool on, int minutes)
     {
-        int cap = Math.Clamp(minutes, 1, 30) * PerMinute;
-        if (on && _at.Length == cap && (_stop != null || _direct != null)) return;
+        // Another size keeps the newest arrivals, and the watch goes on.
+        lock (_gate) _ring.Resize(on ? Math.Clamp(minutes, 1, 30) * PerMinute : 0);
+        // A run that gave up (no helper that answers) is over: it starts again.
+        if (on && (_direct != null || _run is { IsCompleted: false })) return;
         Stop();
         if (!on)
         {
-            lock (_gate)
-            {
-                _at = [];
-                _size = [];
-                _port = [];
-                _head = 0;
-            }
             State = "off";
             return;
-        }
-        lock (_gate)
-        {
-            _at = new long[cap];
-            _size = new int[cap];
-            _port = new ushort[cap];
-            _head = 0;
         }
         if (ElevationProbe.IsSelfElevated)
         {
@@ -90,21 +76,13 @@ public sealed class NetArrivalWatch : IDisposable
 
     private void Add(long atUs, int size, int port)
     {
-        lock (_gate)
-        {
-            if (_at.Length == 0) return;
-            int i = (int)(_head % _at.Length);
-            _at[i] = atUs;
-            _size[i] = size;
-            _port[i] = (ushort)port;
-            _head++;
-        }
+        lock (_gate) _ring.Add(new Arrival(atUs, size, (ushort)port));
     }
 
     /// <summary>Count kept and the time span, for the Save's text.</summary>
     public long Count
     {
-        get { lock (_gate) return Math.Min(_head, _at.Length); }
+        get { lock (_gate) return _ring.Count; }
     }
 
     /// <summary>
@@ -113,28 +91,15 @@ public sealed class NetArrivalWatch : IDisposable
     /// </summary>
     public string? Save(string path, long fromUs)
     {
-        long[] at;
-        int[] size;
-        ushort[] port;
+        Arrival[] all;
         lock (_gate)
         {
-            if (_at.Length == 0) return null;
-            long tail = Math.Max(0, _head - _at.Length);
-            int n = (int)(_head - tail);
-            at = new long[n];
-            size = new int[n];
-            port = new ushort[n];
-            for (int k = 0; k < n; k++)
-            {
-                int i = (int)((tail + k) % _at.Length);
-                at[k] = _at[i];
-                size[k] = _size[i];
-                port[k] = _port[i];
-            }
+            if (_ring.Capacity == 0) return null;
+            all = _ring.Newest(_ring.Count);
         }
         int first = 0;
-        while (first < at.Length && at[first] <= fromUs) first++;
-        int count = at.Length - first;
+        while (first < all.Length && all[first].AtUs <= fromUs) first++;
+        int count = all.Length - first;
         var buf = new byte[40 + count * RecordBytes];
         "GPNETARR"u8.CopyTo(buf);
         BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(8), Version);
@@ -145,9 +110,9 @@ public sealed class NetArrivalWatch : IDisposable
         for (int k = 0; k < count; k++)
         {
             var s = buf.AsSpan(40 + k * RecordBytes, RecordBytes);
-            BinaryPrimitives.WriteInt64LittleEndian(s, at[first + k]);
-            BinaryPrimitives.WriteInt32LittleEndian(s[8..], size[first + k]);
-            BinaryPrimitives.WriteUInt16LittleEndian(s[12..], port[first + k]);
+            BinaryPrimitives.WriteInt64LittleEndian(s, all[first + k].AtUs);
+            BinaryPrimitives.WriteInt32LittleEndian(s[8..], all[first + k].Bytes);
+            BinaryPrimitives.WriteUInt16LittleEndian(s[12..], all[first + k].Port);
         }
         File.WriteAllBytes(path, buf);
         return path;

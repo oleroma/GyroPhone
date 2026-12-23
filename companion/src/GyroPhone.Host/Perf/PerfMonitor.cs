@@ -40,8 +40,14 @@ public interface IForeground
 /// <summary>Diagnostics is on (for the FPS overlay's "● DIAG"): for how long, s, and how many minutes it keeps.</summary>
 public sealed record RecordingView(string Name, double Elapsed, int Seconds, double GameSeconds);
 
-/// <summary>One second of the PC's load while Diagnostics is on, with the program in front and the link's path.</summary>
-public readonly record struct LoadSecond(long AtUs, LoadSample? Load, string? Front, string? Path);
+/// <summary>
+/// One second of the PC's load while Diagnostics is on, with the program in front, the link's path and the game the
+/// frame watch followed (0 and null: none, or frames aren't watched).
+/// </summary>
+public readonly record struct LoadSecond(long AtUs, LoadSample? Load, string? Front, string? Path, int GamePid = 0, string? Game = null)
+{
+    public bool GameInFront => Game != null && Game == Front;
+}
 
 /// <summary>
 /// The Performance page's monitor (docs/spec/pc-companion.md, "Performance"): watches the game's frames only
@@ -308,8 +314,11 @@ public sealed class PerfMonitor : IDisposable
             _timer?.Dispose();
             _timer = null;
         }
-        Frames.Keep(DiagnosticsFrames ? _diagMinutes * 60_000_000L + 60_000_000L : 0);
+        KeepFrames();
     }
+
+    /// <summary>The game's frames are kept for the minutes Diagnostics keeps, and a minute of slack.</summary>
+    private void KeepFrames() => Frames.Keep(DiagnosticsFrames ? _diagMinutes * 60_000_000L + 60_000_000L : 0);
 
     /// <summary>Diagnostics is on and records the game's frames.</summary>
     private bool DiagnosticsFrames => _diagSinceUs != long.MinValue && _recordFrames;
@@ -369,13 +378,17 @@ public sealed class PerfMonitor : IDisposable
         return shown ? Recording : null;
     }
 
-    /// <summary>Diagnostics switched: on, the PC's load is kept each second (with the minutes it keeps, for the FPS overlay).</summary>
+    /// <summary>Diagnostics switched, or the minutes it keeps changed: on, the PC's load is kept each second. New minutes lose nothing kept so far.</summary>
     public void SetDiagnostics(bool on, int minutes)
     {
         lock (_lock)
         {
             _diagMinutes = minutes;
-            if (on == (_diagSinceUs != long.MinValue)) return;
+            if (on == (_diagSinceUs != long.MinValue))
+            {
+                KeepFrames();
+                return;
+            }
             _diagSinceUs = on ? _clock.NowUs : long.MinValue;
             _loadsHead = _loadsCount = 0;
             _systems.Clear();
@@ -410,7 +423,8 @@ public sealed class PerfMonitor : IDisposable
         }
         string path = PathNow?.Invoke() ?? "";
         var r = new PerfRecording(name, path, from, DateTime.Now.AddSeconds(-(end - from) / 1e6), 0) { Self = Name(Environment.ProcessId) };
-        r.Game = GameName ?? "";
+        var linkSeconds = Link.Between(from, end + 1_100_000);
+        r.Game = GameOf(loads, linkSeconds) ?? "";
         foreach (var l in loads)
         {
             r.NotePath(l.Path);
@@ -420,9 +434,11 @@ public sealed class PerfMonitor : IDisposable
         List<SystemSample> systems;
         lock (_lock) systems = [.. _systems.Where(x => x.AtUs > from && x.AtUs <= end + 1_100_000)];
         foreach (var x in systems) r.AddSystem(x, SecondGrid.EndedBefore(x.AtUs) * 1_000_000);
-        foreach (var f in Frames.Kept(from, end)) r.Add(f);
+        // Only its own frames: another program that drew in front for a while isn't the game.
+        var pids = loads.Where(l => l.Game == r.Game).Select(l => l.GamePid).ToHashSet();
+        foreach (var f in Frames.Kept(from, end, pids)) r.Add(f);
         r.NotePath(path);
-        var (run, text) = r.Finish(end, Link.Between(from, end + 1_100_000), Phone.Between(from, end + 1_100_000));
+        var (run, text) = r.Finish(end, linkSeconds, Phone.Between(from, end + 1_100_000));
         // The setup it was made on, its changes during the run, and whether the floor moved on the same setup.
         var setup = ReadSetup();
         string changes;
@@ -444,6 +460,22 @@ public sealed class PerfMonitor : IDisposable
         Keep(run);
         _log($"diagnostics saved '{run.Name}': {run.Seconds:0} s, lost {run.Lost}, late {run.Late}");
         return run;
+    }
+
+    /// <summary>
+    /// The game a record is about: of the programs the frame watch followed, the one in front for the most seconds with
+    /// the input moving, else in front the longest, else followed the longest. Not the one showing at Save: the game may
+    /// be closed by then and a browser drawing. Null when none was followed.
+    /// </summary>
+    private static string? GameOf(IReadOnlyList<LoadSecond> loads, IReadOnlyList<LinkSecond> link)
+    {
+        // A load tick and a link second of the same second both come just after it ended.
+        var moving = link.Where(PlayTags.Moving).Select(l => SecondGrid.EndedBefore(l.AtUs)).ToHashSet();
+        return loads.Where(l => l.Game != null).GroupBy(l => l.Game!)
+            .OrderByDescending(g => g.Count(l => l.GameInFront && moving.Contains(SecondGrid.EndedBefore(l.AtUs))))
+            .ThenByDescending(g => g.Count(l => l.GameInFront))
+            .ThenByDescending(g => g.Count())
+            .Select(g => g.Key).FirstOrDefault();
     }
 
     private void Keep(PerfRun run)
@@ -535,14 +567,16 @@ public sealed class PerfMonitor : IDisposable
         try
         {
             long now = _clock.NowUs;
-            int game = State == FrameWatchState.On ? Frames.Tick(_foreground.ForegroundPid(), now) : 0;
+            int inFront = _foreground.ForegroundPid();
+            int game = State == FrameWatchState.On ? Frames.Tick(inFront, now) : 0;
             bool checking, diag;
             lock (_lock) { checking = _checking; diag = _diagSinceUs != long.MinValue; }
             // The PC's load: only for the page or Diagnostics.
             var load = diag || checking ? _load?.Sample() : null;
-            // Without the FPS overlay the game isn't known: the program in front stands for it.
-            string? front = load != null ? (game != 0 ? Name(game) : Name(_foreground.ForegroundPid())) : null;
-            var busy = load is { } ld ? PcBusy.Of(ld, front, Name(Environment.ProcessId))?.Text : null;
+            string? gameName = game != 0 ? Name(game) : null;
+            // The program really in front, not the game: it can go on drawing behind a window that shows no frames.
+            string? front = load != null ? Name(inFront) : null;
+            var busy = load is { } ld ? PcBusy.Of(ld, gameName, front, Name(Environment.ProcessId))?.Text : null;
             lock (_lock)
             {
                 _game = game;
@@ -551,7 +585,7 @@ public sealed class PerfMonitor : IDisposable
             }
             if (!diag) return;
             if (_setupTick++ % SetupEvery == 0) CheckSetup(now);
-            var second = new LoadSecond(now, load, front, PathNow?.Invoke());
+            var second = new LoadSecond(now, load, front, PathNow?.Invoke(), game, gameName);
             lock (_lock)
             {
                 _loads[_loadsHead] = second;

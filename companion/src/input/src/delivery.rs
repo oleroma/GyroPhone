@@ -240,10 +240,17 @@ impl DeliveryMatcher {
     }
 }
 
-/// Adds up `Delivery` results. One thread at a time (the caller's).
+/// The tally's steps, µs, and how many there are: a raw move pairs with one at most 50 ms older, so they cover every
+/// delivery (the last holds the rest).
+const TALLY_STEP_US: i64 = 10;
+const TALLY_STEPS: usize = 5_001;
+
+/// Adds up `Delivery` results in a histogram, so adding one and reading the numbers take the same time however long it
+/// runs: the thread that times the moves does both. One thread at a time (the caller's).
 pub struct DeliveryTally {
     frequency: i64,
-    lat: Vec<i64>,
+    steps: Box<[u32]>,
+    n: i64,
     max: i64,
     slow: i64,
     unmatched: i64,
@@ -252,8 +259,9 @@ pub struct DeliveryTally {
 }
 
 impl DeliveryTally {
-    pub fn new(frequency: i64, capacity: usize) -> DeliveryTally {
-        DeliveryTally { frequency: frequency.max(1), lat: Vec::with_capacity(capacity), max: 0, slow: 0, unmatched: 0, merged: 0, stray: 0 }
+    pub fn new(frequency: i64) -> DeliveryTally {
+        let steps = vec![0; TALLY_STEPS].into_boxed_slice();
+        DeliveryTally { frequency: frequency.max(1), steps, n: 0, max: 0, slow: 0, unmatched: 0, merged: 0, stray: 0 }
     }
 
     /// "Slow": a delivery over 2 ms.
@@ -262,11 +270,13 @@ impl DeliveryTally {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.lat.is_empty() && self.unmatched == 0 && self.stray == 0
+        self.n == 0 && self.unmatched == 0 && self.stray == 0
     }
 
     pub fn add(&mut self, d: &Delivery) {
-        self.lat.push(d.ticks);
+        let step = (d.ticks as f64 * 1e6 / self.frequency as f64) as i64 / TALLY_STEP_US;
+        self.steps[step.clamp(0, TALLY_STEPS as i64 - 1) as usize] += 1;
+        self.n += 1;
         self.max = self.max.max(d.ticks);
         if d.ticks > self.slow_ticks() {
             self.slow += 1;
@@ -286,14 +296,25 @@ impl DeliveryTally {
         ticks as f64 * 1000.0 / self.frequency as f64
     }
 
-    /// The numbers so far (sorts the times it holds).
-    pub fn numbers(&mut self) -> DeliveryNumbers {
-        self.lat.sort_unstable();
-        let n = self.lat.len();
+    /// The time of the `rank`th fastest move (from 0), ms: its step's middle, never over the slowest.
+    fn ranked_ms(&self, rank: i64) -> f64 {
+        let mut seen = 0;
+        for (i, &c) in self.steps.iter().enumerate() {
+            seen += c as i64;
+            if seen > rank {
+                let middle_us = i as i64 * TALLY_STEP_US + TALLY_STEP_US / 2;
+                return (middle_us as f64 / 1000.0).min(self.ms(self.max));
+            }
+        }
+        0.0
+    }
+
+    /// The numbers so far.
+    pub fn numbers(&self) -> DeliveryNumbers {
         DeliveryNumbers {
-            n: n as i64,
-            p50: if n > 0 { self.ms(self.lat[n / 2]) } else { 0.0 },
-            p99: if n > 0 { self.ms(self.lat[(n - 1).min(n * 99 / 100)]) } else { 0.0 },
+            n: self.n,
+            p50: self.ranked_ms(self.n / 2),
+            p99: self.ranked_ms(self.n * 99 / 100),
             max: self.ms(self.max),
             slow: self.slow,
             unmatched: self.unmatched,
@@ -303,7 +324,8 @@ impl DeliveryTally {
     }
 
     pub fn clear(&mut self) {
-        self.lat.clear();
+        self.steps.fill(0);
+        self.n = 0;
         self.max = 0;
         self.slow = 0;
         self.unmatched = 0;
@@ -364,7 +386,7 @@ impl ProbeShared {
 
     /// A Delivery test starts: its moves are added up from now (while `counting`).
     pub fn start_test(&self, counting: bool) {
-        *lock(&self.test) = Some(DeliveryTally::new(self.frequency, 16_384));
+        *lock(&self.test) = Some(DeliveryTally::new(self.frequency));
         self.test_counting.store(counting, Ordering::Release);
     }
 
@@ -379,7 +401,7 @@ impl ProbeShared {
 
     /// The Delivery test's numbers so far, or None without one.
     pub fn test_numbers(&self) -> Option<DeliveryNumbers> {
-        lock(&self.test).as_mut().map(|t| t.numbers())
+        lock(&self.test).as_ref().map(|t| t.numbers())
     }
 }
 
@@ -400,7 +422,7 @@ impl ProbeThread {
         let f = shared.frequency;
         ProbeThread {
             matcher: DeliveryMatcher::new(shared.ring.clone(), f),
-            second: DeliveryTally::new(f, 4096),
+            second: DeliveryTally::new(f),
             shared,
             saw_driver: false,
             saw_send_input: false,

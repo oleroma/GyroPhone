@@ -30,7 +30,7 @@ public sealed class DeliveryTestWindow
     private readonly Action<bool> _front;
     private readonly Action<string> _closed;
     private readonly DeliveryMatcher _matcher;
-    private readonly DeliveryTally _tally = new(16_384);
+    private readonly DeliveryTally _tally = new();
     private readonly RawMouse _raw = new();
     private bool _counting;
     private long _countedTicks, _countingSince;

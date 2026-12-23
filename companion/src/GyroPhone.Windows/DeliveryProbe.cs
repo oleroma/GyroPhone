@@ -125,7 +125,7 @@ public sealed class DeliveryProbe : IDisposable
     /// <summary>A Delivery test starts: its moves are added up from now (while <paramref name="counting"/>).</summary>
     public void StartTest(bool counting)
     {
-        lock (_testLock) _test = new DeliveryTally(16_384);
+        lock (_testLock) _test = new DeliveryTally();
         _testCounting = counting;
     }
 

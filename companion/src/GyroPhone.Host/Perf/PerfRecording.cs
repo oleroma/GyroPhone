@@ -13,7 +13,19 @@ public readonly record struct LoadSample(double CpuPct, double DpcPct, double In
 }
 
 /// <summary>One program's share of the whole PC's processors over a second (all its processes together), %.</summary>
-public readonly record struct ProgramLoad(string Name, double Pct);
+public readonly record struct ProgramLoad(string Name, double Pct)
+{
+    /// <summary>
+    /// The 6 busiest programs from Windows' process counters (<paramref name="processes"/>: name and % of one processor
+    /// each), as % of the whole PC. A program's processes count together, numbered ("java", "java#1") or not.
+    /// </summary>
+    public static ProgramLoad[] Busiest(IEnumerable<KeyValuePair<string, double>> processes, int cores) =>
+        [.. processes.Where(p => p.Value > 0)
+            .GroupBy(p => p.Key.IndexOf('#') is > 0 and var hash ? p.Key[..hash] : p.Key, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Key is not ("_Total" or "Idle"))
+            .Select(g => new ProgramLoad(g.Key, g.Sum(p => p.Value) / cores))
+            .OrderByDescending(p => p.Pct).Take(6)];
+}
 
 /// <summary>
 /// Whether programs other than the game and GyroPhone keep the PC busy, such as a build, a virus scan or an
@@ -24,18 +36,20 @@ public static class PcBusy
     /// <summary>Other programs together use this share of the whole PC or more: busy.</summary>
     public const double Pct = 20;
 
-    /// <summary>Not counted: the idle time, the game, GyroPhone itself and the desktop compositor (it shows the game).</summary>
-    private static bool Skip(string name, string? game, string? self) =>
+    /// <summary>Not counted: the idle time, the desktop compositor (it shows the game) and <paramref name="expected"/>.</summary>
+    private static bool Skip(string name, string?[] expected) =>
         name is "_Total" or "Idle" ||
         string.Equals(name, "dwm", StringComparison.OrdinalIgnoreCase) ||
-        (!string.IsNullOrEmpty(game) && string.Equals(name, game, StringComparison.OrdinalIgnoreCase)) ||
-        (!string.IsNullOrEmpty(self) && string.Equals(name, self, StringComparison.OrdinalIgnoreCase));
+        expected.Contains(name, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The busy programs ("java 45%, dotnet 12%") and the busiest one's name, or null when the PC isn't busy.</summary>
-    public static (string Text, string Top)? Of(LoadSample load, string? game, string? self)
+    /// <summary>
+    /// The busy programs ("java 45%, dotnet 12%") and the busiest one's name, or null when the PC isn't busy.
+    /// <paramref name="expected"/> don't count: the game, the program in front, GyroPhone itself (null: not known).
+    /// </summary>
+    public static (string Text, string Top)? Of(LoadSample load, params string?[] expected)
     {
         if (load.Top is not { Length: > 0 } top) return null;
-        var others = top.Where(p => !Skip(p.Name, game, self)).OrderByDescending(p => p.Pct).ToList();
+        var others = top.Where(p => !Skip(p.Name, expected)).OrderByDescending(p => p.Pct).ToList();
         if (others.Sum(p => p.Pct) < Pct) return null;
         return (string.Join(", ", others.Where(p => p.Pct >= 2).Take(3).Select(p =>
             string.Create(CultureInfo.InvariantCulture, $"{p.Name} {p.Pct:0}%"))), others[0].Name);
@@ -205,7 +219,7 @@ public sealed partial class PerfRecording
         public LoadSample? Load;
         /// <summary>The busy programs that second (<see cref="PcBusy"/>), or null.</summary>
         public string? Busy, BusyTop;
-        /// <summary>The program in front (the game when the FPS overlay knows it), or null.</summary>
+        /// <summary>The program in front, or null.</summary>
         public string? Front;
         /// <summary>Memory and the graphics cards that second (the System overlay's numbers), or null.</summary>
         public SystemSample? System;
@@ -279,7 +293,7 @@ public sealed partial class PerfRecording
     /// <summary>GyroPhone's own process name, left out of <see cref="PcBusy"/>.</summary>
     public string? Self { get; set; }
 
-    /// <summary>Notes a second's load; <paramref name="front"/> is the program in front (the game when known), not counted as busy.</summary>
+    /// <summary>Notes a second's load; <paramref name="front"/> is the program in front, not counted as busy (nor is the game).</summary>
     public void AddLoad(LoadSample load, long atUs, string? front = null)
     {
         lock (_lock)
@@ -287,7 +301,7 @@ public sealed partial class PerfRecording
             var s = SecondAt(atUs);
             s.Load = load;
             s.Front = front;
-            var busy = PcBusy.Of(load, Game.Length > 0 ? Game : front, Self);
+            var busy = PcBusy.Of(load, Game, front, Self);
             s.Busy = busy?.Text;
             s.BusyTop = busy?.Top;
         }

@@ -58,7 +58,7 @@ public sealed class FrameStats
     private readonly Queue<Frame> _frames = new();
     private PerfRecording? _recording;
     // Diagnostics' game frames (the focused game's, as a recording gets them), kept for KeepFramesUs; 0 = not kept.
-    private readonly Queue<Frame> _kept = new();
+    private readonly Queue<(int Pid, Frame Frame)> _kept = new();
     private long _keepUs;
 
     /// <param name="skip">Processes never taken for the game (the companion itself, the desktop compositor).</param>
@@ -94,7 +94,7 @@ public sealed class FrameStats
             if (_focused && atUs >= _focusedSinceUs + SettleUs)
             {
                 _recording?.Add(f);
-                if (_keepUs > 0) _kept.Enqueue(f);
+                if (_keepUs > 0) _kept.Enqueue((pid, f));
             }
         }
     }
@@ -145,7 +145,7 @@ public sealed class FrameStats
             if (focused && !_focused) _focusedSinceUs = nowUs;
             _focused = focused;
             while (_frames.Count > 0 && _frames.Peek().AtUs < nowUs - KeepUs) _frames.Dequeue();
-            while (_kept.Count > 0 && _kept.Peek().AtUs < nowUs - _keepUs) _kept.Dequeue();
+            while (_kept.Count > 0 && _kept.Peek().Frame.AtUs < nowUs - _keepUs) _kept.Dequeue();
             return _game;
         }
     }
@@ -163,10 +163,10 @@ public sealed class FrameStats
         }
     }
 
-    /// <summary>The kept frames after <paramref name="fromUs"/> up to <paramref name="toUs"/>, oldest first.</summary>
-    public List<Frame> Kept(long fromUs, long toUs)
+    /// <summary>The kept frames of the processes <paramref name="of"/> after <paramref name="fromUs"/> up to <paramref name="toUs"/>, oldest first.</summary>
+    public List<Frame> Kept(long fromUs, long toUs, IReadOnlySet<int> of)
     {
-        lock (_lock) return [.. _kept.Where(f => f.AtUs > fromUs && f.AtUs <= toUs)];
+        lock (_lock) return [.. _kept.Where(k => of.Contains(k.Pid) && k.Frame.AtUs > fromUs && k.Frame.AtUs <= toUs).Select(k => k.Frame)];
     }
 
     public FrameView View(long nowUs)

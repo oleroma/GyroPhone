@@ -34,13 +34,10 @@ out="build/link-test/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 log() { echo "$(date '+%H:%M:%S') $*" | tee -a "$out/run.txt"; }
 
-# LINK_TEST_CTL: 'G' 'P', version 1, type 0x7E, sid 0, seq 0, u16 seconds, 2 reserved bytes.
-send_ctl() {
-  local s="$1" lo hi
-  lo=$(printf '\\x%02x' $(( s & 255 ))); hi=$(printf '\\x%02x' $(( (s >> 8) & 255 )))
-  if (printf "GP\\x01\\x7e\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00${lo}${hi}\\x00\\x00" >/dev/udp/127.0.0.1/47800) 2>/dev/null; then return 0; fi
-  powershell.exe -NoProfile -Command "\$u = New-Object Net.Sockets.UdpClient; \$b = [byte[]](0x47,0x50,1,0x7e,0,0,0,0,0,0,0,0,$(( s & 255 )),$(( (s >> 8) & 255 )),0,0); [void]\$u.Send(\$b, \$b.Length, '127.0.0.1', 47800); \$u.Close()" >/dev/null 2>&1
-}
+# shellcheck source=tools/gp-packet.sh
+. tools/gp-packet.sh
+# LINK_TEST_CTL: type 0x7E, u16 seconds.
+send_ctl() { send_packet 0x7E $(( $1 & 255 )) $(( ($1 >> 8) & 255 )); }
 
 # The companion's log folder. A shell started by some tools sees a private copy of %LOCALAPPDATA%,
 # so the real one is also tried through the admin share; the newest input.log wins.
@@ -110,10 +107,13 @@ stop() {
 }
 trap 'stop; exit 130' INT TERM
 
+asked_at=$(date '+%Y-%m-%d %H:%M:%S')
 if send_ctl "$seconds"; then log "asked the companion for a ${minutes} min Link test"; else log "could not reach the companion on UDP 47800"; fi
 sleep 3
 dir="$(log_dir)"
-if [ -n "$dir" ] && tail -n 200 "$dir/companion.log" 2>/dev/null | grep -q 'link test started'; then
+# Only a start logged since it was asked counts (each line begins with its time): an earlier test's may be there too.
+if [ -n "$dir" ] && cat "$dir/companion.log.old" "$dir/companion.log" 2>/dev/null | tail -n 200 |
+  awk -v since="$asked_at" '$0 >= since && /link test started/ { found = 1 } END { exit !found }'; then
   log "companion confirmed the test"
 else
   log "companion did not confirm the test (is it running a build with Link test, and is the phone connected?)"
@@ -135,6 +135,8 @@ fi
 dir="$(log_dir)"
 if [ -n "$dir" ]; then
   cp "$dir/input.log" "$out/input.log" 2>/dev/null
+  # At 5 MB the log starts a new file: the test's start can be in the one before.
+  [ -f "$dir/input.log.old" ] && cp "$dir/input.log.old" "$out/input.log.old"
   cp "$dir/companion.log" "$out/companion.log" 2>/dev/null
   log "copied the companion's logs from $dir"
 else

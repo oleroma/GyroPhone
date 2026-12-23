@@ -1,13 +1,37 @@
 //! Per-session link statistics, updated as packets arrive and rolled once a second by the
-//! watchdog. One-way latency goes into a 512-bucket, 50 µs histogram once the phone has reported a
-//! clock offset; jitter is the Welford standard deviation of STATE inter-arrival times; loss comes
+//! watchdog. One-way latency goes into a histogram (50 µs steps to 25.6 ms, then 1 ms steps to about a second) once
+//! the phone has reported a clock offset; jitter is the Welford standard deviation of STATE inter-arrival times; loss comes
 //! from gaps in the shared phone to host seq. Port of LinkStats.cs.
 
 use crate::codec::LinkInfo;
 use crate::wire;
 
-pub const BUCKET_US: i64 = 50;
-pub const BUCKETS: usize = 512;
+/// The latency histogram's fine steps, for a good link, and its coarse ones above them, for a bad one; the last bucket
+/// holds the rest.
+pub const FINE_US: i64 = 50;
+pub const FINE_BUCKETS: usize = 512;
+pub const COARSE_US: i64 = 1000;
+pub const COARSE_BUCKETS: usize = 1000;
+const FINE_END_US: i64 = FINE_US * FINE_BUCKETS as i64;
+const BUCKETS: usize = FINE_BUCKETS + COARSE_BUCKETS;
+
+/// The bucket a latency falls in (below zero: the lowest).
+fn bucket(lat_us: i64) -> usize {
+    if lat_us < FINE_END_US {
+        return (lat_us / FINE_US).max(0) as usize;
+    }
+    (FINE_BUCKETS as i64 + (lat_us - FINE_END_US) / COARSE_US).min(BUCKETS as i64 - 1) as usize
+}
+
+/// The middle of a bucket, µs.
+fn bucket_middle_us(i: usize) -> u32 {
+    let i = i as i64;
+    let fine = FINE_BUCKETS as i64;
+    if i < fine {
+        return (i * FINE_US + FINE_US / 2) as u32;
+    }
+    (FINE_END_US + (i - fine) * COARSE_US + COARSE_US / 2) as u32
+}
 
 pub struct LinkStats {
     hist: [u32; BUCKETS],
@@ -117,8 +141,7 @@ impl LinkStats {
         if lat < 0 {
             self.neg = self.neg.saturating_add(1);
         }
-        let b = (lat / BUCKET_US).clamp(0, BUCKETS as i64 - 1) as usize;
-        self.hist[b] += 1;
+        self.hist[bucket(lat)] += 1;
         self.hist_count += 1;
         Some(lat)
     }
@@ -161,10 +184,10 @@ impl LinkStats {
         for (i, &h) in self.hist.iter().enumerate() {
             acc += h as u64;
             if acc >= rank {
-                return (i as i64 * BUCKET_US + BUCKET_US / 2) as u32;
+                return bucket_middle_us(i);
             }
         }
-        (BUCKETS as i64 * BUCKET_US) as u32
+        bucket_middle_us(BUCKETS - 1)
     }
 }
 
