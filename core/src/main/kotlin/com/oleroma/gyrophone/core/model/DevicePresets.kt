@@ -242,6 +242,22 @@ object PhysicalSticks {
     fun canonicalValue(axis: Int, value: Float, rx: Boolean): Float =
         if (rx && (axis == AndroidAxis.Z || axis == AndroidAxis.RZ)) ((value + 1f) * 0.5f).coerceIn(0f, 1f) else value
 
+    /**
+     * [value] of [axis] is held off its rest, for "Fade when phone rests"; [zStick]: the pad's right stick is Z / RZ
+     * (else they are triggers, and it is RX / RY). A trigger only counts when pulled: some rest at -1.
+     */
+    fun offRest(axis: Int, value: Float, zStick: Boolean): Boolean {
+        val stick = when (axis) {
+            AndroidAxis.X, AndroidAxis.Y, AndroidAxis.HAT_X, AndroidAxis.HAT_Y -> true
+            AndroidAxis.RX, AndroidAxis.RY -> if (zStick) return false else true
+            AndroidAxis.Z, AndroidAxis.RZ -> zStick
+            else -> false
+        }
+        return (if (stick) kotlin.math.abs(value) else value) > REST_OFF
+    }
+
+    private const val REST_OFF = 0.3f
+
     /** Trigger id to the axes its pull may come as. */
     val triggers: Map<String, Pair<Int, Int>> = linkedMapOf(
         "lt" to (AndroidAxis.LTRIGGER to AndroidAxis.BRAKE),

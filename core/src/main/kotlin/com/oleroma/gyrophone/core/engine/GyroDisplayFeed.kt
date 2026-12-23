@@ -41,6 +41,10 @@ class GyroDisplayFeed(val id: String, display: GyroDisplay) {
     @Volatile var ratchetHeld = false
         private set
 
+    /** Ratchet presses so far: one shorter than a screen frame still clears the paint ([LaserTrace.press]). */
+    @Volatile var ratchetPresses = 0
+        private set
+
     /** A laser pointer's fire output ([GyroDisplay.laserFire]) is being sent; set by the runtime. */
     @Volatile var firing = false
 
@@ -101,6 +105,7 @@ class GyroDisplayFeed(val id: String, display: GyroDisplay) {
         gyro: GyroSettings?,
     ) {
         val d = display
+        if (pressed) ratchetPresses++ // one writer (the sample's thread); before [ratchetHeld], so a frame never takes one press for two
         ratchetHeld = held
         if (d.kind == GyroDisplayKind.GRAPH) {
             // Shown names: the turn through the screen (stored as roll) is yaw.
@@ -414,8 +419,8 @@ class GyroDisplayFeed(val id: String, display: GyroDisplay) {
         val m = d.trackballAxes
         // About its own axes a locked one can still have turned (a loop's twist): ease it too, held by nothing.
         if (any) {
-            if (d.trackballOwnAxes) pose.gimbalTurn(easeStep[0], easeStep[1], easeStep[2], 0, 0)
-            else pose.gimbalTurn(easeStep[0], easeStep[1], easeStep[2], trackballLocks(m), trackballBits(m, TRACKBALL_STOP))
+            if (d.trackballOwnAxes) pose.gimbalTurn(easeStep[0], easeStep[1], easeStep[2], 0, 0, asSeen = false)
+            else pose.gimbalTurn(easeStep[0], easeStep[1], easeStep[2], trackballLocks(m), trackballBits(m, TRACKBALL_STOP), asSeen = false)
         }
     }
 

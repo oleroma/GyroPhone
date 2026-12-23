@@ -300,4 +300,16 @@ class StickTuningTest {
         // A D-pad's hat axis is no stick: no outer zone.
         assertEquals(null, Bindings.outerSource(InputSource.Axis(AndroidAxis.HAT_X, AxisHalf.NEGATIVE)))
     }
+
+    @Test fun heldOffItsRestKnowsWhereTheRightStickAndTriggersAre() {
+        // Right stick on Z / RZ.
+        assertTrue(PhysicalSticks.offRest(AndroidAxis.Z, -0.8f, zStick = true))
+        // On RX / RY, with triggers on Z / RZ that rest at -1.
+        assertTrue(PhysicalSticks.offRest(AndroidAxis.RX, -0.8f, zStick = false))
+        assertFalse(PhysicalSticks.offRest(AndroidAxis.Z, -1f, zStick = false))
+        assertTrue(PhysicalSticks.offRest(AndroidAxis.RZ, 0.9f, zStick = false))
+        assertFalse(PhysicalSticks.offRest(AndroidAxis.LTRIGGER, -1f, zStick = true))
+        assertTrue(PhysicalSticks.offRest(AndroidAxis.HAT_Y, -1f, zStick = true))
+        assertFalse(PhysicalSticks.offRest(AndroidAxis.X, 0.2f, zStick = true))
+    }
 }

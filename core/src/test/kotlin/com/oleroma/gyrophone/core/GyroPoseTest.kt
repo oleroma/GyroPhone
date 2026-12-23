@@ -4,6 +4,7 @@ import com.oleroma.gyrophone.core.engine.GyroPose
 import com.oleroma.gyrophone.core.model.withEase
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GyroPoseTest {
@@ -183,6 +184,26 @@ class GyroDisplayTest {
         assertEquals(45f, Math.toDegrees(f.pose.heading().toDouble()).toFloat(), 1.5f)
         repeat(100) { f.feed(0f, 0f, 0f, 0.01f, 7, pressed = false, held = false) } // let go: stays
         assertEquals(45f, Math.toDegrees(f.pose.heading().toDouble()).toFloat(), 1.5f)
+    }
+
+    @Test fun aTrackballTippedOverTheTopEasesItsYawBack() {
+        val ease = com.oleroma.gyrophone.core.model.AxisEase(on = true, delayMs = 0, bySpeed = true, speed = 90)
+        val f = feed(
+            com.oleroma.gyrophone.core.model.GyroDisplay(
+                ball, turnsWith = com.oleroma.gyrophone.core.model.TurnsWith.TRACKBALL, trackballAxes = 1 or (2 shl 8) or (3 shl 16),
+                trackballEase = listOf(ease, com.oleroma.gyrophone.core.model.AxisEase(), com.oleroma.gyrophone.core.model.AxisEase()),
+            ),
+        )
+        f.pose.gimbalTurn(0.5f, 0f, 0f, 0, 0)
+        f.pose.gimbalTurn(0f, 2.2f, 0f, 0, 0)
+        val angles = FloatArray(3)
+        f.feed(0f, 0f, 0f, 0.01f, 0, pressed = true, held = true)
+        f.pose.gimbalAngles(angles)
+        assertTrue(angles[0] < 0.5f)
+        repeat(100) { f.feed(0f, 0f, 0f, 0.01f, 0, pressed = false, held = true) }
+        f.pose.gimbalAngles(angles)
+        assertEquals(0f, angles[0], 1e-4f)
+        assertEquals(2.2f, angles[1], 1e-4f)
     }
 
     private fun feed(d: com.oleroma.gyrophone.core.model.GyroDisplay) = com.oleroma.gyrophone.core.engine.GyroDisplayFeed("f", d)

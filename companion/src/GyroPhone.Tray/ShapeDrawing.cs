@@ -116,14 +116,13 @@ internal static class ShapeDrawing
         string meshName = $"{s.Shape}:{Math.Clamp(s.Subdivision, 0, Meshes.MaxSubdivision)}:{s.Smooth}";
         if (s.Shape == OverlayShape.Gimbal)
         {
-            string[] keys = ["gyaw", "gpitch", "groll"];
             var rings = new Gpu3D.Geo[3];
             var colors = new Color[3];
             for (int i = 0; i < 3; i++)
             {
                 int ring = i;
                 rings[i] = f.Geometry($"shape:gimbal{i}:{steps}", b => GimbalRing(b, ring, steps));
-                var col = Color.FromArgb(s.Color(keys[i]));
+                var col = Color.FromArgb(s.Color(GimbalColors[i]));
                 bool on = (liveAxes & (1 << i)) != 0;
                 colors[i] = Color.FromArgb((int)(col.A * (on ? 1f : 0.3f)), col);
             }
@@ -381,17 +380,19 @@ internal static class ShapeDrawing
         g.FillBall(new RectangleF(c.X - r, c.Y - r, 2 * r, 2 * r), new PointF(c.X - r * 0.35f, c.Y - r * 0.4f), lit, body);
     }
 
-    /// <summary>Three rings, one per axis (yaw round up, pitch round right, roll round the screen), lit while that axis moves the mouse.</summary>
+    /// <summary>The colour of each gimbal ring, by the axis it is round: up (shown as roll), right, through the screen (yaw).</summary>
+    private static readonly string[] GimbalColors = ["groll", "gpitch", "gyaw"];
+
+    /// <summary>Three rings, one round each axis (GimbalColors), lit while that axis moves the mouse.</summary>
     private static void DrawGimbal(ICanvas g, PointF c, float r, OverlaySettings s, int liveAxes, float width)
     {
         int steps = s.Smooth ? SphereSteps : PolySteps;
-        string[] keys = ["gyaw", "gpitch", "groll"];
         var fronts = new List<List<PointF>>[3];
         var backs = new List<List<PointF>>[3];
         var colors = new Color[3];
         for (int i = 0; i < 3; i++)
         {
-            var col = Color.FromArgb(s.Color(keys[i]));
+            var col = Color.FromArgb(s.Color(GimbalColors[i]));
             bool on = (liveAxes & (1 << i)) != 0;
             colors[i] = Color.FromArgb((int)(col.A * (on ? 1f : 0.3f)), col);
             double rho = GimbalRadii[i];

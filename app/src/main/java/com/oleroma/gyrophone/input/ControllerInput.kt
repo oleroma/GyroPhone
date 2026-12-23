@@ -125,6 +125,7 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
             val src = sources.valueAt(i)
             src.pushed.fill(0)
             engine.deviceRemoved(src.pad.id)
+            runtime.restDetector.released(sources.keyAt(i), System.nanoTime())
         }
         for (i in 0 until mice.size()) {
             engine.deviceRemoved(mice.valueAt(i).id)
@@ -256,6 +257,7 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
             // Focus left the window (shade, dialog, split screen): the stick's return to rest goes
             // to another window, so let go of this device's axes. Its keys get their own cancel.
             if (runtime.learnListener == null) runtime.engine.clearAxes(event.deviceId)
+            runtime.restDetector.sticks(false, System.nanoTime(), event.deviceId)
             runtime.wifi.overlay.clearPad()
             return true
         }
@@ -278,7 +280,12 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
             val flat = src.flat[i]
             src.values[i] = if (flat.isNaN()) Float.NaN else AndroidAxis.deadzone(polled[i], event.getAxisValue(polled[i]), flat)
         }
-        return applyAxes(src, event.deviceId, PhysicalDevice.CONTROLLER)
+        val used = applyAxes(src, event.deviceId, PhysicalDevice.CONTROLLER)
+        // "Fade when phone rests": a stick, trigger or d-pad off its rest is input.
+        var off = false
+        for (i in polled.indices) if (!src.values[i].isNaN() && PhysicalSticks.offRest(polled[i], src.values[i], src.zStick)) off = true
+        runtime.restDetector.sticks(off, System.nanoTime(), event.deviceId)
+        return used
     }
 
     /**
@@ -498,6 +505,7 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
     override fun onInputDeviceRemoved(deviceId: Int) {
         // Releases whatever that device held, then drops it from the attached list.
         runtime.engine.deviceRemoved(deviceId)
+        runtime.restDetector.released(deviceId, System.nanoTime())
         sources.remove(deviceId)
         mice.get(deviceId)?.let {
             runtime.engine.deviceRemoved(it.id)
@@ -526,8 +534,9 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
         val list = ids.mapNotNull { id ->
             val d = inputManager.getInputDevice(id) ?: return@mapNotNull null
             if (d.isVirtual || !isPad(d)) return@mapNotNull null
-            // GP reads this one over USB itself (Android's copy is on its way out).
-            if (usb.holds(d.vendorId, d.productId)) return@mapNotNull null
+            // GP reads this one over USB itself (Android's copy is on its way out, and silent). One that sends
+            // input is another of the same model, on Bluetooth.
+            if (usb.holds(d.vendorId, d.productId) && sources.get(id) == null) return@mapNotNull null
             val has = d.hasKeys(*KEY_CANDIDATES)
             AttachedController(
                 deviceId = d.id,
@@ -549,7 +558,11 @@ class ControllerInput(context: Context, private val runtime: GamepadRuntime) : I
             d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
 
     private fun source(device: InputDevice): Source =
-        sources.get(device.id) ?: Source(padDevice(device)).also { sources.put(device.id, it) }
+        sources.get(device.id) ?: Source(padDevice(device)).also {
+            sources.put(device.id, it)
+            // Its first input shows it is not Android's copy of a pad GP reads over USB: it is listed now ([refresh]).
+            if (runtime.usbPads.holds(device.vendorId, device.productId)) main.post(::refresh)
+        }
 
     /**
      * The engine's view of [device]: it picks the active workspace's attached pad by model, or the

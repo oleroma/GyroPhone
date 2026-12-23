@@ -417,4 +417,25 @@ class CameraTurnTest {
             }
         }
     }
+
+    @Test fun aRatchetPressBetweenTwoFramesClearsThePaint() {
+        val t = LaserTrace()
+        val style = LaserTrace.Style(draw = true, brushDeg = 4f, clearOnPress = true)
+        fun frame(ms: Long, presses: Int, held: Boolean = false) {
+            val taken = t.taken
+            t.add(0f, 0f, -1f, ms, held, style)
+            t.press(presses, taken, 0f, 0f, -1f, ms, style)
+        }
+        frame(0, 3)
+        t.addHit(0f, 0f, -1f, 0.01f)
+        frame(10, 3)
+        assertEquals(1, t.hitCount)
+        frame(20, 4) // pressed and let go since the last frame
+        assertEquals(0, t.hitCount)
+        // One held at the frame clears once: hits after it stay while it is held.
+        frame(30, 5, held = true)
+        t.addHit(0f, 0f, -1f, 0.01f)
+        frame(40, 5, held = true)
+        assertEquals(1, t.hitCount)
+    }
 }

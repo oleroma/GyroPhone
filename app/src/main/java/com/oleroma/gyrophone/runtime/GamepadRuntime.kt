@@ -1810,9 +1810,15 @@ class GamepadRuntime(context: Context) {
 
     @Synchronized
     fun clearGyroCalibration() {
-        calibration = null
+        dropCalibration()
         setBias(0f, 0f, 0f)
         updateGyro()
+    }
+
+    /** Ends a calibration still measuring; a Calibrate mapping's popup says so instead of staying up. */
+    private fun dropCalibration() {
+        calibration = null
+        popupDone("Calibration cancelled")
     }
 
     private val _calibratePopup = MutableStateFlow<String?>(null)
@@ -1914,7 +1920,7 @@ class GamepadRuntime(context: Context) {
         if (v == _gpDrift.value) return
         prefs.edit().putBoolean(KEY_GP_DRIFT, v).apply()
         _gpDrift.value = v
-        calibration = null
+        dropCalibration()
         biasX = if (v) prefs.getFloat(KEY_BIAS_X, 0f) else 0f
         biasY = if (v) prefs.getFloat(KEY_BIAS_Y, 0f) else 0f
         biasZ = if (v) prefs.getFloat(KEY_BIAS_Z, 0f) else 0f

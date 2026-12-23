@@ -613,6 +613,28 @@ public class OverlayTests
     }
 
     [Fact]
+    public void ATrackballTippedOverTheTopEasesItsYawBack()
+    {
+        var s = new GyroPhone.Host.Settings.OverlaySettings { Kind = GyroPhone.Host.Settings.OverlayKind.Shape, TurnsWith = GyroPhone.Host.Settings.OverlayTurnsWith.Trackball, TrackballRws = false, TrackballSpin = 1f };
+        s.TrackballAxes &= ~(GyroPhone.Host.Settings.OverlaySettings.TrackballStop << 8);
+        var e = s.EaseOf(0);
+        e.On = true; e.OnRatchet = false; e.DelayMs = 0; e.Seconds = 0.2f;
+        var p = new GyroPhone.Host.OverlayPose();
+        OverlayFrame F(float pitch, float roll)
+        {
+            var f = Motion(0f, 0.01f);
+            f.TurnPitch = pitch;
+            f.TurnRoll = roll;
+            return f;
+        }
+        for (int i = 0; i < 50; i++) p.Feed(F(0f, 0.6f), s); // 30° right
+        for (int i = 0; i < 100; i++) p.Feed(F(1.2f, 0f), s); // 120° up: over the top
+        for (int i = 0; i < 100; i++) p.Feed(F(0f, 0f), s); // still: only the 120° up are left
+        Assert.Equal(0.5f, MathF.Abs(p.W), 3);
+        Assert.Equal(0.866f, MathF.Abs(p.X), 3);
+    }
+
+    [Fact]
     public void PitchWithoutItsStopGoesOverTheTopAndRightStaysRight()
     {
         var s = new GyroPhone.Host.Settings.OverlaySettings { Kind = GyroPhone.Host.Settings.OverlayKind.Shape, TurnsWith = GyroPhone.Host.Settings.OverlayTurnsWith.Trackball, TrackballRws = false, TrackballSpin = 1f };
