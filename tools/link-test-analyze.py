@@ -3,7 +3,7 @@
 
     python tools/link-test-analyze.py build/link-test/<time>
 
-Reads input.log (the companion's), clock.txt, and when the phone was on adb logcat.txt and
+Reads input.log.old and input.log (the companion's), clock.txt, and when the phone was on adb logcat.txt and
 wifi-status.txt. Prints: the dropouts during the test (lost packets, hold-ups, releases, phone gaps),
 how regularly they come, and for each one the phone's Wi-Fi-related log lines from 1.5 s before to
 0.5 s after, plus which log words show up near dropouts far more than at other times.
@@ -62,15 +62,18 @@ def clock(run):
             last = min(phone[7:], key=lambda r: r[2] - r[1])
             drift = ((last[1] + last[2]) / 2 - last[0]) - ((first[1] + first[2]) / 2 - first[0])
             print(f"Phone clock drift during the test: {drift * 1000:+.1f} ms")
-    return timezone(timedelta(seconds=off)), phone_shift
+    asked = float(c["pc_epoch"][0]) if "pc_epoch" in c else None
+    return timezone(timedelta(seconds=off)), phone_shift, asked
 
 
-def events(run, tz):
+def events(run, tz, asked):
     """Each event at its exact time: the line's second column (seconds on the engine's clock when it happened), not its
     wall-clock time, which is when the line was written (for a "late" line, the end of the hold-up). The two are tied by
-    the smallest gap between them over the log: the line written soonest after its event."""
+    the smallest gap between them over the log: the line written soonest after its event. The test is
+    the newest one that started after `asked` (PC epoch, when the script asked for it; None: any)."""
     rows = []
-    for line in read(os.path.join(run, "input.log")):
+    # The log can start a new file during the test: the one before first.
+    for line in read(os.path.join(run, "input.log.old")) + read(os.path.join(run, "input.log")):
         m = EVENT_LOOSE.match(line)
         if not m:
             continue
@@ -89,8 +92,9 @@ def events(run, tz):
                 shift = min(w - r for w, r, _, _ in part)
                 out.extend((r + shift, k, d) for _, r, k, d in part)
             start = i
-    # Only the newest Link test.
-    starts = [i for i, e in enumerate(out) if e[1] == "link test" and e[2].startswith("started")]
+    # Only the Link test that was asked for (a second's slack: both times come from the PC's clock).
+    starts = [i for i, e in enumerate(out) if e[1] == "link test" and e[2].startswith("started")
+              and (asked is None or e[0] >= asked - 1)]
     if not starts:
         return out, None, None
     i0 = starts[-1]
@@ -117,10 +121,10 @@ def main():
         print(__doc__)
         return 2
     run = sys.argv[1]
-    tz, shift = clock(run)
-    evs, t0, t1 = events(run, tz)
+    tz, shift, asked = clock(run)
+    evs, t0, t1 = events(run, tz, asked)
     if t0 is None:
-        print("No 'link test started' line in input.log: the test didn't run (old companion, or no phone session).")
+        print("No 'link test started' line in input.log since the test was asked for: it didn't run (old companion, or no phone session).")
         return 1
     sec = [e for e in evs if e[1] == "sec"]
     drops = [e for e in evs if e[1] in ("lost", "late", "release", "phone gap")]

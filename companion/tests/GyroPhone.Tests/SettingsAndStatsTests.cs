@@ -246,6 +246,21 @@ public sealed class SettingsAndStatsTests : IDisposable
         Assert.Equal(HostStatus.Unknown, s.LatP50Us);
     }
 
+    [Theory]
+    [InlineData(25_580, 25_575)] // the last fine step
+    [InlineData(60_000, 60_100)] // 1 ms steps above it
+    [InlineData(450_000, 450_100)]
+    [InlineData(5_000_000, 1_025_100)] // the last step holds the rest
+    [InlineData(-40, 25)]
+    public void ABadLinksLatencyReadsAsItIs(long latUs, uint read)
+    {
+        var s = new LinkStats();
+        s.OnLinkInfo(new LinkInfo(0, 0, 1000, 0, 5, 0, 0, 0));
+        for (uint i = 0; i < 100; i++) s.OnState(10_000_000 + i * 1000, 10_000_000 + i * 1000 + latUs);
+        s.Roll();
+        Assert.Equal((read, read), (s.LatP50Us, s.LatP99Us));
+    }
+
     [Fact]
     public void OldFpsOverlayGetsAConnectionOverlayUnderItOnce()
     {

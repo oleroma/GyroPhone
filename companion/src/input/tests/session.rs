@@ -265,6 +265,24 @@ fn stats_window() {
 }
 
 #[test]
+fn a_bad_links_latency_reads_as_it_is() {
+    let mut s = LinkStats::new();
+    s.on_link_info(&LinkInfo::default());
+    let mut second = |lat_us: i64| {
+        for i in 0..100 {
+            s.on_state(10_000_000 + i * 1000, 10_000_000 + i as i64 * 1000 + lat_us);
+        }
+        s.roll();
+        (s.lat_p50_us, s.lat_p99_us)
+    };
+    assert_eq!(second(25_580), (25_575, 25_575)); // the last fine step
+    assert_eq!(second(60_000), (60_100, 60_100)); // 1 ms steps above it
+    assert_eq!(second(450_000), (450_100, 450_100));
+    assert_eq!(second(5_000_000), (1_025_100, 1_025_100)); // the last step holds the rest
+    assert_eq!(second(-40), (25, 25));
+}
+
+#[test]
 fn stats_take_any_seq_and_times() {
     let mut next = rng(99);
     let mut s = LinkStats::new();

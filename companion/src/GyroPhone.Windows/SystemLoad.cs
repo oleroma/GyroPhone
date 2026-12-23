@@ -49,29 +49,15 @@ public sealed class SystemLoad : ISystemLoad
             return null;
         }
         if (!Single(_cpu, out double cpu)) return null;
-        var dpc = Array(_dpc);
-        var irq = Array(_int);
+        var dpc = Array(_dpc).ToDictionary();
+        var irq = Array(_int).ToDictionary();
         double dpcTotal = dpc.GetValueOrDefault("_Total"), intTotal = irq.GetValueOrDefault("_Total"), busiest = 0;
         foreach (var (name, v) in dpc)
             if (name != "_Total") busiest = Math.Max(busiest, v + irq.GetValueOrDefault(name));
         return new LoadSample(cpu, dpcTotal, intTotal, busiest, Top());
     }
 
-    /// <summary>The 6 busiest programs, % of the whole PC, each program's processes ("java", "java#1") together.</summary>
-    private ProgramLoad[]? Top()
-    {
-        if (_proc == IntPtr.Zero) return null;
-        var by = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (instance, v) in Array(_proc))
-        {
-            if (v <= 0) continue;
-            int hash = instance.IndexOf('#');
-            string name = hash > 0 ? instance[..hash] : instance;
-            if (name is "_Total" or "Idle") continue;
-            by[name] = by.GetValueOrDefault(name) + v / _cores;
-        }
-        return [.. by.OrderByDescending(x => x.Value).Take(6).Select(x => new ProgramLoad(x.Key, x.Value))];
-    }
+    private ProgramLoad[]? Top() => _proc == IntPtr.Zero ? null : ProgramLoad.Busiest(Array(_proc), _cores);
 
     private static bool Single(IntPtr counter, out double value)
     {
@@ -81,29 +67,33 @@ public sealed class SystemLoad : ISystemLoad
         return true;
     }
 
-    private static unsafe Dictionary<string, double> Array(IntPtr counter)
+    /// <summary>
+    /// The counter's instances and their values. A name can come more than once (Windows doesn't number the processes of
+    /// one program here), and a process on several processors counts over 100 (Windows caps it unless asked not to).
+    /// </summary>
+    private static unsafe List<KeyValuePair<string, double>> Array(IntPtr counter)
     {
-        var map = new Dictionary<string, double>();
+        var list = new List<KeyValuePair<string, double>>();
         uint size = 0;
-        PdhGetFormattedCounterArrayW(counter, FmtDouble, ref size, out _, IntPtr.Zero);
-        if (size == 0) return map;
+        PdhGetFormattedCounterArrayW(counter, FmtDouble | FmtNoCap100, ref size, out _, IntPtr.Zero);
+        if (size == 0) return list;
         size += 4096; // the process list can grow between the two calls
         var buf = Marshal.AllocHGlobal((int)size);
         try
         {
-            if (PdhGetFormattedCounterArrayW(counter, FmtDouble, ref size, out uint count, buf) != 0) return map;
+            if (PdhGetFormattedCounterArrayW(counter, FmtDouble | FmtNoCap100, ref size, out uint count, buf) != 0) return list;
             for (int i = 0; i < count; i++)
             {
                 var item = (Item*)(buf + i * sizeof(Item));
                 if (item->Value.Status != 0) continue;
-                map[Marshal.PtrToStringUni(item->Name) ?? ""] = item->Value.Value;
+                list.Add(new(Marshal.PtrToStringUni(item->Name) ?? "", item->Value.Value));
             }
         }
         finally
         {
             Marshal.FreeHGlobal(buf);
         }
-        return map;
+        return list;
     }
 
     public void Dispose()
@@ -112,7 +102,7 @@ public sealed class SystemLoad : ISystemLoad
         _query = IntPtr.Zero;
     }
 
-    private const uint FmtDouble = 0x00000200;
+    private const uint FmtDouble = 0x00000200, FmtNoCap100 = 0x00008000;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FmtValue

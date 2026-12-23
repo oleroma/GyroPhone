@@ -91,6 +91,33 @@ impl FlightRecorder {
         e.flags.fetch_or(flags | HANDED_OFF, Ordering::Relaxed);
     }
 
+    /// Copies `old`'s entries from number `from` on into this ring, which nothing writes yet; returns the number after
+    /// the last one copied. While `old` is still written, its newest entry (maybe without its hand-off yet) and the
+    /// ones about to be written over are left out: call it again from the returned number once the writer has stopped.
+    pub fn take_over(&self, old: &FlightRecorder, from: i64, writer_stopped: bool) -> i64 {
+        const ABOUT_TO_GO: i64 = 2_000; // two seconds of packets: far more than one copy takes
+        let copy = |a: &AtomicU32, b: &AtomicU32| a.store(b.load(Ordering::Relaxed), Ordering::Relaxed);
+        let head = old.head.load(Ordering::Acquire);
+        let end = if writer_stopped { head } else { head - 1 };
+        let kept = head - old.ring.len() as i64 + if writer_stopped { 0 } else { ABOUT_TO_GO };
+        let first = from.max(kept).max(end - self.ring.len() as i64).max(0);
+        let mut h = self.head.load(Ordering::Relaxed);
+        for k in first..end {
+            let e = &old.ring[(k as usize) % old.ring.len()];
+            let to = &self.ring[(h as usize) % self.ring.len()];
+            to.recv.store(e.recv.load(Ordering::Relaxed), Ordering::Relaxed);
+            copy(&to.phone, &e.phone);
+            copy(&to.extra, &e.extra);
+            copy(&to.hand_off, &e.hand_off);
+            copy(&to.lock_wait, &e.lock_wait);
+            copy(&to.driver, &e.driver);
+            copy(&to.flags, &e.flags);
+            h += 1;
+        }
+        self.head.store(h, Ordering::Release);
+        end.max(from)
+    }
+
     /// Writes the entries that arrived after `from_us`, oldest first, after the header ("GPFLIGHT", version, entry size,
     /// count, the engine clock and the wall clock in Unix ms at `now_us`). Returns the count.
     pub fn write(&self, out: &mut dyn Write, from_us: i64, now_us: i64, unix_ms: i64) -> io::Result<usize> {
@@ -169,6 +196,42 @@ impl FlightRecorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_size_keeps_the_entries() {
+        let arrivals = |f: &FlightRecorder| {
+            let mut out = Vec::new();
+            f.write(&mut out, 0, 0, 0).unwrap();
+            out[40..].chunks(RECORD_BYTES).map(|r| i64::from_le_bytes(r[0..8].try_into().unwrap())).collect::<Vec<_>>()
+        };
+        let old = FlightRecorder::new(1);
+        for i in 1..=5 {
+            old.state(i, i as i64 * 1000, 0, 0);
+        }
+        let new = FlightRecorder::new(3);
+        let next = new.take_over(&old, 0, false);
+        assert_eq!((next, new.count()), (4, 4)); // the newest still waits for its hand-off
+        old.hand_off(300, 0, 0, 0);
+        old.state(6, 6000, 0, 0);
+        assert_eq!(new.take_over(&old, next, true), 6);
+        new.state(7, 7000, 0, 0);
+        assert_eq!(arrivals(&new), [1000, 2000, 3000, 4000, 5000, 6000]);
+        assert_eq!(new.ring[4].hand_off.load(Ordering::Relaxed), 300);
+
+        // A full ring into a smaller one: the newest stay.
+        let full = FlightRecorder::new(2);
+        let n = 2 * PER_MINUTE as i64 + 500;
+        for i in 1..=n {
+            full.state(i as u32, i, 0, 0);
+        }
+        let small = FlightRecorder::new(1);
+        small.take_over(&full, 0, true);
+        small.state(0, n + 1, 0, 0);
+        let got = arrivals(&small);
+        // `write` leaves out the newest, and the oldest once full.
+        assert_eq!((got.len(), *got.last().unwrap()), (PER_MINUTE - 2, n));
+        assert!(got.windows(2).all(|w| w[1] == w[0] + 1));
+    }
 
     #[test]
     fn entries_are_written_oldest_first_with_their_hand_off() {

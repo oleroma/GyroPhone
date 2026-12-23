@@ -129,8 +129,27 @@ fn full_ring_drops_and_counts() {
 }
 
 #[test]
+fn tally_reads_a_long_run_like_a_sorted_one() {
+    // The Delivery test's thread reads the numbers twice a second while it times moves: a run of any length is as quick.
+    let mut t = DeliveryTally::new(FREQ);
+    let mut all: Vec<i64> = (0..100_000i64).map(|i| (i * 7919 % 100_003) * (40 * MS) / 100_003).collect();
+    for &ticks in &all {
+        t.add(&Delivery { ticks, merged: 0, driver: true, gap_ticks: 0 });
+    }
+    all.sort_unstable();
+    let n = t.numbers();
+    assert_eq!(n.n, 100_000);
+    assert!((n.p50 - t.ms(all[50_000])).abs() <= 0.01, "{}", n.p50);
+    assert!((n.p99 - t.ms(all[99_000])).abs() <= 0.01, "{}", n.p99);
+    assert_eq!(n.max, t.ms(all[99_999]));
+    t.clear();
+    assert!(t.is_empty());
+    assert_eq!((t.numbers().p50, t.numbers().p99, t.numbers().max), (0.0, 0.0, 0.0));
+}
+
+#[test]
 fn tally_counts_slow() {
-    let mut t = DeliveryTally::new(FREQ, 16);
+    let mut t = DeliveryTally::new(FREQ);
     for _ in 0..998 {
         t.add(&Delivery { ticks: MS / 2, merged: 0, driver: true, gap_ticks: 0 });
     }
@@ -140,7 +159,7 @@ fn tally_counts_slow() {
     let n = t.numbers();
     assert_eq!((n.n, n.slow, n.unmatched, n.merged, n.stray), (1000, 2, 2, 1, 0));
     assert!((n.max - 20.0).abs() < 1e-9);
-    assert!((n.p50 - 0.5).abs() < 1e-9);
+    assert!((n.p50 - 0.5).abs() < 0.01);
 }
 
 #[test]

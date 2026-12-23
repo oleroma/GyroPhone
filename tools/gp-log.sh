@@ -13,6 +13,8 @@
 # The phone goes over adb (dumpsys); the PC over a loopback LOG_CTL packet the companion takes only from this PC.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
+# shellcheck source=tools/gp-packet.sh
+. "$(dirname "$0")/gp-packet.sh"
 usage() { sed -n '2,12p' "$0" >&2; exit 2; }
 side="${1:-}"; shift || true
 minutes() { [[ "${1:-}" =~ ^[0-9]+$ ]] && (( $1 >= 1 && $1 <= 30 )) || usage; }
@@ -34,7 +36,7 @@ case "$side" in
     adb shell dumpsys activity service com.oleroma.gyrophone/.service.GamepadService $arg | sed -n '1,/^--- saves/p' | grep -v '^--- saves'
     ;;
   pc)
-    # LOG_CTL: 'G' 'P', version 1, type 0x7D, sid 0, seq 0, u8 what (1 Diagnostics, 2 Save, 3 Keep), u8 value, 2 reserved bytes.
+    # LOG_CTL: type 0x7D, u8 what (1 Diagnostics, 2 Save, 3 Keep), u8 value.
     case "${1:-}" in
       on) what=1; value=1 ;;
       off) what=1; value=0 ;;
@@ -42,10 +44,7 @@ case "$side" in
       keep) minutes "${2:-}"; what=3; value="$2" ;;
       *) usage ;;
     esac
-    hex=$(printf '\\x%02x' "$value")
-    if ! (printf "GP\\x01\\x7d\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x00\\x0${what}${hex}\\x00\\x00" >/dev/udp/127.0.0.1/47800) 2>/dev/null; then
-      powershell.exe -NoProfile -Command "\$u = New-Object Net.Sockets.UdpClient; \$b = [byte[]](0x47,0x50,1,0x7d,0,0,0,0,0,0,0,0,$what,$value,0,0); [void]\$u.Send(\$b, \$b.Length, '127.0.0.1', 47800); \$u.Close()" >/dev/null
-    fi
+    send_packet 0x7D "$what" "$value"
     echo "pc: diagnostics $* (sent; the companion notes it in companion.log)"
     ;;
   *) usage ;;

@@ -120,6 +120,26 @@ public class DeliveryMatchTests
     }
 
     [Fact]
+    public void TallyReadsALongRunLikeASortedOne()
+    {
+        // The Delivery test's thread reads the numbers twice a second while it times moves: a run of any length is as quick.
+        var t = new DeliveryTally();
+        var all = Enumerable.Range(0, 100_000).Select(i => i * 7919L % 100_003 * (40 * Ms) / 100_003).ToList();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        foreach (long ticks in all) t.Add(new Delivery(ticks, 0, true, 0));
+        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        all.Sort();
+        var n = t.Numbers();
+        Assert.Equal(100_000, n.N);
+        Assert.InRange(n.P50, DeliveryTally.Ms(all[50_000]) - 0.01, DeliveryTally.Ms(all[50_000]) + 0.01);
+        Assert.InRange(n.P99, DeliveryTally.Ms(all[99_000]) - 0.01, DeliveryTally.Ms(all[99_000]) + 0.01);
+        Assert.Equal(DeliveryTally.Ms(all[^1]), n.Max);
+        t.Clear();
+        Assert.True(t.Empty);
+        Assert.Equal((0.0, 0.0), (t.Numbers().P50, t.Numbers().P99));
+    }
+
+    [Fact]
     public void SharedRegionHasTheMoveRingAndNumbersCrossThePipe()
     {
         using var region = SharedRegion.InProcess();

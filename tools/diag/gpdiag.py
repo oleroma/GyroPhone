@@ -14,8 +14,11 @@ How it counts (docs/spec/pc-companion.md, "Diagnostics", "Comparing runs"):
 - Packet-weighted: rates are per 10,000 packets of the whole run, not the middle of per-second numbers, so a quiet
   second (50 packets) weighs less than a busy one (1000).
 - Moving and still seconds apart: a second is "moving" when most of its packets moved the mouse or a stick.
+- Over the floor's slowest 1% pools every packet's delay (the "overhist" line after each second), like the app's Results.
+  Saves from before that line only have each second's own slowest 1%: they show a typical second's, and say so.
+- Seconds that are in more than one of the saves given count once.
 - Ranges from minute blocks: slow hand-offs and late packets come in clusters, so the "likely" range resamples whole
-  minutes (a bootstrap over minute blocks), not single events. Two runs whose ranges overlap show "no clear
+  minutes (a bootstrap over minute blocks), not single events. Minutes of different sessions stay apart. Two runs whose ranges overlap show "no clear
   difference": one short run never confirms a cause.
 - The setup lines of both runs are compared and their differences printed first.
 - ab: a save made during the Performance page's A/B test is split by its "ab: phase" marks into A and B seconds
@@ -31,6 +34,9 @@ from collections import OrderedDict
 AB_PHASE = re.compile(r"^ab: phase (\d+) ([AB]): (.*)$")
 AB_START = re.compile(r"^ab: start: (.*)$")
 AB_SETTLE_MS = 10_000
+OVER_HIST = "overhist "
+# The over-the-floor histogram's upper edges, ms (OverFloor.EdgesUs); one more bucket holds the rest.
+OVER_EDGES_MS = (0.1, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 7.5, 10, 15, 20, 30, 50)
 SEC = re.compile(r"^\s*(-?[\d.]+)\s+sec\s+(.*)$")
 NUM = r"(-?[\d.]+)"
 FIELDS = {
@@ -78,9 +84,11 @@ def parse_sec(text):
 
 
 def read_save(path):
-    """(setup dict, seconds) from a PC Diagnostics save: each second has "t" (seconds into the session) and its numbers."""
+    """(setup dict, seconds) from a PC Diagnostics save: each second has "t" (seconds into the session), "session" (which
+    of the save's sessions: a new one starts "t" again) and its numbers."""
     setup = OrderedDict()
     secs = []
+    session = 0
     ab = None  # (letter, phase, since wall ms, what)
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -102,6 +110,11 @@ def read_save(path):
                 elif AB_START.match(text):
                     setup["ab"] = AB_START.match(text).group(1)
                 continue
+            if text.startswith(OVER_HIST):
+                # The second line just before it is the same second's.
+                if secs:
+                    secs[-1].setdefault("over_hist", [int(n) for n in text[len(OVER_HIST):].split(",")])
+                continue
             m = SEC.match(text)
             if not m:
                 # Setup lines Diagnostics wrote during the run: the newest wins for the run's setup.
@@ -110,6 +123,9 @@ def read_save(path):
                 continue
             d = parse_sec(m.group(2))
             d["t"] = float(m.group(1))
+            if secs and d["t"] <= secs[-1]["t"]:
+                session += 1
+            d["session"] = session
             if wall is not None:
                 d["wall_ms"] = wall
             if ab is not None:
@@ -169,11 +185,33 @@ def totals(secs):
     t["maxlate"] = max((s.get("maxlate", 0) for s in secs), default=0)
     floors = sorted(s["floor"] for s in secs if s.get("floor", 0) > 0)
     t["floor"] = floors[len(floors) // 2] if floors else None
-    # Over the floor's slowest 1%, weighted by packets: per-second p99s pooled by their packet counts.
-    t["over_p99"] = weighted_quantile([(s["over_p99"], s.get("rx", 0)) for s in secs if "over_p99" in s], 0.99)
-    t["over_p50"] = weighted_quantile([(s["over_p50"], s.get("rx", 0)) for s in secs if "over_p50" in s], 0.5)
+    hists = [s["over_hist"] for s in secs if "over_hist" in s]
+    t["over_pooled"] = bool(hists)
+    if hists:
+        pooled = [sum(n) for n in zip(*hists)]
+        t["over_p50"], t["over_p99"] = hist_quantile(pooled, 0.5), hist_quantile(pooled, 0.99)
+    else:
+        # An older save: the middle second's numbers stand for the run (a run's slowest 1% can't be had from seconds').
+        for k in ("over_p50", "over_p99"):
+            t[k] = weighted_quantile([(s[k], s.get("rx", 0)) for s in secs if k in s], 0.5)
     t["lat_p50"] = weighted_quantile([(s["lat_p50"], s.get("rx", 0)) for s in secs if "lat_p50" in s], 0.5)
     return t
+
+
+def hist_quantile(hist, q):
+    """The q quantile of an over-the-floor histogram, ms, straight through its bucket: the same as OverFloor.Pct."""
+    total = sum(hist)
+    if total == 0:
+        return None
+    rank, acc = q * total, 0
+    for i, n in enumerate(hist):
+        if n and acc + n >= rank:
+            lo = OVER_EDGES_MS[i - 1] if i else 0.0
+            if i >= len(OVER_EDGES_MS):
+                return lo
+            return lo + (OVER_EDGES_MS[i] - lo) * min(1.0, max(0.0, (rank - acc) / n))
+        acc += n
+    return OVER_EDGES_MS[-1]
 
 
 def weighted_quantile(pairs, q):
@@ -195,10 +233,10 @@ def per10k(n, packets):
 
 
 def blocks(secs, seconds=60):
-    """The seconds cut into minute blocks (by their session time)."""
+    """The seconds cut into minute blocks (by their session time, each session of each save on its own)."""
     out = OrderedDict()
     for s in secs:
-        out.setdefault(int(s["t"] // seconds), []).append(s)
+        out.setdefault((s.get("save", 0), s["session"], int(s["t"] // seconds)), []).append(s)
     return list(out.values())
 
 
@@ -232,11 +270,19 @@ def fmt(v, digits=2):
 def load(paths):
     setup = OrderedDict()
     secs = []
-    for p in paths:
+    seen = set()
+    for i, p in enumerate(paths):
         s, x = read_save(p)
         if s:
             setup = s
-        secs.extend(x)
+        for d in x:
+            d["save"] = i
+            # Two saves of one session overlap when they were made less than Keep apart.
+            key = (d.get("wall_ms"), d["t"])
+            if d.get("wall_ms") is not None and key in seen:
+                continue
+            seen.add(key)
+            secs.append(d)
     return setup, secs
 
 
@@ -251,8 +297,9 @@ def summary_lines(name, secs):
         if t["seconds"] == 0:
             continue
         lines.append(f"{name} {label}: {t['seconds']} s, {int(t['packets'])} packets; floor {fmt(t['floor'])} ms; "
-                     f"over the floor {fmt(t['over_p50'], 1)} / {fmt(t['over_p99'], 1)} ms; "
-                     f"slow hand-offs {fmt(per10k(t['slow'], t['packets']), 1)} per 10k (slowest {fmt(t['handoff_max'], 1)} ms); "
+                     f"over the floor {fmt(t['over_p50'])} / {fmt(t['over_p99'])} ms"
+                     + ("; " if t["over_pooled"] or t["over_p99"] is None else " (a typical second's: an older save); ")
+                     + f"slow hand-offs {fmt(per10k(t['slow'], t['packets']), 1)} per 10k (slowest {fmt(t['handoff_max'], 1)} ms); "
                      f"late {int(t['late'])} (air {int(t['air'])} pc {int(t['pc'])} phone {int(t['phone'])}), late3 {int(t['late3'])}, lost {int(t['lost'])}"
                      + (f", {int(t['neglat'])} below-zero latencies" if t["neglat"] else ""))
     return lines

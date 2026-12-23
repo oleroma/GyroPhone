@@ -4,14 +4,15 @@ namespace GyroPhone.Host;
 
 /// <summary>
 /// Per-session link statistics, updated on the rx thread and rolled once a second by the watchdog
-/// (both under the engine lock). One-way latency goes into a 512-bucket, 50 us histogram once the
-/// phone has reported a clock offset; jitter is the Welford standard deviation of STATE
+/// (both under the engine lock). One-way latency goes into a histogram (50 us steps to 25.6 ms,
+/// then 1 ms steps to about a second) once the phone has reported a clock offset; jitter is the Welford standard deviation of STATE
 /// inter-arrival times; loss comes from gaps in the shared P->H seq.
 /// </summary>
 public sealed class LinkStats
 {
-    public const int BucketUs = 50;
-    public const int Buckets = 512;
+    /// <summary>The latency histogram's fine steps, for a good link, and its coarse ones above them, for a bad one; the last bucket holds the rest.</summary>
+    public const int FineUs = 50, FineBuckets = 512, CoarseUs = 1000, CoarseBuckets = 1000;
+    private const int FineEndUs = FineUs * FineBuckets, Buckets = FineBuckets + CoarseBuckets;
 
     private readonly int[] _hist = new int[Buckets];
     private int _histCount;
@@ -93,8 +94,7 @@ public sealed class LinkStats
         if (!_haveOffset) return long.MinValue;
         long lat = LatencyUs(phoneTimeUs, hostRecvUs, _clockOffsetUs);
         if (lat < 0) _neg++;
-        long b = Math.Clamp(lat / BucketUs, 0, Buckets - 1);
-        _hist[b]++;
+        _hist[Bucket(lat)]++;
         _histCount++;
         return lat;
     }
@@ -150,8 +150,17 @@ public sealed class LinkStats
         for (int i = 0; i < Buckets; i++)
         {
             acc += _hist[i];
-            if (acc >= rank) return (uint)(i * BucketUs + BucketUs / 2);
+            if (acc >= rank) return BucketMiddleUs(i);
         }
-        return (uint)(Buckets * BucketUs);
+        return BucketMiddleUs(Buckets - 1);
     }
+
+    /// <summary>The bucket a latency falls in (below zero: the lowest).</summary>
+    private static int Bucket(long latUs) => latUs < FineEndUs
+        ? (int)Math.Max(0, latUs / FineUs)
+        : (int)Math.Min(Buckets - 1, FineBuckets + (latUs - FineEndUs) / CoarseUs);
+
+    private static uint BucketMiddleUs(int i) => i < FineBuckets
+        ? (uint)(i * FineUs + FineUs / 2)
+        : (uint)(FineEndUs + (i - FineBuckets) * CoarseUs + CoarseUs / 2);
 }
