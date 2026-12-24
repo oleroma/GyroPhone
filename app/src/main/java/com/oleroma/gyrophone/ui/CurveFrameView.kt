@@ -422,16 +422,16 @@ internal fun CurveFrameGraph(
                         nc.drawText(t, tx, g.bottom - 3f * pxPerDp, paint)
                         paint.color = dim
                     }
-                    drawPath(path, Color(0xFF7CC4FF), style = Stroke(width = 4f))
+                    drawPath(path, GpColor.accent, style = Stroke(width = 4f))
                     // Locked: hollow points. Unlocked: filled points and a border round the frame.
                     for (q in pts) {
-                        if (unlocked) drawCircle(Color(0xFF7CC4FF), 9f, Offset(x(q.speed), y(q.gain)))
-                        else drawCircle(Color(0xFF7CC4FF), 7f, Offset(x(q.speed), y(q.gain)), style = Stroke(width = 2.5f))
+                        if (unlocked) drawCircle(GpColor.accent, 9f, Offset(x(q.speed), y(q.gain)))
+                        else drawCircle(GpColor.accent, 7f, Offset(x(q.speed), y(q.gain)), style = Stroke(width = 2.5f))
                     }
                     if (unlocked) {
                         val b = 1.5f * pxPerDp
                         drawRoundRect(
-                            Color(0xFF7CC4FF), topLeft = Offset(b, b), size = Size(size.width - 2 * b, size.height - 2 * b),
+                            GpColor.accent, topLeft = Offset(b, b), size = Size(size.width - 2 * b, size.height - 2 * b),
                             // The button's own corners (12 % of its shorter side), so the border lies on its edge.
                             cornerRadius = CornerRadius((minOf(size.width, size.height) * 0.12f - b).coerceAtLeast(0f)),
                             style = Stroke(width = 2 * b),

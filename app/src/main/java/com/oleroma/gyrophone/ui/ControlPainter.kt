@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -45,7 +46,7 @@ internal fun shade(c: Color, by: Float): Color =
 /** [shape]'s outline in [r], its corners rounded by [rounding] (0..1 of half its short side). */
 internal fun controlPath(shape: TouchShape, turn: Int, rounding: Float, r: Rect): Path = Path().apply {
     val short = min(r.width, r.height)
-    val corners = ShapeOutline.corners(shape, turn)
+    val corners = ShapeOutline.corners(shape, turn, r.width / 2, r.height / 2)
     when {
         shape == TouchShape.CIRCLE -> addOval(r)
         shape == TouchShape.PILL -> addRoundRect(RoundRect(r, CornerRadius(short / 2)))
@@ -53,7 +54,7 @@ internal fun controlPath(shape: TouchShape, turn: Int, rounding: Float, r: Rect)
         else -> {
             val n = corners.size / 2
             val c = r.center
-            fun at(i: Int) = (i.mod(n) * 2).let { Offset(c.x + corners[it] * r.width / 2, c.y + corners[it + 1] * r.height / 2) }
+            fun at(i: Int) = (i.mod(n) * 2).let { Offset(c.x + corners[it], c.y + corners[it + 1]) }
             for (i in 0 until n) {
                 val p = at(i)
                 val a = at(i - 1) - p
@@ -69,6 +70,26 @@ internal fun controlPath(shape: TouchShape, turn: Int, rounding: Float, r: Rect)
         }
     }
 }
+
+/**
+ * Where along [shape]'s outline in [r] its [LookOutline.BRACKETS] sit, as x, y pairs: its corners, or
+ * four points on the diagonals of one that has none.
+ */
+private fun bracketPoints(shape: TouchShape, turn: Int, r: Rect): FloatArray {
+    val corners = ShapeOutline.corners(shape, turn, r.width / 2, r.height / 2)
+    if (corners.isNotEmpty()) return FloatArray(corners.size) { corners[it] + if (it % 2 == 0) r.center.x else r.center.y }
+    val inset = when (shape) {
+        TouchShape.CIRCLE -> 1 - DIAGONAL
+        TouchShape.PILL -> min(r.width, r.height) / 2 * (1 - DIAGONAL)
+        else -> 0f
+    }
+    val x = if (shape == TouchShape.CIRCLE) r.width / 2 * inset else inset
+    val y = if (shape == TouchShape.CIRCLE) r.height / 2 * inset else inset
+    return floatArrayOf(r.left + x, r.top + y, r.right - x, r.top + y, r.right - x, r.bottom - y, r.left + x, r.bottom - y)
+}
+
+/** A circle's point on the diagonal, of its radius along each side. */
+private const val DIAGONAL = 0.7071f
 
 /**
  * When a control was pressed and let go, for its effects ([ControlPainter.draw]): times in ns of the
@@ -93,26 +114,30 @@ internal class ControlState(
 
 /**
  * Draws one control's body as its [look] says (every level resolved, [action] the colour of what it
- * sends). All paths and brushes are made once per size and look; a frame only draws them.
+ * sends, [accent] the app's own). All paths and brushes are made once per size and look; a frame only draws them.
  */
 internal class ControlPainter(
     private val look: ButtonLook,
-    shape: TouchShape,
-    turn: Int,
+    private val shape: TouchShape,
+    private val turn: Int,
     private val size: Size,
     private val dp: Float,
     action: Color?,
+    accent: Color,
 ) {
-    private val tinted = action != null && look.tint == LookTint.ACTION
-    private val colored = tinted || look.color != null
+    private val tint = tintOf(look, action, accent)
 
     /** The main colour. */
-    val main: Color = if (tinted) action!! else argb(look.color ?: ButtonLook.DEFAULT_COLOR)
+    val main: Color = tint ?: argb(ButtonLook.DEFAULT_COLOR)
     private val second: Color = look.color2?.let(::argb) ?: shade(main, -0.45f)
-    private val line: Color = look.outlineColor?.let(::argb) ?: if (colored) main else REST_LINE
+    private val line: Color = look.outlineColor?.let(::argb) ?: tint?.let { it.copy(alpha = it.alpha * REST_ALPHA) } ?: REST_LINE
 
     /** What it lights up in when pressed. */
-    val pressColor: Color = look.pressColor?.let(::argb) ?: if (colored) shade(main, 0.35f) else PRESSED
+    val pressColor: Color = look.pressColor?.let(::argb) ?: when {
+        look.tint == LookTint.OWN && look.outlineColor != null -> accent
+        tint != null -> shade(main, 0.3f)
+        else -> PRESSED
+    }
     private val fill = look.fill ?: LookFill.NONE
     private val outline = look.outline ?: LookOutline.SOLID
     private val width = (look.outlineWidth ?: 2f) * dp
@@ -131,9 +156,92 @@ internal class ControlPainter(
     private val length = measure.length
     private val segment = Path()
 
+    /** The pieces of the outline that are drawn strong, or alone. */
+    private val pieces: Path? = when (outline) {
+        LookOutline.BRACKETS, LookOutline.FRAME -> brackets(shape, turn)
+        LookOutline.SEGMENTED -> chunks()
+        LookOutline.TICKS -> ticks()
+        else -> null
+    }
+
+    /** A pattern's lines or dots over the whole control, clipped to it when drawn. */
+    private val pattern: Path? = when (fill) {
+        LookFill.SCANLINES -> lines(3.5f * dp, upright = true)
+        LookFill.HATCH -> lines(6 * dp, upright = false)
+        else -> null
+    }
+
+    /** Pieces of [rim] round each bracket point. */
+    private fun brackets(shape: TouchShape, turn: Int): Path = Path().also { out ->
+        val at = bracketPoints(shape, turn, full.deflate(inset))
+        val n = at.size / 2
+        val reach = min(length / n * 0.3f, max(6 * dp, short * BRACKET))
+        // How far along the outline each point is: the nearest of evenly spaced samples.
+        val steps = (length / dp).toInt().coerceIn(24, 1200)
+        val near = FloatArray(n) { Float.MAX_VALUE }
+        val where = FloatArray(n)
+        for (i in 0 until steps) {
+            val d = length * i / steps
+            val p = measure.getPosition(d)
+            for (k in 0 until n) {
+                val away = hypot(p.x - at[2 * k], p.y - at[2 * k + 1])
+                if (away < near[k]) { near[k] = away; where[k] = d }
+            }
+        }
+        for (k in 0 until n) addPiece(out, where[k] - reach, where[k] + reach)
+    }
+
+    /** The outline broken into even pieces with small gaps. */
+    private fun chunks(): Path = Path().also { out ->
+        val n = CHUNKS
+        val gap = min(length / n * 0.3f, 5 * dp)
+        for (i in 0 until n) addPiece(out, length * i / n + gap / 2, length * (i + 1) / n - gap / 2)
+    }
+
+    /** Short marks inward all round, every fourth longer. */
+    private fun ticks(): Path = Path().also { out ->
+        val n = (length / (5 * dp)).toInt().coerceIn(8, 120) / 4 * 4
+        for (i in 0 until n) {
+            val d = length * i / n
+            val p = measure.getPosition(d)
+            val t = measure.getTangent(d)
+            val long = if (i % 4 == 0) 5 * dp else 2.5f * dp
+            // Inward, whichever way the outline runs.
+            val side = if (-t.y * (middle.x - p.x) + t.x * (middle.y - p.y) < 0) -long else long
+            out.moveTo(p.x, p.y)
+            out.lineTo(p.x - t.y * side, p.y + t.x * side)
+        }
+    }
+
+    private fun addPiece(out: Path, from: Float, to: Float) {
+        val a = from.mod(length)
+        val b = a + (to - from)
+        measure.getSegment(a, min(b, length), out, true)
+        if (b > length) measure.getSegment(0f, b - length, out, true)
+    }
+
+    /** Lines [gap] px apart, level or leaning at 45°. */
+    private fun lines(gap: Float, upright: Boolean): Path = Path().also { out ->
+        val lean = if (upright) 0f else size.height
+        var y = gap / 2
+        if (upright) while (y < size.height) { out.moveTo(0f, y); out.lineTo(size.width, y); y += gap }
+        else while (y < size.width + lean) { out.moveTo(y, 0f); out.lineTo(y - lean, size.height); y += gap }
+    }
+
+    private val dots: List<Offset> = if (fill != LookFill.DOTS) emptyList() else {
+        val gap = 6 * dp
+        val nx = (size.width / 2 / gap).toInt()
+        val ny = (size.height / 2 / gap).toInt()
+        (-ny..ny).flatMap { y -> (-nx..nx).map { x -> middle + Offset(x * gap, y * gap) } }
+    }
+
+    /** What [PressEffect.LOCK_ON] closes in. */
+    private val lockPieces: Path by lazy(LazyThreadSafetyMode.NONE) { if (outline == LookOutline.BRACKETS || outline == LookOutline.FRAME) pieces!! else brackets(shape, turn) }
+
     private val fillBrush: Brush? = (look.fillAlpha ?: 1f).let { a ->
         when (fill) {
-            LookFill.NONE -> null
+            LookFill.NONE, LookFill.EDGE -> null
+            LookFill.SCANLINES, LookFill.HATCH, LookFill.DOTS -> SolidColor(main.copy(alpha = a * UNDER_PATTERN))
             LookFill.SOLID -> SolidColor(main.copy(alpha = a))
             LookFill.LINEAR -> gradient(main.copy(alpha = a), second.copy(alpha = a), look.fillAngle ?: 90)
             LookFill.RADIAL -> Brush.radialGradient(
@@ -218,12 +326,19 @@ internal class ControlPainter(
             if (depth == LookDepth.RAISED) shadow(1f - 0.6f * light)
             if (glow > 0.01f) halo(lerp(state.rim ?: line, lit, light), glow)
             fillBrush?.let { drawPath(edge, it) }
+            when {
+                fill == LookFill.EDGE -> edgeLight(if (light > 0f) lerp(main, lit, light) else main, (look.fillAlpha ?: 1f) * (1 + light))
+                pattern != null -> clipPath(edge) { drawPath(pattern, main.copy(alpha = look.fillAlpha ?: 1f), style = Stroke(dp)) }
+                dots.isNotEmpty() -> clipPath(edge) { drawPoints(dots, PointMode.Points, main.copy(alpha = look.fillAlpha ?: 1f), 1.3f * dp, StrokeCap.Round) }
+            }
             body?.let { drawPath(edge, it) }
             val effect = look.press ?: PressEffect.NONE
             if (light > 0f) {
                 // The part an effect fills in is left to it while it runs.
-                val wash = if (effect == PressEffect.FILL_UP || (effect == PressEffect.RIPPLE && held && at < 1f)) 0.10f else 0.25f
-                drawPath(edge, lit.copy(alpha = lit.alpha * light * breath * if (fillBrush == null) wash else wash + 0.12f))
+                // A large control lights up less, so a stick held for minutes doesn't glare.
+                val area = min(1f, WASH_DP * dp / short)
+                val wash = area * if (effect == PressEffect.FILL_UP || (effect == PressEffect.RIPPLE && held && at < 1f)) 0.10f else 0.25f
+                drawPath(edge, lit.copy(alpha = lit.alpha * light * breath * if (fillBrush == null) wash else wash + 0.12f * area))
             }
             if (moving) inside(effect, lit, t, at, light, held)
             if (depth == LookDepth.GLASS) clipPath(edge) {
@@ -235,11 +350,20 @@ internal class ControlPainter(
             }
             if (outline != LookOutline.NONE || state.rim != null || held) {
                 val solid = state.rim ?: if (light > 0f) lerp(line, lit, light) else null
-                if (solid != null) drawPath(rim, solid, style = if (outline == LookOutline.NONE) Stroke(2 * dp) else rimStroke)
-                else drawPath(rim, rimBrush, style = rimStroke)
+                when {
+                    pieces != null -> {
+                        val c = solid ?: line
+                        val alone = outline == LookOutline.BRACKETS || outline == LookOutline.SEGMENTED
+                        if (!alone || state.rim != null) drawPath(rim, c.copy(alpha = c.alpha * FAINT), style = Stroke(max(dp, width * 0.6f)))
+                        drawPath(pieces, solid ?: main, style = Stroke(if (outline == LookOutline.FRAME) width * 1.5f else width, join = StrokeJoin.Miter))
+                    }
+                    solid != null -> drawPath(rim, solid, style = if (outline == LookOutline.NONE) Stroke(2 * dp) else rimStroke)
+                    else -> drawPath(rim, rimBrush, style = rimStroke)
+                }
                 inner?.let { drawPath(it, solid ?: line, alpha = 0.6f, style = Stroke(max(dp, width * 0.5f))) }
             }
             if (moving) over(effect, lit, t, at, light, held)
+            if (held && look.hold == HoldEffect.RING) ring(lit, (now - t.pressed) / 1e9f, at)
             if (held && look.hold == HoldEffect.ORBIT) orbit(lit, (now - t.pressed) / 1e9f / ORBIT_S)
         }
     }
@@ -256,6 +380,27 @@ internal class ControlPainter(
         for (i in HALO downTo 1) {
             val f = i / HALO.toFloat()
             drawPath(edge, c.copy(alpha = c.alpha * k * 0.17f * (1.15f - f)), style = Stroke(reach * f * 2, join = StrokeJoin.Round))
+        }
+    }
+
+    /** Light along the inside of the edge, fading toward the middle. */
+    private fun DrawScope.edgeLight(c: Color, k: Float) = clipPath(edge) {
+        val reach = min(short * 0.34f, EDGE_DP * dp)
+        for (i in HALO downTo 1) {
+            val f = i / HALO.toFloat()
+            drawPath(edge, c.copy(alpha = (c.alpha * k * 0.22f * (1.15f - f)).coerceIn(0f, 1f)), style = Stroke(reach * f * 2, join = StrokeJoin.Round))
+        }
+    }
+
+    /** Pieces of a ring turning round it, [s] seconds after the press; they open as it starts. */
+    private fun DrawScope.ring(c: Color, s: Float, at: Float) {
+        val grow = 7 * dp * (1 - (1 - at) * (1 - at))
+        scale(1 + 2 * grow / size.width, 1 + 2 * grow / size.height, middle) {
+            val shift = (s / RING_S).mod(1f)
+            for (i in 0 until RING_PIECES) {
+                val from = (shift + i / RING_PIECES.toFloat()).mod(1f)
+                piece(from, from + 0.55f / RING_PIECES, c.copy(alpha = c.alpha * 0.8f * at), 1.5f * dp)
+            }
         }
     }
 
@@ -292,7 +437,7 @@ internal class ControlPainter(
                 drawRect(Brush.verticalGradient(listOf(c.copy(alpha = 0f), c.copy(alpha = 0.6f)), startY = y, endY = y + band), Offset(0f, y), Size(size.width, band))
                 drawLine(shade(c, 0.6f), Offset(0f, y + band), Offset(size.width, y + band), 2 * dp)
             }
-            PressEffect.NONE, PressEffect.PULSE, PressEffect.SWEEP, PressEffect.SPARKS -> Unit
+            PressEffect.NONE, PressEffect.PULSE, PressEffect.SWEEP, PressEffect.SPARKS, PressEffect.LOCK_ON, PressEffect.CHARGE -> Unit
         }
     }
 
@@ -306,6 +451,28 @@ internal class ControlPainter(
                 val grow = outsideDp(look) * dp * 0.9f * (1 - (1 - p) * (1 - p))
                 scale(1 + 2 * grow / size.width, 1 + 2 * grow / size.height, middle) {
                     drawPath(edge, c.copy(alpha = 0.8f * (1 - p)), style = Stroke(2.5f * dp * (1 - p) + 0.5f * dp))
+                }
+            }
+            PressEffect.LOCK_ON -> {
+                // From outside to just off the edge, where they stay while it is held.
+                val a = if (held) min(1f, at * 3) else light
+                val out = 1 - (1 - at) * (1 - at) * (1 - at)
+                val away = (LOCK_FROM_DP - (LOCK_FROM_DP - LOCK_DP) * out) * dp
+                if (a > 0.01f) scale(1 + 2 * away / size.width, 1 + 2 * away / size.height, middle) {
+                    drawPath(lockPieces, c.copy(alpha = c.alpha * a), style = Stroke(2 * dp, join = StrokeJoin.Miter))
+                }
+            }
+            PressEffect.CHARGE -> {
+                val a = if (held) 1f else light
+                val n = CHARGES
+                val lead = at * (n + 4)
+                if (a > 0.01f) for (i in 0 until n) {
+                    val on = (lead - i).coerceIn(0f, 4f)
+                    if (on <= 0f) continue
+                    // Each flares as it lights, then settles.
+                    val flare = if (at < 1f && on < 4f) 1f - on / 4 else 0f
+                    val from = i / n.toFloat()
+                    piece(from + 0.12f / n, from + 0.88f / n, shade(c, 0.6f * flare).copy(alpha = c.alpha * a), width + dp * (0.8f + 2 * flare), StrokeCap.Butt)
                 }
             }
             PressEffect.SWEEP -> {
@@ -331,11 +498,11 @@ internal class ControlPainter(
     }
 
     /** The outline from [from] to [to] (0..1 round it, past 1 it goes on from the start). */
-    private fun DrawScope.piece(from: Float, to: Float, c: Color, w: Float) {
+    private fun DrawScope.piece(from: Float, to: Float, c: Color, w: Float, cap: StrokeCap = StrokeCap.Round) {
         segment.reset()
         measure.getSegment(from * length, min(to, 1f) * length, segment, true)
         if (to > 1f) measure.getSegment(0f, (to - 1f) * length, segment, true)
-        drawPath(segment, c, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(segment, c, style = Stroke(w, cap = cap, join = StrokeJoin.Round))
     }
 
     /** Two lights running round the outline, [turns] rounds so far. */
@@ -352,6 +519,26 @@ internal class ControlPainter(
     companion object {
         val REST_LINE = Color(0x66FFFFFF)
         val PRESSED = Color(0xFF7CC4FF)
+        /** An outline in a control's own colour is a little quieter than its corners. */
+        private const val REST_ALPHA = 0.75f
+
+        /** A framed outline's line between its strong pieces. */
+        private const val FAINT = 0.45f
+
+        /** The even wash under a pattern, of the pattern's own strength. */
+        private const val UNDER_PATTERN = 0.25f
+
+        /** A bracket's arm, of the short side. */
+        private const val BRACKET = 0.16f
+        private const val CHUNKS = 6
+        private const val EDGE_DP = 16f
+        private const val RING_PIECES = 3
+        private const val RING_S = 3.2f
+        private const val CHARGES = 20
+        private const val LOCK_FROM_DP = 16f
+        private const val LOCK_DP = 5f
+        /** Controls up to this wide light up fully when pressed. */
+        private const val WASH_DP = 72f
         private const val GLOW_DP = 14f
         private const val HALO = 7
         private const val SHADOW = 7
@@ -359,6 +546,13 @@ internal class ControlPainter(
         private const val TAIL = 6
         private const val BREATH_S = 1.6f
         private const val ORBIT_S = 1.4f
+
+        /** The colour [look] is drawn in; null = none of its own: plain white lines, blue while pressed. */
+        fun tintOf(look: ButtonLook, action: Color?, accent: Color): Color? = when (look.tint ?: LookTint.ACCENT) {
+            LookTint.ACCENT -> accent
+            LookTint.ACTION -> action ?: accent
+            LookTint.OWN -> look.color?.let(::argb)
+        }
 
         /** [look] plays something from frame to frame after a press or lift. */
         fun animates(look: ButtonLook): Boolean =
@@ -370,10 +564,12 @@ internal class ControlPainter(
             val glow = if ((look.glow ?: 0f) > 0f || (look.pressGlow ?: 0f) > 0f) GLOW_DP + 2 else 0f
             val press = when (look.press) {
                 PressEffect.PULSE, PressEffect.SPARKS -> 22f
+                PressEffect.LOCK_ON -> LOCK_FROM_DP + 2
                 else -> 0f
             }
             val shadow = if (look.depth == LookDepth.RAISED) 10f else 0f
-            return max(max(glow, press), shadow)
+            val ring = if (look.hold == HoldEffect.RING) 9f else 0f
+            return maxOf(glow, press, shadow, ring)
         }
     }
 }

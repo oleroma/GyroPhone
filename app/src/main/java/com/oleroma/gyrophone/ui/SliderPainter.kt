@@ -28,8 +28,8 @@ internal class SliderColors(val from: Color, val to: Color) {
 
 /**
  * The filled part of a Position slider in [r] at [v] (0..1 along [axis]) in one of the looks other than
- * Classic, and its [handle]. [steps]: its Snap steps, which Segments shows one block each. The liquid's
- * waves go by the value, so a resting slider needs no frames.
+ * Classic, and its [handle]. [steps]: its Snap steps, which Segments shows one block each. The wave
+ * goes by the value, so a resting slider needs no frames.
  */
 internal fun DrawScope.sliderFill(fill: SliderFill, handle: SliderHandle, r: Rect, axis: FingerAxis, v: Float, c: SliderColors, steps: Int?) {
     when (axis) {
@@ -41,7 +41,9 @@ internal fun DrawScope.sliderFill(fill: SliderFill, handle: SliderHandle, r: Rec
 
 private const val SEGMENTS = 12
 private const val MAX_SEGMENTS = 30
-private const val DARK = 0.45f
+
+/** Marks round a whole dial. */
+private const val DIAL_TICKS = 60
 
 private fun segments(steps: Int?) = steps?.takeIf { it in 2..MAX_SEGMENTS } ?: SEGMENTS
 
@@ -51,10 +53,15 @@ private fun DrawScope.neonLine(a: Offset, b: Offset, c: Color) {
     drawLine(shade(c, 0.55f), a, b, 2.5f.dp.toPx(), StrokeCap.Round)
 }
 
+/** The dark a track is cut into. */
+private val DEEP = Color(0xE0080B0F)
+
+/** A ring with a dot, over what is behind it. */
 private fun DrawScope.knob(at: Offset, radius: Float, c: Color) {
-    drawCircle(Color.Black.copy(alpha = 0.35f), radius * 1.12f, at + Offset(0f, radius * 0.16f))
-    drawCircle(Brush.radialGradient(0f to shade(c, 0.65f), 0.6f to c, 1f to shade(c, -0.4f), center = at - Offset(radius * 0.3f, radius * 0.35f), radius = radius * 1.5f), radius, at)
-    drawCircle(Color.White.copy(alpha = 0.55f), radius, at, style = Stroke(1.dp.toPx()))
+    drawCircle(DEEP, radius, at)
+    drawCircle(c, radius, at, style = Stroke(1.5f.dp.toPx()))
+    drawCircle(c.copy(alpha = c.alpha * 0.35f), radius * 0.62f, at, style = Stroke(1.dp.toPx()))
+    drawCircle(shade(c, 0.4f), radius * 0.2f, at)
 }
 
 /** X (left to right) or, [up], Y (bottom to top). */
@@ -72,48 +79,44 @@ private fun DrawScope.straight(fill: SliderFill, handle: SliderHandle, r: Rect, 
         SliderFill.CLASSIC -> Unit
         SliderFill.SOLID -> part(0f, v).let { drawRect(c.from.copy(alpha = c.from.alpha * 0.6f), it.topLeft, it.size) }
         SliderFill.GRADIENT -> rect(part(0f, v), whole, 0.85f)
-        SliderFill.TUBE -> {
-            val s = 0.5f - min(0.22f, 13.dp.toPx() / across)
-            val t = 1f - s
+        SliderFill.TRACK -> {
+            val half = min(0.2f, 7.dp.toPx() / across)
             val end = min(0.06f, 6.dp.toPx() / long)
-            val channel = part(end, 1 - end, s, t)
-            val round = min(channel.width, channel.height) / 2
-            drawRoundRect(Color(0xD0080A0D), channel.topLeft, channel.size, CornerRadius(round))
-            drawRoundRect(Color.White.copy(alpha = 0.16f), channel.topLeft, channel.size, CornerRadius(round), style = Stroke(1.dp.toPx()))
-            // Never shorter than it is thick, so its round ends keep their shape.
-            val least = (t - s) * across / long
-            val to = end + (least + (1 - 2 * end - least) * v)
-            val body = part(end, to, s, t)
-            rect(body, whole, round = round)
-            val shine = Brush.linearGradient(
-                0f to Color.Black.copy(alpha = 0.25f), 0.3f to Color.White.copy(alpha = 0.5f), 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = DARK),
-                start = at(0f, s), end = at(0f, t),
-            )
-            rect(body, shine, round = round)
+            val channel = part(end, 1 - end, 0.5f - half, 0.5f + half)
+            drawRect(DEEP, channel.topLeft, channel.size)
+            drawRect(c.from.copy(alpha = c.from.alpha * 0.4f), channel.topLeft, channel.size, style = Stroke(1.dp.toPx()))
+            val body = part(end, end + (1 - 2 * end) * v, 0.5f - half * 0.55f, 0.5f + half * 0.55f)
+            rect(body, whole)
         }
-        SliderFill.LIQUID -> {
-            // Its surface swings as the value moves and lies still with it.
-            val swing = min(0.035f, 5.dp.toPx() / long) * min(1f, min(v, 1 - v) * 12)
-            for (layer in 0..1) {
-                val phase = v * 26f + layer * 2.1f
-                val p = Path()
-                at(0f, 0f).let { p.moveTo(it.x, it.y) }
-                for (i in 0..WAVE) {
-                    val s = i / WAVE.toFloat()
-                    val y = v + swing * sin(phase + s * 2 * PI.toFloat() * 1.3f) * (if (layer == 0) 1.5f else 1f)
-                    at(y.coerceIn(0f, 1f), s).let { p.lineTo(it.x, it.y) }
+        SliderFill.GAUGE -> {
+            val n = steps?.takeIf { it in 2..MAX_SEGMENTS }?.let { it * 2 } ?: (long / 5.dp.toPx()).toInt().coerceIn(10, 80) / 10 * 10
+            rect(part(0f, v), Brush.linearGradient(listOf(c.from.copy(alpha = c.from.alpha * 0.05f), c.at(v).copy(alpha = 0.3f)), at(0f, 0.5f), at(v.coerceAtLeast(0.01f), 0.5f)))
+            for (i in 1 until n) {
+                val a = i / n.toFloat()
+                val on = a <= v
+                val reach = when { i * 2 == n -> 0.34f; i % 5 == 0 -> 0.24f; else -> 0.13f }
+                val color = c.at(a).let { it.copy(alpha = it.alpha * if (on) 1f else 0.28f) }
+                // From both sides, so the middle stays free for the label.
+                drawLine(color, at(a, 0f), at(a, reach), 1.dp.toPx())
+                drawLine(color, at(a, 1f), at(a, 1 - reach), 1.dp.toPx())
+            }
+        }
+        SliderFill.WAVE -> {
+            // Its phase goes by the value, so it runs as the finger moves and lies still with it.
+            val p = Path()
+            for (layer in 0 until WAVES) {
+                p.reset()
+                val points = (long * v / 3.dp.toPx()).toInt().coerceIn(2, WAVE_POINTS)
+                for (i in 0..points) {
+                    val a = v * i / points
+                    // Quiet at both ends, widest between them.
+                    val swing = 0.36f * sin(PI.toFloat() * i / points) * (1 - layer * 0.28f)
+                    val s = 0.5f + swing * sin(a * long / 9.dp.toPx() + v * 18f * (1 + layer * 0.5f) + layer * 1.3f)
+                    at(a, s).let { if (i == 0) p.moveTo(it.x, it.y) else p.lineTo(it.x, it.y) }
                 }
-                at(0f, 1f).let { p.lineTo(it.x, it.y) }
-                p.close()
-                if (layer == 0) drawPath(p, c.to.copy(alpha = c.to.alpha * 0.45f))
-                else drawPath(p, Brush.linearGradient(listOf(shade(c.from, -DARK), c.from, c.at(0.6f)), at(0f, 0.5f), at(v.coerceAtLeast(0.02f), 0.5f)), alpha = 0.88f)
+                drawPath(p, whole, alpha = 1f - layer * 0.35f, style = Stroke((if (layer == 0) 1.75f else 1f).dp.toPx()))
             }
-            for (i in 0 until BUBBLES) {
-                // Bubbles hang at set places and drift with the value.
-                val a = (0.13f + i * 0.17f + v * (0.35f + 0.1f * i)).mod(1f) * v
-                val s = 0.5f + 0.38f * sin(i * 2.4f + v * 5)
-                if (v > 0.08f) drawCircle(Color.White.copy(alpha = 0.22f), (1.6f + i % 3 * 1.1f).dp.toPx(), at(a, s))
-            }
+            drawLine(c.from.copy(alpha = c.from.alpha * 0.25f), at(v, 0.5f), at(1f, 0.5f), 1.dp.toPx())
         }
         SliderFill.SEGMENTS -> {
             val n = segments(steps)
@@ -122,7 +125,7 @@ private fun DrawScope.straight(fill: SliderFill, handle: SliderHandle, r: Rect, 
                 val p = part((i + gap / 2) / n, (i + 1 - gap / 2) / n, 0.08f, 0.92f)
                 val on = v * n > i + 0.02f
                 val color = c.at(i / (n - 1f))
-                drawRoundRect(color.copy(alpha = color.alpha * if (on) 0.9f else 0.13f), p.topLeft, p.size, CornerRadius(2.dp.toPx()))
+                drawRoundRect(color.copy(alpha = color.alpha * if (on) 0.9f else 0.13f), p.topLeft, p.size, CornerRadius(1.dp.toPx()))
             }
         }
         SliderFill.NEON -> {
@@ -135,7 +138,7 @@ private fun DrawScope.straight(fill: SliderFill, handle: SliderHandle, r: Rect, 
     when (handle) {
         SliderHandle.NONE -> Unit
         // The neon look is its own line, and a segment's edge already shows the value.
-        SliderHandle.LINE -> if (fill != SliderFill.NEON && fill != SliderFill.SEGMENTS) drawLine(shade(end, 0.4f), at(v, 0f), at(v, 1f), 3.dp.toPx())
+        SliderHandle.LINE -> if (fill != SliderFill.NEON && fill != SliderFill.SEGMENTS) drawLine(shade(end, 0.4f), at(v, 0f), at(v, 1f), 2.dp.toPx())
         SliderHandle.KNOB -> {
             val radius = min(across * 0.3f, 17.dp.toPx())
             val k = min(0.5f, radius * 1.15f / long)
@@ -144,8 +147,8 @@ private fun DrawScope.straight(fill: SliderFill, handle: SliderHandle, r: Rect, 
     }
 }
 
-private const val WAVE = 18
-private const val BUBBLES = 6
+private const val WAVES = 3
+private const val WAVE_POINTS = 160
 
 /** Position distance: out from the middle. */
 private fun DrawScope.rings(fill: SliderFill, handle: SliderHandle, r: Rect, v: Float, c: SliderColors, steps: Int?) {
@@ -156,10 +159,22 @@ private fun DrawScope.rings(fill: SliderFill, handle: SliderHandle, r: Rect, v: 
     when (fill) {
         SliderFill.CLASSIC -> Unit
         SliderFill.SOLID -> drawCircle(c.from.copy(alpha = c.from.alpha * 0.6f), at, o)
-        SliderFill.GRADIENT, SliderFill.LIQUID -> if (at > 0.5f)
+        SliderFill.GRADIENT -> if (at > 0.5f)
             drawCircle(Brush.radialGradient(listOf(c.from, c.to), o, full), at, o, alpha = 0.85f)
-        SliderFill.TUBE -> if (at > 0.5f)
-            drawCircle(Brush.radialGradient(0f to shade(end, 0.5f), 0.6f to end, 1f to shade(end, -0.5f), center = o - Offset(at, at) * 0.3f, radius = at * 1.5f), at, o)
+        SliderFill.TRACK -> {
+            drawCircle(DEEP, full, o)
+            if (at > 0.5f) drawCircle(end.copy(alpha = end.alpha * 0.35f), at, o)
+        }
+        SliderFill.GAUGE, SliderFill.WAVE -> {
+            if (at > 0.5f) drawCircle(Brush.radialGradient(listOf(end.copy(alpha = 0.02f), end.copy(alpha = 0.3f)), o, at), at, o)
+            val n = (full / 6.dp.toPx()).toInt().coerceIn(4, 24)
+            for (i in 1 until n) {
+                val a = i / n.toFloat()
+                // A wave's rings lean toward the value.
+                val radius = full * if (fill == SliderFill.WAVE) a * a * (1 - v) + a * v else a
+                drawCircle(c.at(a).copy(alpha = if (a <= v) 0.75f else 0.16f), radius, o, style = Stroke(1.dp.toPx()))
+            }
+        }
         SliderFill.SEGMENTS -> {
             val n = segments(steps)
             val w = full / n
@@ -176,7 +191,7 @@ private fun DrawScope.rings(fill: SliderFill, handle: SliderHandle, r: Rect, v: 
     }
     when (handle) {
         SliderHandle.NONE -> Unit
-        SliderHandle.LINE -> if (fill != SliderFill.NEON && fill != SliderFill.SEGMENTS) drawCircle(shade(end, 0.4f), at, o, style = Stroke(3.dp.toPx()))
+        SliderHandle.LINE -> if (fill != SliderFill.NEON && fill != SliderFill.SEGMENTS) drawCircle(shade(end, 0.4f), at, o, style = Stroke(2.dp.toPx()))
         SliderHandle.KNOB -> knob(o - Offset(0f, at.coerceAtMost(full * 0.86f)), min(full * 0.16f, 12.dp.toPx()), end)
     }
 }
@@ -197,13 +212,24 @@ private fun DrawScope.dial(fill: SliderFill, handle: SliderHandle, r: Rect, v: F
     when (fill) {
         SliderFill.CLASSIC -> Unit
         SliderFill.SOLID -> drawArc(c.from.copy(alpha = c.from.alpha * 0.6f), -90f, sweep, true, o - Offset(full, full), Size(2 * full, 2 * full))
-        SliderFill.GRADIENT, SliderFill.LIQUID -> swept { drawArc(around, 0f, sweep, true, o - Offset(full, full), Size(2 * full, 2 * full), alpha = 0.85f) }
-        SliderFill.TUBE -> {
-            val radius = full - band * 0.75f
-            arc(solid(Color(0xD0080A0D)), 0f, 360f, radius, band)
-            swept { drawArc(around, 0f, sweep, false, o - Offset(radius, radius), Size(2 * radius, 2 * radius), style = Stroke(band * 0.8f, cap = StrokeCap.Round)) }
-            arc(solid(Color.White.copy(alpha = 0.4f)), 0f, sweep, radius + band * 0.17f, band * 0.14f, cap = StrokeCap.Round)
-            arc(solid(Color.Black.copy(alpha = 0.3f)), 0f, sweep, radius - band * 0.28f, band * 0.18f)
+        SliderFill.GRADIENT -> swept { drawArc(around, 0f, sweep, true, o - Offset(full, full), Size(2 * full, 2 * full), alpha = 0.85f) }
+        SliderFill.TRACK -> {
+            val radius = full - 9.dp.toPx()
+            arc(solid(DEEP), 0f, 360f, radius, 12.dp.toPx())
+            for (side in -1..1 step 2) arc(solid(c.from), 0f, 360f, radius + side * 6.dp.toPx(), 1.dp.toPx(), 0.4f)
+            swept { drawArc(around, 0f, sweep, false, o - Offset(radius, radius), Size(2 * radius, 2 * radius), style = Stroke(6.dp.toPx())) }
+        }
+        SliderFill.GAUGE, SliderFill.WAVE -> {
+            val n = steps?.takeIf { it in 2..MAX_SEGMENTS } ?: DIAL_TICKS
+            swept { drawArc(Brush.sweepGradient(listOf(c.from.copy(alpha = 0.03f), c.to.copy(alpha = 0.3f)), o), 0f, sweep, true, o - Offset(full, full), Size(2 * full, 2 * full)) }
+            for (i in 0 until n) {
+                val a = i / n.toFloat()
+                val turn = (a * 2 * PI - PI / 2).toFloat()
+                val dir = Offset(cos(turn), sin(turn))
+                val swing = if (fill == SliderFill.WAVE) 0.5f + 0.5f * sin(a * 40f + v * 18f) else if (i % 5 == 0) 1f else 0.4f
+                val color = c.at(a).let { it.copy(alpha = it.alpha * if (a <= v) 1f else 0.28f) }
+                drawLine(color, o + dir * (full - 3.dp.toPx() - band * swing), o + dir * (full - 3.dp.toPx()), 1.25f.dp.toPx())
+            }
         }
         SliderFill.SEGMENTS -> {
             val n = segments(steps) * if (steps == null) 2 else 1
@@ -224,7 +250,7 @@ private fun DrawScope.dial(fill: SliderFill, handle: SliderHandle, r: Rect, v: F
         SliderHandle.NONE -> Unit
         SliderHandle.LINE -> when (fill) {
             SliderFill.NEON -> neonLine(o + dir * (full * 0.35f), o + dir * (full - 8.dp.toPx()), end)
-            else -> drawLine(shade(end, 0.4f), o + dir * (full * 0.3f), o + dir * full, 3.dp.toPx(), StrokeCap.Round)
+            else -> drawLine(shade(end, 0.4f), o + dir * (full * 0.3f), o + dir * full, 2.dp.toPx())
         }
         SliderHandle.KNOB -> knob(o + dir * (full - band * 0.75f), band * 0.55f, end)
     }

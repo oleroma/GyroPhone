@@ -182,7 +182,7 @@ object ActionDrawing {
         fun face(b: GamepadButton) = OutputTarget.Pad(b) to b.label
         fun way(a: GamepadAxis, sign: Float, arrow: String): Pair<OutputTarget, String> {
             val name = if (a == GamepadAxis.LX || a == GamepadAxis.RX) "X" else "Y"
-            return OutputTarget.PadAxis(a, sign) to if (!axes) arrow else if (sign > 0) name else "$name inv"
+            return OutputTarget.PadAxis(a, sign) to if (!axes) arrow else if (sign > 0) name else "−$name"
         }
         val shoulder = 70f
         return ActionPage("Controller", PAD_WIDTH, PAD_HEIGHT, buildList {
@@ -210,8 +210,8 @@ object ActionDrawing {
         })
     }
 
-    /** The mouse's body in its drawing: left, top, right, bottom. */
-    val MOUSE_BODY = floatArrayOf(60f, 4f, 232f, 248f)
+    /** Where the middle of the mouse's body is in its drawing. */
+    const val MOUSE_MIDDLE = 146f
 
     /** Where the mouse drawing's motion part starts (what a Move, a gyro axis or a stick can drive). */
     const val MOUSE_MOTION_X = 262f
@@ -219,15 +219,15 @@ object ActionDrawing {
     /** The mouse's page: its buttons and wheel on the left, what follows a motion on the right. */
     val mouse: ActionPage = ActionPage("Mouse", PAD_WIDTH, PAD_HEIGHT, buildList {
         fun button(b: MouseButton, label: String, x: Float, y: Float, w: Float, h: Float) = add(DrawnAction(OutputTarget.Mouse(b), label, x, y, w, h))
-        button(MouseButton.LEFT, "Left", 66f, 10f, 56f, 128f)
-        button(MouseButton.RIGHT, "Right", 170f, 10f, 56f, 128f)
-        add(DrawnAction(OutputTarget.Wheel(1), "↑", 125f, 10f, PAD_KEY, PAD_KEY))
-        button(MouseButton.MIDDLE, "Mid", 125f, 53f, PAD_KEY, PAD_KEY)
-        add(DrawnAction(OutputTarget.Wheel(-1), "↓", 125f, 96f, PAD_KEY, PAD_KEY))
-        add(DrawnAction(OutputTarget.SideWheel(-1), "←", 104f, 164f, PAD_KEY, PAD_KEY))
-        add(DrawnAction(OutputTarget.SideWheel(1), "→", 148f, 164f, PAD_KEY, PAD_KEY))
-        button(MouseButton.FORWARD, "Fwd", 6f, 98f, 50f, PAD_KEY)
-        button(MouseButton.BACK, "Back", 6f, 144f, 50f, PAD_KEY)
+        button(MouseButton.LEFT, "Left", 72f, 6f, 52f, 135f)
+        button(MouseButton.RIGHT, "Right", 168f, 6f, 52f, 135f)
+        add(DrawnAction(OutputTarget.Wheel(1), "↑", 125f, 14f, PAD_KEY, PAD_KEY))
+        button(MouseButton.MIDDLE, "Mid", 125f, 57f, PAD_KEY, PAD_KEY)
+        add(DrawnAction(OutputTarget.Wheel(-1), "↓", 125f, 100f, PAD_KEY, PAD_KEY))
+        add(DrawnAction(OutputTarget.SideWheel(-1), "←", 103f, 164f, PAD_KEY, PAD_KEY))
+        add(DrawnAction(OutputTarget.SideWheel(1), "→", 147f, 164f, PAD_KEY, PAD_KEY))
+        button(MouseButton.FORWARD, "Fwd", 22f, 84f, 50f, PAD_KEY)
+        button(MouseButton.BACK, "Back", 22f, 128f, 50f, PAD_KEY)
         val w = 80f
         val names = mapOf(MouseMotion.MOVE_X to "Move X", MouseMotion.MOVE_Y to "Move Y", MouseMotion.WHEEL to "Scroll", MouseMotion.HWHEEL to "Scroll ↔")
         MouseMotion.entries.forEachIndexed { i, m ->

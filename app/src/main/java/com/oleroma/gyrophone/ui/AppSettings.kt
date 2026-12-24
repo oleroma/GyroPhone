@@ -302,6 +302,15 @@ private fun AppTab(runtime: GamepadRuntime) {
             }
             Hint("The ← / → buttons are ordinary buttons of every workspace (Make global): move, resize, map or delete them in Edit layout. Add them back from Add preset ★ → Workspace arrows.")
         },
+        category(runtime, "accent", "Colour", "The accent colour of the whole app and the pad") {
+            Searchable("Accent colour", "color theme") {
+                Column {
+                    Text("Accent colour", style = MaterialTheme.typography.bodyMedium)
+                    ColourSwatches("Accent colour", visuals.accent) { runtime.setTouchVisuals(visuals.copy(accent = it)) }
+                    Hint("Every page, and each control and slider on the pad that has no colour of its own, takes it. The pad's look is in Defaults, Buttons, or each workspace's own.")
+                }
+            }
+        },
         category(runtime, "touchDisplay", "Touch display", "Touches, trails, mappings on buttons, swipe lines, Move rulers") {
             SwitchRow("Show touches", visuals.showTouches) { runtime.setTouchVisuals(visuals.copy(showTouches = it)) }
             SwitchRow("Trail behind fingers", visuals.trail) { runtime.setTouchVisuals(visuals.copy(trail = it)) }
@@ -362,14 +371,14 @@ private fun AppTab(runtime: GamepadRuntime) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("Slider colour", Modifier.weight(1f))
-                        Swatch(Color(visuals.rulerColor.toInt()))
+                        Swatch(visuals.sliderColor)
                         if (visuals.rulerColor != TouchVisuals().rulerColor) {
                             TextButton(onClick = { runtime.setTouchVisuals(visuals.copy(rulerColor = TouchVisuals().rulerColor)) }) { Text("Reset") }
                         }
                     }
                 }
                 if (picking) ColorPickerDialog(
-                    "Slider colour", Color(visuals.rulerColor.toInt()),
+                    "Slider colour", visuals.sliderColor,
                     onPick = { c -> runtime.setTouchVisuals(visuals.copy(rulerColor = c.toArgb().toLong() and 0xFFFFFFFFL)); picking = false },
                     onDismiss = { picking = false },
                 )

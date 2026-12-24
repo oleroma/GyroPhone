@@ -33,10 +33,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oleroma.gyrophone.core.model.ButtonLook
+import com.oleroma.gyrophone.core.model.LabelStyle
 import com.oleroma.gyrophone.core.model.LookDepth
 import com.oleroma.gyrophone.core.model.LookFill
 import com.oleroma.gyrophone.core.model.LookOutline
-import com.oleroma.gyrophone.core.model.LookTint
 import com.oleroma.gyrophone.core.model.PressEffect
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
@@ -45,13 +45,13 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.min
 
-/** A control's look with every level resolved, and the colour of what it sends ([com.oleroma.gyrophone.core.model.ActionColors]). */
-internal class ShownLook(val look: ButtonLook, val action: Color?) {
+/** A control's look with every level resolved, and the colour of what it sends ([com.oleroma.gyrophone.core.model.ActionColors]) and the app's [accent]. */
+internal class ShownLook(val look: ButtonLook, val action: Color?, val accent: Color) {
     /** The room its glow and effects need round it. */
     val outside: Dp = ControlPainter.outsideDp(look).dp
 
     /** It has a colour or a body of its own, so a stick gets a cap instead of the plain dot. */
-    val styled: Boolean = look.color != null || look.tint == LookTint.ACTION ||
+    val styled: Boolean = ControlPainter.tintOf(look, action, accent) != null ||
         (look.depth ?: LookDepth.FLAT) != LookDepth.FLAT || (look.fill ?: LookFill.NONE) != LookFill.NONE
 
     /** A stick's base: a darker well its cap stands in. */
@@ -106,7 +106,7 @@ internal fun LiveControl(
             lit = when {
                 selectedTint != null -> selectedTint
                 isPressed -> PRESSED_BY_LOOK
-                isLatched -> syncTint ?: if (look.color != null || look.pressColor != null) PRESSED_BY_LOOK else LATCHED
+                isLatched -> syncTint ?: if (shown.styled || look.pressColor != null) PRESSED_BY_LOOK else LATCHED
                 else -> null
             },
             rim = if (selectedTint == null && !held) syncTint?.copy(alpha = 0.8f) else null,
@@ -147,15 +147,20 @@ internal fun LiveControl(
         // ("Shift", "Ratchet") on a small key stays readable instead of ending in "…".
         val inset = labelInset(control, widthDp)
         val style = MaterialTheme.typography.labelLarge
-        val color = look.labelColor?.let(::argb) ?: Color.White
-        val largest = style.fontSize * (look.labelScale ?: 1f)
         val showsLive = live != null
+        val color = look.labelColor?.let(::argb) ?: if (shown.styled) GpColor.text else Color.White
+        val labelStyle = remember(style, look, showsLive) {
+            val weight = if (showsLive || look.labelBold == true) FontWeight.Bold else style.fontWeight
+            if (look.labelStyle != LabelStyle.TECH) style.copy(fontWeight = weight)
+            else style.copy(fontWeight = weight, fontFamily = GP_MONO, letterSpacing = 0.6.sp)
+        }
+        val largest = style.fontSize * (look.labelScale ?: 1f)
         BasicText(
             live ?: label,
             color = { if (showsLive) LIVE_LABEL_COLOR else color },
             maxLines = 1,
             overflow = TextOverflow.Clip,
-            style = if (showsLive || look.labelBold == true) style.copy(fontWeight = FontWeight.Bold) else style,
+            style = labelStyle,
             autoSize = TextAutoSize.StepBased(minFontSize = MIN_LABEL_SP.sp, maxFontSize = largest, stepSize = 0.5.sp),
             modifier = Modifier
                 .then(if (!sinks) Modifier else Modifier.graphicsLayer {
@@ -186,7 +191,7 @@ private class PainterCache(private val shown: ShownLook, private val control: To
         val stick = control.kind == TouchKind.STICK
         val shape = if (stick) TouchShape.CIRCLE else control.shape
         size = s
-        return ControlPainter(if (stick) shown.well else shown.look, shape, control.turn, s, density, shown.action).also { last = it }
+        return ControlPainter(if (stick) shown.well else shown.look, shape, control.turn, s, density, shown.action, shown.accent).also { last = it }
     }
 }
 
@@ -217,16 +222,16 @@ private fun StickKnob(shown: ShownLook, state: ControlState, knob: () -> Offset,
         ShownLook(
             l.copy(
                 fill = if ((l.fill ?: LookFill.NONE) == LookFill.NONE) LookFill.SOLID else l.fill,
-                fillAlpha = maxOf(l.fillAlpha ?: 0f, 0.6f), outline = LookOutline.SOLID, glow = 0f, pressGlow = 0f, sink = 0f,
+                fillAlpha = maxOf(l.fillAlpha ?: 0f, CAP_ALPHA), outline = LookOutline.SOLID, glow = 0f, pressGlow = 0f, sink = 0f,
             ),
-            shown.action,
+            shown.action, shown.accent,
         )
     }
     val times = remember { PressTimes() }
     Box(
         Modifier.size(widthDp).drawWithCache {
             val s = size.minDimension
-            val painter = ControlPainter(cap.look, TouchShape.CIRCLE, 0, Size(s / 2.4f, s / 2.4f), density, cap.action)
+            val painter = ControlPainter(cap.look, TouchShape.CIRCLE, 0, Size(s / 2.4f, s / 2.4f), density, cap.action, cap.accent)
             onDrawBehind {
                 val k = knob()
                 val push = min(1f, k.getDistance())
@@ -245,6 +250,9 @@ private fun StickKnob(shown: ShownLook, state: ControlState, knob: () -> Offset,
         },
     )
 }
+
+/** A stick's cap is at least this solid, so it stands out of its base. */
+private const val CAP_ALPHA = 0.3f
 
 /** Half the angle of the rim a pushed stick lights up, degrees. */
 private const val LIT_SIDE = 32f

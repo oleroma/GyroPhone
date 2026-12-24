@@ -33,7 +33,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Edit mode's one accent: guides, brackets, what is picked. */
-internal val HUD_ACCENT = Color(0xFF6FC3FF)
+internal val HUD_ACCENT: Color get() = GpColor.accent
 internal val HUD_PANEL = Color(0xF00C1118)
 internal val HUD_TEXT = Color(0xFFDCE9F5)
 

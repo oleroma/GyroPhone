@@ -72,6 +72,8 @@ internal fun ControlSettingsScreen(
     onDelete: () -> Unit,
     onClose: () -> Unit,
     shared: MappingSettings? = null,
+    /** Its [TouchControl.look] over its workspace's; null for a control that has none (a curve frame, a display). */
+    look: LookLevel? = null,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     val library by runtime.buttonLibrary.collectAsStateWithLifecycle()
@@ -107,9 +109,10 @@ internal fun ControlSettingsScreen(
         },
     ) {
         val items = listOfNotNull(
-            category(runtime, "look", "Look", "Label, shape, layer, size, opacity, fade", defaultOpen = true, prefKey = "control.Look") {
+            category(runtime, "look", "Shape & size", "Shape, size, layer, opacity, fade", defaultOpen = true, prefKey = "control.Look") {
                 LookSettings(control, inPortrait, onControlChange, onSize, workspace.controlOpacity)
             },
+            if (look != null) category(runtime, "style", "Style", "Theme, colours, fill, edge, press effects, label, slider", prefKey = "control.Style") { LookEditor(look) } else null,
             if (workspace.sets.isNotEmpty()) category(runtime, "layers", "Layers", "What it does when the layer changes while held", prefKey = "control.Layers") {
                 SwitchSetting(
                     "Follows layers while held",
@@ -149,17 +152,7 @@ internal fun LookSettings(
 ) {
     val current by rememberUpdatedState(control)
     // The label is edited in the mapping editor's title (LabelField). A curve frame is always a rectangle.
-    if (control.kind != TouchKind.CURVE) Searchable("Shape", "Circle Square") { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Shape", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(52.dp))
-        SelectChip(
-            "Circle",
-            control.shape == TouchShape.CIRCLE
-        ) { onControlChange(current.copy(shape = TouchShape.CIRCLE)) }
-        SelectChip(
-            "Square",
-            control.shape == TouchShape.SQUARE
-        ) { onControlChange(current.copy(shape = TouchShape.SQUARE)) }
-    } }
+    if (control.kind == TouchKind.BUTTON || control.kind == TouchKind.FULLSCREEN) ShapePicker(control, onControlChange)
     Searchable(
         "Layer", "overlap front back in front", *TouchLayer.entries.map { it.label }.toTypedArray(),
     ) { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

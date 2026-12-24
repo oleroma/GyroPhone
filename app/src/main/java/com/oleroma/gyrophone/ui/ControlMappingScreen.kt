@@ -2181,8 +2181,8 @@ internal fun ControlMappingScreen(
             val ws = facts.workspace
             val shortSide = LocalConfiguration.current.smallestScreenWidthDp
             val sends = facts.watched.firstOrNull { it.set == editSet && !it.target.nothing }?.target ?: OutputTarget.NoOutput
-            val look = remember(control.look, ws.look, sends) {
-                ShownLook(control.look.over(ws.look.over(edited.shown.defaults.look)).over(ButtonLook.BUILT_IN), Color(ActionColors.of(sends).toInt()))
+            val look = remember(control.look, ws.look, sends, GpColor.accent) {
+                ShownLook(control.look.over(ws.look.over(edited.shown.defaults.look)).over(ButtonLook.BUILT_IN), Color(ActionColors.of(sends).toInt()), GpColor.accent)
             }
             TryPane(
                 TryWhat(

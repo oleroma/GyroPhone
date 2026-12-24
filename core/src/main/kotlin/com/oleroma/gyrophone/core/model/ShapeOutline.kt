@@ -8,28 +8,43 @@ import kotlin.math.min
 /**
  * The corners of the shapes with straight sides, one list for drawing and for touches, so a touch
  * lands exactly on what is drawn. All convex, clockwise from the top.
+ *
+ * Each corner is four numbers: its place in -1..1 of the shape's rectangle (x, y), then how far it
+ * is moved from there (x, y) in half short sides. So a cut corner keeps its 45° however long the shape is.
  */
 object ShapeOutline {
-    /** How much of an octagon's or shield's side a cut corner takes. */
-    private const val CUT = 0.29f
+    /** Numbers per corner. */
+    private const val STRIDE = 4
 
-    /** How far a slant's sides lean, of its width. */
-    private const val LEAN = 0.22f
+    /** How much an octagon's corners are cut, and a [TouchShape.CHAMFER]'s two. */
+    private const val CUT = 0.58f
+    private const val CHAMFER = 0.5f
 
-    /** x, y pairs in -1..1 of the shape's rectangle, pointing up; empty for CIRCLE, SQUARE and PILL. */
+    /** How far a slant's sides lean. */
+    private const val LEAN = 0.55f
+
+    /** Pointing up; empty for CIRCLE, SQUARE and PILL. */
     private fun upright(shape: TouchShape): FloatArray = when (shape) {
-        TouchShape.HEXAGON -> floatArrayOf(-0.5f, -1f, 0.5f, -1f, 1f, 0f, 0.5f, 1f, -0.5f, 1f, -1f, 0f)
-        TouchShape.OCTAGON -> (1f - 2 * CUT).let { c -> floatArrayOf(-c, -1f, c, -1f, 1f, -c, 1f, c, c, 1f, -c, 1f, -1f, c, -1f, -c) }
-        TouchShape.DIAMOND -> floatArrayOf(0f, -1f, 1f, 0f, 0f, 1f, -1f, 0f)
-        TouchShape.ARROW -> floatArrayOf(0f, -1f, 1f, -0.3f, 1f, 1f, -1f, 1f, -1f, -0.3f)
-        TouchShape.TRIANGLE -> floatArrayOf(0f, -1f, 1f, 1f, -1f, 1f)
-        TouchShape.SHIELD -> floatArrayOf(-1f, -1f, 1f, -1f, 1f, 0.2f, 0.55f, 0.75f, 0f, 1f, -0.55f, 0.75f, -1f, 0.2f)
-        TouchShape.SLANT -> (1f - 2 * LEAN).let { l -> floatArrayOf(-l, -1f, 1f, -1f, l, 1f, -1f, 1f) }
+        TouchShape.HEXAGON -> floatArrayOf(-1f, -1f, 0.5f, 0f, 1f, -1f, -0.5f, 0f, 1f, 0f, 0f, 0f, 1f, 1f, -0.5f, 0f, -1f, 1f, 0.5f, 0f, -1f, 0f, 0f, 0f)
+        TouchShape.OCTAGON -> floatArrayOf(
+            -1f, -1f, CUT, 0f, 1f, -1f, -CUT, 0f, 1f, -1f, 0f, CUT, 1f, 1f, 0f, -CUT,
+            1f, 1f, -CUT, 0f, -1f, 1f, CUT, 0f, -1f, 1f, 0f, -CUT, -1f, -1f, 0f, CUT,
+        )
+        TouchShape.DIAMOND -> floatArrayOf(0f, -1f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, -1f, 0f, 0f, 0f)
+        TouchShape.ARROW -> floatArrayOf(0f, -1f, 0f, 0f, 1f, -1f, 0f, 0.7f, 1f, 1f, 0f, 0f, -1f, 1f, 0f, 0f, -1f, -1f, 0f, 0.7f)
+        TouchShape.TRIANGLE -> floatArrayOf(0f, -1f, 0f, 0f, 1f, 1f, 0f, 0f, -1f, 1f, 0f, 0f)
+        TouchShape.SHIELD -> floatArrayOf(
+            -1f, -1f, 0f, 0f, 1f, -1f, 0f, 0f, 1f, 0.2f, 0f, 0f, 0.55f, 0.75f, 0f, 0f, 0f, 1f, 0f, 0f, -0.55f, 0.75f, 0f, 0f, -1f, 0.2f, 0f, 0f,
+        )
+        TouchShape.SLANT -> floatArrayOf(-1f, -1f, LEAN, 0f, 1f, -1f, 0f, 0f, 1f, 1f, -LEAN, 0f, -1f, 1f, 0f, 0f)
+        TouchShape.CHAMFER -> floatArrayOf(
+            -1f, -1f, CHAMFER, 0f, 1f, -1f, 0f, 0f, 1f, 1f, 0f, -CHAMFER, 1f, 1f, -CHAMFER, 0f, -1f, 1f, 0f, 0f, -1f, -1f, 0f, CHAMFER,
+        )
         TouchShape.CIRCLE, TouchShape.SQUARE, TouchShape.PILL -> FloatArray(0)
     }
 
     private val turned: Array<Array<FloatArray>> = Array(TouchShape.entries.size) { s ->
-        Array(4) { t ->
+        Array(QUARTERS) { t ->
             val p = upright(TouchShape.entries[s])
             repeat(t) {
                 for (i in p.indices step 2) { val x = p[i]; p[i] = -p[i + 1]; p[i + 1] = x }
@@ -38,22 +53,31 @@ object ShapeOutline {
         }
     }
 
-    /** [shape]'s corners after [turn] quarter turns; empty when it has none of its own. Don't change the array. */
-    fun corners(shape: TouchShape, turn: Int): FloatArray = turned[shape.ordinal][if (shape.turns) turn.mod(4) else 0]
+    private const val QUARTERS = 4
+
+    private fun table(shape: TouchShape, turn: Int): FloatArray = turned[shape.ordinal][if (shape.turns) turn.mod(QUARTERS) else 0]
+
+    /** [shape]'s corners after [turn] quarter turns, x, y pairs from its middle for [half] × [halfH] px; empty when it has none of its own. */
+    fun corners(shape: TouchShape, turn: Int, half: Float, halfH: Float): FloatArray {
+        val p = table(shape, turn)
+        val short = min(half, halfH)
+        return FloatArray(p.size / 2) { i ->
+            val c = i / 2 * STRIDE
+            if (i % 2 == 0) p[c] * half + p[c + 2] * short else p[c + 1] * halfH + p[c + 3] * short
+        }
+    }
 
     /** The point [dx], [dy] px from the middle is on [shape] ([half] × [halfH] px), or within [margin] of it. */
     fun contains(shape: TouchShape, turn: Int, dx: Float, dy: Float, half: Float, halfH: Float, margin: Float): Boolean {
-        if (shape == TouchShape.PILL) {
-            val r = min(half, halfH)
-            return hypot(max(abs(dx) - (half - r), 0f), max(abs(dy) - (halfH - r), 0f)) <= r + margin
-        }
-        val p = corners(shape, turn)
-        for (i in p.indices step 2) {
-            val j = (i + 2) % p.size
-            val ax = p[i] * half
-            val ay = p[i + 1] * halfH
-            val ex = p[j] * half - ax
-            val ey = p[j + 1] * halfH - ay
+        val short = min(half, halfH)
+        if (shape == TouchShape.PILL) return hypot(max(abs(dx) - (half - short), 0f), max(abs(dy) - (halfH - short), 0f)) <= short + margin
+        val p = table(shape, turn)
+        for (i in p.indices step STRIDE) {
+            val j = (i + STRIDE) % p.size
+            val ax = p[i] * half + p[i + 2] * short
+            val ay = p[i + 1] * halfH + p[i + 3] * short
+            val ex = p[j] * half + p[j + 2] * short - ax
+            val ey = p[j + 1] * halfH + p[j + 3] * short - ay
             // Outside the side by more than the margin (the corners run clockwise, y down).
             if ((ex * (dy - ay) - ey * (dx - ax)) < -margin * hypot(ex, ey)) return false
         }

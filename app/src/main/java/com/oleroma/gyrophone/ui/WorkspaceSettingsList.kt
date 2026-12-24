@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
+import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.ChildOverride
 import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.GyroMode
@@ -63,6 +64,8 @@ internal class WorkspaceLevel(
     val resetChildren: (List<String>) -> Unit = {},
     /** The Defaults: they list their children whatever they hold. */
     val isRoot: Boolean = false,
+    /** The look above this level's: the Defaults' for a workspace, none for the Defaults. */
+    val lookAbove: ButtonLook = ButtonLook.NOTHING,
 ) {
     /** [kids] by keys: a level lives as long as its settings (remembered), so each row looks its children up once. */
     private val kidsOf = HashMap<List<String>, ChildInfo?>()
@@ -96,6 +99,7 @@ internal fun workspaceLevel(ws: Workspace, defaults: Workspace, update: ((Worksp
         resetAll = { update { WorkspaceDefaults.resetAll(it, defaults) } },
         children = { k -> kids.ofWorkspace(k) },
         resetChildren = { k -> update { OverridingChildren.resetWorkspace(it, k) } },
+        lookAbove = defaults.look,
     )
 }
 
@@ -388,13 +392,17 @@ internal fun WorkspaceSettings(
             "workspace.Controls",
             "Buttons",
             card,
-            subtitle = "How visible the touch controls are",
+            subtitle = "How the touch controls look: theme, colours, press effects, sliders, opacity",
             headerModifier = header,
         ) {
             OverrideSlider(
                 key + "opacity", "Control opacity %.0f%%", ws.controlOpacity * 100, Profile.MIN_CONTROL_OPACITY * 100..100f, 1f,
                 own(WorkspaceDefaults.CONTROL_OPACITY), reset(WorkspaceDefaults.CONTROL_OPACITY), children = kids(WorkspaceDefaults.CONTROL_OPACITY),
             ) { v -> editWs { it.copy(controlOpacity = v / 100f) } }
+            // A look follows the Defaults field by field ([ButtonLook.over]), not through the settings' keys.
+            LookEditor(LookLevel(
+                own = ws.look, parent = level.lookAbove.over(ButtonLook.BUILT_IN), parentName = level.parentName, key = key + "look",
+            ) { l -> editWs { it.copy(look = l) } })
         }
     }
     items += SectionItem("haptics", "Haptics") { card, header ->

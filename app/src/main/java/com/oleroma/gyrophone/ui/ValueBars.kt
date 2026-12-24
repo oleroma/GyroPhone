@@ -407,7 +407,7 @@ fun ValueBarsOverlay(vb: ValueBars, color: Color, modifier: Modifier = Modifier)
                             if (src.id != mk.id || src.axis != axis) continue
                             val v = vb.values[2 * j]
                             if (v.isNaN()) continue
-                            bar(mk, axis, v, sliderColors(mk.look, color, vb.overridden[j]), if (mk.look.sliderTicks != false) snapTicks(mk.steps[axis], axis, mk) else emptyList())
+                            bar(mk, axis, v, sliderColors(mk.look, color, vb.overridden[j]), if (mk.look.showsTicks) snapTicks(mk.steps[axis], axis, mk) else emptyList())
                             break
                         }
                     }
@@ -647,9 +647,13 @@ private fun DrawScope.bar(mk: ValueMark, axis: FingerAxis, v: Float, colors: Sli
 internal fun DrawScope.sliderSample(mk: ValueMark, axis: FingerAxis, v: Float, base: Color) {
     val inset = FRAME_DP.dp.toPx()
     clipPath(controlPath(mk.shape, mk.turn, mk.look.rounding ?: 0f, androidx.compose.ui.geometry.Rect(mk.left + inset, mk.top + inset, mk.right - inset, mk.bottom - inset))) {
-        bar(mk, axis, v, sliderColors(mk.look, base, false), if (mk.look.sliderTicks != false) snapTicks(mk.steps[axis], axis, mk) else emptyList())
+        bar(mk, axis, v, sliderColors(mk.look, base, false), if (mk.look.showsTicks) snapTicks(mk.steps[axis], axis, mk) else emptyList())
     }
 }
+
+/** The scale is drawn over the fill; the looks made of marks bring their own. */
+private val ButtonLook.showsTicks: Boolean
+    get() = sliderTicks != false && slider != SliderFill.GAUGE && slider != SliderFill.WAVE && slider != SliderFill.SEGMENTS
 
 /** A slider's colours: its look's, else the app's slider colour ([base]) to a lighter one; grey while [overridden]. */
 internal fun sliderColors(look: ButtonLook, base: Color, overridden: Boolean): SliderColors {

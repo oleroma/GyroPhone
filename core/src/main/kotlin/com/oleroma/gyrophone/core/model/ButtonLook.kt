@@ -4,11 +4,26 @@ import kotlinx.serialization.Serializable
 
 /** What fills a control. */
 @Serializable
-enum class LookFill(val label: String) { NONE("None"), SOLID("Solid"), LINEAR("Gradient"), RADIAL("Radial") }
+enum class LookFill(val label: String) {
+    NONE("None"), SOLID("Solid"), LINEAR("Gradient"), RADIAL("Radial"),
+
+    /** Lit along the inside of the edge, clear in the middle. */
+    EDGE("Edge light"),
+    SCANLINES("Scan lines"), HATCH("Hatch"), DOTS("Dots"),
+}
 
 /** The line round a control. */
 @Serializable
-enum class LookOutline(val label: String) { NONE("None"), SOLID("Solid"), GRADIENT("Gradient"), DASHED("Dashed"), DOTTED("Dotted"), DOUBLE("Double") }
+enum class LookOutline(val label: String) {
+    NONE("None"), SOLID("Line"),
+
+    /** Only pieces of the line: at the corners of a shape that has them, at four sides of a round one. */
+    BRACKETS("Brackets"),
+
+    /** A thin line with stronger pieces at [BRACKETS]' places. */
+    FRAME("Frame"),
+    SEGMENTED("Segments"), TICKS("Ticks"), DOUBLE("Double"), GRADIENT("Gradient"), DASHED("Dashed"), DOTTED("Dotted"),
+}
 
 /** How a control stands out of the pad. */
 @Serializable
@@ -28,19 +43,39 @@ enum class PressEffect(val label: String, val spot: Boolean = false) {
     SPARKS("Sparks", spot = true),
     FLASH("Flash"),
     SCAN("Scan"),
+
+    /** Brackets close in on it from outside. */
+    LOCK_ON("Lock on"),
+
+    /** Lights race round the edge, one after another. */
+    CHARGE("Charge"),
 }
 
 /** What a control does for as long as it is held or on. */
 @Serializable
-enum class HoldEffect(val label: String) { STEADY("Steady"), BREATHE("Breathe"), ORBIT("Orbit") }
+enum class HoldEffect(val label: String) { STEADY("Steady"), BREATHE("Breathe"), ORBIT("Orbit"),
+
+    /** A broken ring turns slowly round it. */
+    RING("Ring") }
 
 /** Where a control's main colour comes from. */
 @Serializable
 enum class LookTint(val label: String) {
-    OWN("Pick"),
+    /** The app's accent colour. */
+    ACCENT("Accent"),
+    OWN("Own"),
 
     /** From what it sends: A green, B red, X blue, Y yellow, mouse, keys, gyro each their own ([ActionColors]). */
     ACTION("By action"),
+}
+
+/** How a control's label is set. */
+@Serializable
+enum class LabelStyle(val label: String) {
+    PLAIN("Plain"),
+
+    /** Small, spaced and even-width, as on an instrument. */
+    TECH("Tech"),
 }
 
 /** How a Position slider on a button is drawn. */
@@ -49,15 +84,18 @@ enum class SliderFill(val label: String) {
     CLASSIC("Classic"),
     SOLID("Solid"),
     GRADIENT("Gradient"),
-    TUBE("Tube"),
-    LIQUID("Liquid"),
+
+    /** Fine marks that light up to the value, with a pointer at it. */
+    GAUGE("Gauge"),
+    TRACK("Track"),
+    WAVE("Wave"),
     SEGMENTS("Segments"),
-    NEON("Neon line"),
+    NEON("Light line"),
 }
 
 /** What marks a slider's value. */
 @Serializable
-enum class SliderHandle(val label: String) { LINE("Line"), KNOB("Knob"), NONE("None") }
+enum class SliderHandle(val label: String) { LINE("Line"), KNOB("Ring"), NONE("None") }
 
 /**
  * How a touch control looks. Every field left null follows the level above, live: a control its
@@ -68,7 +106,7 @@ enum class SliderHandle(val label: String) { LINE("Line"), KNOB("Knob"), NONE("N
 @Serializable
 data class ButtonLook(
     val tint: LookTint? = null,
-    /** The main colour: the fill's (its first), and the outline's and label's while they have none. */
+    /** With [LookTint.OWN], the main colour: the fill's (its first), and the outline's while it has none. */
     val color: Long? = null,
     /** A gradient's second colour; null at every level: a darker shade of the main one. */
     val color2: Long? = null,
@@ -101,6 +139,7 @@ data class ButtonLook(
     /** Times the usual size. */
     val labelScale: Float? = null,
     val labelBold: Boolean? = null,
+    val labelStyle: LabelStyle? = null,
     val slider: SliderFill? = null,
     val sliderColor: Long? = null,
     /** The colour at the slider's full end; null at every level: a lighter shade of [sliderColor]. */
@@ -130,14 +169,14 @@ data class ButtonLook(
         /** [sink] 1 makes a pressed control this much smaller. */
         const val MAX_SINK = 0.2f
 
-        /** The Defaults' parent: the pad as it looked before controls had looks. */
+        /** The Defaults' parent. */
         val BUILT_IN = ButtonLook(
-            tint = LookTint.OWN, fill = LookFill.NONE, fillAlpha = 0.35f, fillAngle = 90,
-            outline = LookOutline.SOLID, outlineWidth = 2f, rounding = 0.24f,
+            tint = LookTint.ACCENT, fill = LookFill.SOLID, fillAlpha = 0.07f, fillAngle = 90,
+            outline = LookOutline.FRAME, outlineWidth = 1.25f, rounding = 0.06f,
             depth = LookDepth.FLAT, depthAmount = 0.5f, glow = 0f,
-            press = PressEffect.NONE, pressMs = 420, pressGlow = 0f, sink = 0f, hold = HoldEffect.STEADY,
-            labelScale = 1f, labelBold = false,
-            slider = SliderFill.CLASSIC, sliderHandle = SliderHandle.LINE, sliderTicks = true,
+            press = PressEffect.LOCK_ON, pressMs = 260, pressGlow = 0.45f, sink = 0f, hold = HoldEffect.STEADY,
+            labelScale = 1f, labelBold = false, labelStyle = LabelStyle.TECH,
+            slider = SliderFill.GAUGE, sliderHandle = SliderHandle.LINE, sliderTicks = true,
         )
     }
 }
@@ -169,6 +208,7 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
     LABEL_COLOR({ it.labelColor }, { t, f -> t.copy(labelColor = f.labelColor) }),
     LABEL_SCALE({ it.labelScale }, { t, f -> t.copy(labelScale = f.labelScale) }),
     LABEL_BOLD({ it.labelBold }, { t, f -> t.copy(labelBold = f.labelBold) }),
+    LABEL_STYLE({ it.labelStyle }, { t, f -> t.copy(labelStyle = f.labelStyle) }),
     SLIDER({ it.slider }, { t, f -> t.copy(slider = f.slider) }),
     SLIDER_COLOR({ it.sliderColor }, { t, f -> t.copy(sliderColor = f.sliderColor) }),
     SLIDER_COLOR2({ it.sliderColor2 }, { t, f -> t.copy(sliderColor2 = f.sliderColor2) }),
@@ -177,53 +217,53 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
 
     fun isSet(look: ButtonLook): Boolean = get(look) != null
 
+    /** [a] and [b] have the same value here. */
+    fun same(a: ButtonLook, b: ButtonLook): Boolean = get(a) == get(b)
+
     /** [look] following the level above for this field again. */
     fun reset(look: ButtonLook): ButtonLook = take(look, ButtonLook.NOTHING)
 }
 
-/** A ready look, one tap in the Look settings; it sets the fields it needs and clears the rest of that level's. */
+/**
+ * A ready look, one tap in the Look settings: it sets the fields it needs and clears the rest of that
+ * level's. None but CLASSIC and TITAN names a colour, so each comes in the accent, or in any colour picked for it.
+ */
 enum class LookTheme(val label: String, val look: ButtonLook) {
-    CLASSIC("Classic", ButtonLook.NOTHING),
-    NEON("Neon", ButtonLook(
-        color = 0xFF22E6FF, color2 = 0xFFB14DFF, fill = LookFill.LINEAR, fillAlpha = 0.14f, fillAngle = 45,
-        outline = LookOutline.GRADIENT, outlineWidth = 2.5f, glow = 0.55f, pressGlow = 1f, press = PressEffect.PULSE, pressMs = 450,
-        hold = HoldEffect.ORBIT, labelBold = true,
-        slider = SliderFill.NEON, sliderColor = 0xFF22E6FF, sliderColor2 = 0xFFB14DFF,
+    HUD("HUD", ButtonLook.NOTHING),
+    HOLO("Holo", ButtonLook(
+        fill = LookFill.SCANLINES, fillAlpha = 0.3f, outline = LookOutline.SOLID, outlineWidth = 1f, glow = 0.28f,
+        press = PressEffect.SCAN, pressMs = 340, pressGlow = 0.7f, hold = HoldEffect.BREATHE, slider = SliderFill.WAVE,
     )),
-    GLASS("Glass", ButtonLook(
-        color = 0xFFBFD9FF, color2 = 0xFF6C8FC9, fill = LookFill.LINEAR, fillAlpha = 0.26f, fillAngle = 90,
-        outline = LookOutline.SOLID, outlineColor = 0x99FFFFFF, outlineWidth = 1f, rounding = 0.45f, depth = LookDepth.GLASS, depthAmount = 0.7f,
-        press = PressEffect.RIPPLE, pressMs = 500, sink = 0.2f,
-        slider = SliderFill.LIQUID, sliderColor = 0xFF5AA9FF, sliderHandle = SliderHandle.NONE,
+    REACTOR("Reactor", ButtonLook(
+        fill = LookFill.EDGE, fillAlpha = 0.45f, outline = LookOutline.SEGMENTED, outlineWidth = 2f, glow = 0.12f,
+        press = PressEffect.CHARGE, pressMs = 380, pressGlow = 0.8f, hold = HoldEffect.RING, slider = SliderFill.SEGMENTS,
     )),
-    ARCADE("Arcade", ButtonLook(
-        tint = LookTint.ACTION, fill = LookFill.RADIAL, fillAlpha = 1f, outline = LookOutline.SOLID, outlineColor = 0xFF0B0D11, outlineWidth = 3f,
-        depth = LookDepth.RAISED, depthAmount = 0.9f, press = PressEffect.FLASH, pressMs = 260, pressGlow = 0.7f, sink = 0.45f,
-        labelColor = 0xFFFFFFFF, labelBold = true, labelScale = 1.15f,
-        slider = SliderFill.TUBE, sliderColor = 0xFFFFC23D, sliderHandle = SliderHandle.KNOB,
+    TACTICAL("Tactical", ButtonLook(
+        fill = LookFill.HATCH, fillAlpha = 0.22f, outline = LookOutline.BRACKETS, outlineWidth = 1.5f, rounding = 0f,
+        press = PressEffect.SWEEP, pressMs = 220, pressGlow = 0.3f, labelBold = true, slider = SliderFill.GAUGE,
     )),
-    CONTROLLER("Controller", ButtonLook(
-        tint = LookTint.ACTION, fill = LookFill.LINEAR, fillAlpha = 0.95f, fillAngle = 90, color2 = 0xFF15181E,
-        outline = LookOutline.SOLID, outlineWidth = 1.5f, depth = LookDepth.RAISED, depthAmount = 0.6f,
-        press = PressEffect.RIPPLE, pressMs = 350, pressGlow = 0.5f, sink = 0.3f, labelBold = true,
-        slider = SliderFill.SEGMENTS, sliderColor = 0xFF6CDB7B, sliderColor2 = 0xFFFF5A4D,
+    PLASMA("Plasma", ButtonLook(
+        fill = LookFill.EDGE, fillAlpha = 0.6f, outline = LookOutline.DOUBLE, outlineWidth = 1.25f, rounding = 0.3f, glow = 0.55f,
+        press = PressEffect.PULSE, pressMs = 420, pressGlow = 1f, hold = HoldEffect.ORBIT, slider = SliderFill.NEON,
     )),
-    EMBER("Ember", ButtonLook(
-        color = 0xFFFF7A29, color2 = 0xFFB3123A, fill = LookFill.LINEAR, fillAlpha = 0.55f, fillAngle = 90,
-        outline = LookOutline.GRADIENT, outlineWidth = 2f, glow = 0.3f, depth = LookDepth.RAISED, depthAmount = 0.4f,
-        pressColor = 0xFFFFD166, press = PressEffect.SPARKS, pressMs = 650, pressGlow = 0.9f, hold = HoldEffect.BREATHE,
-        slider = SliderFill.LIQUID, sliderColor = 0xFFFF5A1F, sliderColor2 = 0xFFFFD166, sliderHandle = SliderHandle.NONE,
+    GRID("Grid", ButtonLook(
+        fill = LookFill.DOTS, fillAlpha = 0.35f, outline = LookOutline.TICKS, outlineWidth = 1f,
+        press = PressEffect.RIPPLE, pressMs = 420, pressGlow = 0.35f, slider = SliderFill.GAUGE,
     )),
-    CARBON("Carbon", ButtonLook(
-        color = 0xFF3A414C, color2 = 0xFF1A1D23, fill = LookFill.LINEAR, fillAlpha = 0.95f, fillAngle = 90,
-        outline = LookOutline.SOLID, outlineColor = 0xFF59616E, outlineWidth = 1f, rounding = 0.2f, depth = LookDepth.SUNKEN, depthAmount = 0.6f,
-        pressColor = 0xFFFF3B4E, press = PressEffect.SWEEP, pressMs = 320, pressGlow = 0.6f, labelColor = 0xFFE4E8EE,
-        slider = SliderFill.SEGMENTS, sliderColor = 0xFFFF3B4E,
+    TITAN("Titan", ButtonLook(
+        tint = LookTint.OWN, color = 0xFF39424C, color2 = 0xFF161B21, fill = LookFill.LINEAR, fillAlpha = 0.96f, fillAngle = 60,
+        outline = LookOutline.SOLID, outlineColor = 0xFF5F6D7A, outlineWidth = 1f, rounding = 0.1f, depth = LookDepth.SUNKEN, depthAmount = 0.45f,
+        press = PressEffect.SWEEP, pressMs = 260, pressGlow = 0.6f, sink = 0.15f, slider = SliderFill.TRACK,
     )),
-    TERMINAL("Terminal", ButtonLook(
-        color = 0xFF4DFF88, fill = LookFill.SOLID, fillAlpha = 0.08f, outline = LookOutline.DASHED, outlineWidth = 1.5f, rounding = 0f,
-        press = PressEffect.SCAN, pressMs = 380, pressGlow = 0.4f,
-        slider = SliderFill.SEGMENTS, sliderColor = 0xFF4DFF88, sliderHandle = SliderHandle.NONE, sliderTicks = false,
+    ACTION("By action", ButtonLook(
+        tint = LookTint.ACTION, fill = LookFill.EDGE, fillAlpha = 0.4f, outline = LookOutline.SOLID, outlineWidth = 1.5f,
+        press = PressEffect.RIPPLE, pressMs = 320, pressGlow = 0.6f, slider = SliderFill.TRACK, sliderHandle = SliderHandle.KNOB,
+    )),
+
+    /** The pad as it looked before controls had looks. */
+    CLASSIC("Classic", ButtonLook(
+        tint = LookTint.OWN, fill = LookFill.NONE, outline = LookOutline.SOLID, outlineWidth = 2f, rounding = 0.24f,
+        press = PressEffect.NONE, pressGlow = 0f, labelStyle = LabelStyle.PLAIN, slider = SliderFill.CLASSIC,
     )),
 }
 

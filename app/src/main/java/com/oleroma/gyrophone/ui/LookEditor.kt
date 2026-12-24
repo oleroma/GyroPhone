@@ -1,0 +1,432 @@
+package com.oleroma.gyrophone.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.oleroma.gyrophone.core.model.ActionColors
+import com.oleroma.gyrophone.core.model.ButtonLook
+import com.oleroma.gyrophone.core.model.FingerAxis
+import com.oleroma.gyrophone.core.model.GamepadButton
+import com.oleroma.gyrophone.core.model.HoldEffect
+import com.oleroma.gyrophone.core.model.LabelStyle
+import com.oleroma.gyrophone.core.model.LookDepth
+import com.oleroma.gyrophone.core.model.LookField
+import com.oleroma.gyrophone.core.model.LookFill
+import com.oleroma.gyrophone.core.model.LookOutline
+import com.oleroma.gyrophone.core.model.LookTheme
+import com.oleroma.gyrophone.core.model.LookTint
+import com.oleroma.gyrophone.core.model.OutputTarget
+import com.oleroma.gyrophone.core.model.PressEffect
+import com.oleroma.gyrophone.core.model.SliderFill
+import com.oleroma.gyrophone.core.model.SliderHandle
+import com.oleroma.gyrophone.core.model.TouchControl
+import com.oleroma.gyrophone.core.model.TouchKind
+import com.oleroma.gyrophone.core.model.TouchShape
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** What a [LookEditor] shows at a time, so its sample stays in view above the rows. */
+private enum class LookPart(val label: String) { COLOUR("Colour"), FILL("Fill"), EDGE("Edge"), PRESS("Press"), LABEL("Label"), SLIDER("Slider") }
+
+/**
+ * One level's look: [own] over [parent]'s (resolved down to [ButtonLook.BUILT_IN]), changed through
+ * [onChange], each call one edit. [sample] is the control shown, or null for a workspace's or the
+ * Defaults' look, which shows a few. [accent]: the app's.
+ */
+internal class LookLevel(
+    val own: ButtonLook,
+    val parent: ButtonLook,
+    val parentName: String,
+    val key: String,
+    val sample: TouchControl? = null,
+    val action: Color = Color(ActionColors.of(OutputTarget.Pad(GamepadButton.A)).toInt()),
+    val onChange: (ButtonLook) -> Unit,
+) {
+    val eff: ButtonLook = own.over(parent)
+}
+
+/**
+ * The Look settings of [level]: a live sample to press, ready themes, then every part of the look in
+ * groups picked by a row of tabs. What the level sets itself is highlighted, with a ↺ back to [LookLevel.parentName]'s.
+ */
+@Composable
+internal fun LookEditor(level: LookLevel, first: Int = 0) {
+    val accent = GpColor.accent
+    var part by rememberSaveable { mutableStateOf(LookPart.entries[first]) }
+    // A slider's value while it is dragged shows in the sample; the edit itself comes at its end.
+    var live by remember(level.own, level.parent) { mutableStateOf<ButtonLook?>(null) }
+    val shown = live ?: level.eff
+    val searching = LocalSettingsQuery.current.isNotEmpty()
+    NotSearching {
+        LookSample(level.sample, shown, level.action, accent)
+        ThemeRow(level, accent)
+    }
+    val rows = LookRows(level) { live = it }
+    if (searching) LookPart.entries.forEach { rows.Part(it) }
+    else {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            for (p in LookPart.entries) GpTab(p.label, p == part, { part = p })
+        }
+        rows.Part(part)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(enabled = level.own != ButtonLook.NOTHING, onClick = { level.onChange(ButtonLook.NOTHING) }) {
+                Text("↺ Follow ${level.parentName} in all of it")
+            }
+        }
+    }
+}
+
+/** The control as the pad draws it, pressed while a finger is on it, beside a slider in the same look. */
+@Composable
+private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, accent: Color) {
+    val shown = remember(look, action, accent) { ShownLook(look, action, accent) }
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).height(SAMPLE_DP.dp).gpPanel(),
+        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (c in if (sample == null) SAMPLES else listOf(sample)) SampleControl(c, shown)
+        val moved = remember { mutableStateOf(0.62f) }
+        Canvas(
+            Modifier.size(150.dp, 44.dp).pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    moved.value = (down.position.x / size.width).coerceIn(0f, 1f)
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        moved.value = (c.position.x / size.width).coerceIn(0f, 1f)
+                        c.consume()
+                    }
+                }
+            },
+        ) {
+            val mk = ValueMark("sample", 0f, 0f, size.width, size.height, round = false, false, shape = TouchShape.SQUARE, look = look)
+            sliderSample(mk, FingerAxis.X, moved.value, accent)
+            ControlPainter(look.copy(fill = LookFill.NONE, depth = LookDepth.FLAT, glow = 0f), TouchShape.SQUARE, 0, size, density, action, accent)
+                .draw(this, ControlState(null), PressTimes(), 0L)
+        }
+    }
+}
+
+@Composable
+private fun SampleControl(c: TouchControl, shown: ShownLook) {
+    var down by remember { mutableStateOf(false) }
+    var spot by remember { mutableStateOf<Offset?>(null) }
+    val stick = c.kind == TouchKind.STICK
+    // As large as fits, in its own proportions.
+    val ratio = if (stick || !c.shape.rect) 1f else c.aspect
+    val k = min(1f, min(SAMPLE_SIZE_DP / ratio, SAMPLE_WIDE_DP) / SAMPLE_SIZE_DP)
+    val w = (SAMPLE_SIZE_DP * max(k, if (ratio < 1f) min(SAMPLE_WIDE_DP / SAMPLE_SIZE_DP, 1 / ratio) else k)).coerceAtMost(SAMPLE_WIDE_DP).dp
+    val h = (w * ratio).coerceAtMost(SAMPLE_SIZE_DP.dp)
+    LiveControl(
+        c, shown, editing = false, label = c.label.ifBlank { if (stick) "L" else "A" }, selectedTint = null,
+        pressed = { down }, latched = { false }, liveLabel = { null }, widthDp = w, heightDp = h,
+        knob = { spot?.takeIf { down && stick } ?: Offset.Zero }, knobRadiusPx = 40f, spot = { spot },
+        modifier = Modifier.pointerInput(stick) {
+            awaitEachGesture {
+                val e = awaitFirstDown()
+                val pad = shown.outside.toPx()
+                spot = if (stick) Offset(
+                    ((e.position.x / size.width - 0.5f) * 2).coerceIn(-1f, 1f), ((e.position.y / size.height - 0.5f) * 2).coerceIn(-1f, 1f),
+                ) else e.position - Offset(pad, pad)
+                down = true
+                waitForUpOrCancellation()
+                down = false
+            }
+        },
+    )
+}
+
+/** The ready looks, each drawn in the level's own colour. A tap makes it this level's look, keeping a colour picked here. */
+@Composable
+private fun ThemeRow(level: LookLevel, accent: Color) {
+    val kept = remember(level.own) { colourOf(level.own) }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (t in LookTheme.entries) {
+            val look = remember(t, kept, level.parent) { explicit(withColour(t.look, kept), level.parent) }
+            val eff = remember(look, level.parent) { look.over(level.parent) }
+            val picked = level.own == look
+            Column(
+                Modifier
+                    .clickable(role = Role.RadioButton) { level.onChange(look) }
+                    .semantics { selected = picked }
+                    .border(1.dp, if (picked) GpColor.accent else GpColor.hairline, GpShape.chip)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Canvas(Modifier.size(64.dp, 44.dp)) {
+                    val inset = 8.dp.toPx()
+                    val s = Size(size.width - 2 * inset, size.height - 2 * inset)
+                    drawContext.transform.translate(inset, inset)
+                    val action = level.action
+                    ControlPainter(eff, TouchShape.CHAMFER, 0, s, density, action, accent).draw(this, ControlState(null), PressTimes(), 0L)
+                    drawContext.transform.translate(-inset, -inset)
+                }
+                Text(t.label, style = MaterialTheme.typography.labelMedium, color = if (picked) GpColor.accentText else GpColor.textDim)
+            }
+        }
+    }
+}
+
+/** Only the colour choice of [look]; none when it came with a theme. */
+private fun colourOf(look: ButtonLook): ButtonLook =
+    if (LookTheme.entries.any { it.look.tint != null && it.look.tint == look.tint && it.look.color == look.color }) ButtonLook.NOTHING
+    else ButtonLook(tint = look.tint, color = look.color)
+
+private fun withColour(theme: ButtonLook, colour: ButtonLook): ButtonLook =
+    if (theme.tint != null || colour == ButtonLook.NOTHING) theme else theme.copy(tint = colour.tint, color = colour.color)
+
+/** [theme] as a level sets it: with the built-in value of each field it leaves open but the level above has changed. */
+private fun explicit(theme: ButtonLook, parent: ButtonLook): ButtonLook = LookField.entries.fold(theme) { r, f ->
+    when {
+        f.isSet(r) || f == LookField.TINT || f == LookField.COLOR || f.same(parent, ButtonLook.BUILT_IN) -> r
+        else -> f.take(r, ButtonLook.BUILT_IN)
+    }
+}
+
+/** The rows of one look level, by part. */
+private class LookRows(private val level: LookLevel, private val live: (ButtonLook?) -> Unit) {
+    private val eff get() = level.eff
+    private fun set(change: (ButtonLook) -> ButtonLook) = level.onChange(change(level.own))
+    private fun own(vararg f: LookField) = f.any { it.isSet(level.own) }
+    private fun reset(vararg f: LookField): () -> Unit = { level.onChange(f.fold(level.own) { l, x -> x.reset(l) }) }
+
+    @Composable
+    fun Part(p: LookPart) {
+        when (p) {
+            LookPart.COLOUR -> Colour()
+            LookPart.FILL -> Fill()
+            LookPart.EDGE -> Edge()
+            LookPart.PRESS -> Press()
+            LookPart.LABEL -> Label()
+            LookPart.SLIDER -> SliderPart()
+        }
+    }
+
+    @Composable
+    private fun Colour() {
+        Choice("Colour from", LookTint.entries, eff.tint, LookField.TINT, { it.label }) { t ->
+            set { it.copy(tint = t, color = if (t == LookTint.OWN && eff.color == null) GpColor.accent.long else it.color) }
+        }
+        when (eff.tint) {
+            LookTint.OWN -> ColourRow("Colour", eff.color, LookField.COLOR, null) { c -> set { it.copy(tint = LookTint.OWN, color = c) } }
+            LookTint.ACTION -> Hint("Each control takes the colour of what it sends: A green, B red, X blue, Y yellow, and one for keys, mouse, gyro and layers.")
+            else -> Hint("The app's accent colour: App, Accent colour.")
+        }
+        ColourRow("Second colour", eff.color2, LookField.COLOR2, "a darker shade") { c -> set { it.copy(color2 = c) } }
+    }
+
+    @Composable
+    private fun Fill() {
+        Choice("Fill", LookFill.entries, eff.fill, LookField.FILL, { it.label }) { f -> set { it.copy(fill = f) } }
+        if (eff.fill != LookFill.NONE) Percent("Strength", eff.fillAlpha, LookField.FILL_ALPHA) { l, v -> l.copy(fillAlpha = v) }
+        if (eff.fill == LookFill.LINEAR) Amount("Direction %.0f°", eff.fillAngle?.toFloat(), 0f..355f, 5f, LookField.FILL_ANGLE) { l, v -> l.copy(fillAngle = v.roundToInt()) }
+        Choice("Depth", LookDepth.entries, eff.depth, LookField.DEPTH, { it.label }) { d -> set { it.copy(depth = d) } }
+        if (eff.depth != LookDepth.FLAT) Percent("Depth", eff.depthAmount, LookField.DEPTH_AMOUNT) { l, v -> l.copy(depthAmount = v) }
+    }
+
+    @Composable
+    private fun Edge() {
+        Choice("Edge", LookOutline.entries, eff.outline, LookField.OUTLINE, { it.label }) { o -> set { it.copy(outline = o) } }
+        if (eff.outline != LookOutline.NONE) {
+            Amount("Thickness %.2f dp", eff.outlineWidth, ButtonLook.MIN_OUTLINE_DP..ButtonLook.MAX_OUTLINE_DP, 0.25f, LookField.OUTLINE_WIDTH) { l, v -> l.copy(outlineWidth = v) }
+            ColourRow("Edge colour", eff.outlineColor, LookField.OUTLINE_COLOR, "the main colour") { c -> set { it.copy(outlineColor = c) } }
+        }
+        Percent("Rounded corners", eff.rounding, LookField.ROUNDING) { l, v -> l.copy(rounding = v) }
+        Percent("Glow", eff.glow, LookField.GLOW) { l, v -> l.copy(glow = v) }
+    }
+
+    @Composable
+    private fun Press() {
+        Choice("When pressed", PressEffect.entries, eff.press, LookField.PRESS, { it.label }) { p -> set { it.copy(press = p) } }
+        Hint("Press the sample above to see it. The mapping always fires first: an effect never delays it.")
+        if (eff.press != PressEffect.NONE) Amount(
+            "Lasts %.0f ms", eff.pressMs?.toFloat(), ButtonLook.MIN_PRESS_MS.toFloat()..ButtonLook.MAX_PRESS_MS.toFloat(), 20f, LookField.PRESS_MS,
+        ) { l, v -> l.copy(pressMs = v.roundToInt()) }
+        Choice("While held", HoldEffect.entries, eff.hold, LookField.HOLD, { it.label }) { h -> set { it.copy(hold = h) } }
+        Percent("Glow when pressed", eff.pressGlow, LookField.PRESS_GLOW) { l, v -> l.copy(pressGlow = v) }
+        Percent("Sinks in", eff.sink, LookField.SINK) { l, v -> l.copy(sink = v) }
+        ColourRow("Pressed colour", eff.pressColor, LookField.PRESS_COLOR, "a lighter main colour") { c -> set { it.copy(pressColor = c) } }
+    }
+
+    @Composable
+    private fun Label() {
+        Choice("Lettering", LabelStyle.entries, eff.labelStyle, LookField.LABEL_STYLE, { it.label }) { s -> set { it.copy(labelStyle = s) } }
+        Amount("Size × %.1f", eff.labelScale, ButtonLook.MIN_LABEL_SCALE..ButtonLook.MAX_LABEL_SCALE, 0.1f, LookField.LABEL_SCALE) { l, v -> l.copy(labelScale = v) }
+        OverrideSwitch("Bold", null, eff.labelBold == true, own(LookField.LABEL_BOLD), reset(LookField.LABEL_BOLD)) { b -> set { it.copy(labelBold = b) } }
+        ColourRow("Label colour", eff.labelColor, LookField.LABEL_COLOR, "white") { c -> set { it.copy(labelColor = c) } }
+    }
+
+    @Composable
+    private fun SliderPart() {
+        Choice("Slider", SliderFill.entries, eff.slider, LookField.SLIDER, { it.label }) { s -> set { it.copy(slider = s) } }
+        Hint("How a Position slider on a button fills up to its value.")
+        Choice("Marker", SliderHandle.entries, eff.sliderHandle, LookField.SLIDER_HANDLE, { it.label }) { h -> set { it.copy(sliderHandle = h) } }
+        ColourRow("Slider colour", eff.sliderColor, LookField.SLIDER_COLOR, "the app's slider colour") { c -> set { it.copy(sliderColor = c) } }
+        ColourRow("Colour at full", eff.sliderColor2, LookField.SLIDER_COLOR2, "a lighter shade") { c -> set { it.copy(sliderColor2 = c) } }
+        OverrideSwitch("Scale marks", null, eff.sliderTicks != false, own(LookField.SLIDER_TICKS), reset(LookField.SLIDER_TICKS)) { b -> set { it.copy(sliderTicks = b) } }
+    }
+
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun <T> Choice(title: String, all: List<T>, now: T?, field: LookField, name: (T) -> String, onPick: (T) -> Unit) =
+        Searchable(title, *all.map(name).toTypedArray()) {
+            OverrideRow(title, own(field), reset(field)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (x in all) FilterChip(selected = x == now, onClick = { onPick(x) }, label = { Text(name(x)) })
+                }
+            }
+        }
+
+    @Composable
+    private fun Percent(title: String, value: Float?, field: LookField, put: (ButtonLook, Float) -> ButtonLook) =
+        Amount("$title %.0f%%", (value ?: 0f) * 100, 0f..100f, 5f, field) { l, v -> put(l, v / 100) }
+
+    @Composable
+    private fun Amount(
+        format: String, value: Float?, range: ClosedFloatingPointRange<Float>, step: Float, field: LookField, put: (ButtonLook, Float) -> ButtonLook,
+    ) = OverrideSlider(
+        level.key + field, format, value ?: range.start, range, step, own(field), reset(field),
+        onLive = { v -> live(v?.let { put(eff, it) }) },
+    ) { v -> set { put(it, v) } }
+
+    /** [unset]: what it is while no level names a colour; null = one is always named. */
+    @Composable
+    private fun ColourRow(title: String, now: Long?, field: LookField, unset: String?, onPick: (Long) -> Unit) = OverrideRow(title, own(field), reset(field)) {
+        if (now == null && unset != null) Hint("Now $unset.")
+        ColourSwatches(title, now, onPick)
+    }
+}
+
+private val Color.long: Long get() = toArgb().toLong() and 0xFFFFFFFFL
+
+/** Ready colours that sit well on the dark pad, and a last one that opens the full picker. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ColourSwatches(title: String, now: Long?, onPick: (Long) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    val pick by rememberUpdatedState(onPick)
+    val own = now != null && COLOURS.none { it.first == now }
+    FlowRow(Modifier.padding(vertical = 2.dp)) {
+        for ((c, name) in COLOURS) SwatchButton(argb(c), name, c == now) { pick(c) }
+        SwatchButton(if (own) argb(now!!) else null, "Any colour", own) { picking = true }
+    }
+    if (picking) ColorPickerDialog(
+        title, argb(now ?: GpColor.accent.long), onPick = { c -> picking = false; pick(c.long) }, onDismiss = { picking = false },
+    )
+}
+
+/** A cut square of [color], or a + for null; framed while [on]. */
+@Composable
+private fun SwatchButton(color: Color?, name: String, on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(GpDim.touch).clickable(role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name; selected = on; role = Role.RadioButton },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(28.dp)) {
+            val edge = controlPath(TouchShape.CHAMFER, 0, 0f, androidx.compose.ui.geometry.Rect(Offset.Zero, size))
+            if (color != null) drawPath(edge, color)
+            else {
+                drawPath(edge, GpColor.edge, style = Stroke(1.dp.toPx()))
+                val c = center
+                val r = 5.dp.toPx()
+                drawLine(GpColor.text, c - Offset(r, 0f), c + Offset(r, 0f), 1.5f.dp.toPx())
+                drawLine(GpColor.text, c - Offset(0f, r), c + Offset(0f, r), 1.5f.dp.toPx())
+            }
+            if (on) {
+                val o = 4.dp.toPx()
+                drawPath(controlPath(TouchShape.CHAMFER, 0, 0f, androidx.compose.ui.geometry.Rect(-o, -o, size.width + o, size.height + o)), GpColor.text, style = Stroke(1.5f.dp.toPx()))
+            }
+        }
+    }
+}
+
+private val COLOURS = listOf(
+    0xFF63C7DCL to "Ice", 0xFF4D9DFFL to "Blue", 0xFF8F8CFFL to "Violet", 0xFFD07BFFL to "Magenta", 0xFFFF6FA3L to "Rose", 0xFFFF5A5AL to "Red",
+    0xFFFF8A3DL to "Orange", 0xFFFFC04DL to "Amber", 0xFFD8F05AL to "Lime", 0xFF5CE68AL to "Green", 0xFF3FE0C0L to "Teal", 0xFFE8EEF4L to "White",
+)
+
+/** A shape's picture in the shape picker, and what a tap on it does. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ShapePicker(control: TouchControl, onControlChange: (TouchControl) -> Unit) = Searchable("Shape", *TouchShape.entries.map { it.label }.toTypedArray(), "turn rotate") {
+    val current by rememberUpdatedState(control)
+    Column {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (s in TouchShape.entries) {
+                val on = control.shape == s
+                Box(
+                    Modifier
+                        .size(52.dp, GpDim.touch)
+                        .clickable(role = Role.RadioButton) { onControlChange(current.copy(shape = s)) }
+                        .semantics { contentDescription = s.label; selected = on }
+                        .border(1.dp, if (on) GpColor.accent else GpColor.hairline, GpShape.chip),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Canvas(Modifier.size(if (s == TouchShape.CIRCLE) 26.dp else 32.dp, 26.dp)) {
+                        val p = controlPath(s, if (on) control.turn else 0, 0.12f, androidx.compose.ui.geometry.Rect(Offset.Zero, size))
+                        if (on) drawPath(p, GpColor.accentFill)
+                        drawPath(p, if (on) GpColor.accent else GpColor.textDim, style = Stroke(1.5f.dp.toPx()))
+                    }
+                }
+            }
+        }
+        if (control.shape.turns) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(control.shape.label, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium, color = GpColor.textDim)
+            TextButton(onClick = { onControlChange(current.copy(turn = (current.turn + 1).mod(QUARTERS))) }) { Text("↻ Turn 90°") }
+        }
+    }
+}
+
+private const val QUARTERS = 4
+private const val SAMPLE_DP = 124
+private const val SAMPLE_SIZE_DP = 64f
+private const val SAMPLE_WIDE_DP = 120f
+
+/** What a workspace's or the Defaults' look is shown on. */
+private val SAMPLES = listOf(
+    TouchControl("sampleStick", TouchKind.STICK, "L", 0f, 0f),
+    TouchControl("sampleRound", TouchKind.BUTTON, "A", 0f, 0f),
+    TouchControl("sampleCut", TouchKind.BUTTON, "RT", 0f, 0f, shape = TouchShape.CHAMFER, aspect = 0.6f),
+)

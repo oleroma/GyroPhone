@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -25,11 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
@@ -47,6 +50,7 @@ import com.oleroma.gyrophone.core.model.ActionPage
 import com.oleroma.gyrophone.core.model.ActionUses
 import com.oleroma.gyrophone.core.model.Describe
 import com.oleroma.gyrophone.core.model.DrawnAction
+import com.oleroma.gyrophone.core.model.MouseButton
 import com.oleroma.gyrophone.core.model.OutputTarget
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -254,8 +258,8 @@ private fun PicturePage(
         modifier = Modifier.drawBehind {
             val u = ux.dp.toPx()
             when (view) {
-                LibraryView.CONTROLLER -> controllerLines(u, line)
-                LibraryView.MOUSE -> mouseLines(u, line)
+                LibraryView.CONTROLLER -> with(ControllerDrawing) { drawController(u, line) }
+                LibraryView.MOUSE -> with(MouseDrawing) { drawMouse(u, line, GpColor.accent) }
                 LibraryView.KEYBOARD, LibraryView.LIST, LibraryView.TRY -> Unit
             }
         },
@@ -293,13 +297,22 @@ private fun PictureKey(
     val drag by rememberUpdatedState(onDrag)
     val used = usedBy.isNotEmpty()
     val accent = colors.primary
+    val ink = when {
+        lit || held -> accent
+        enabled -> colors.onSurface
+        else -> colors.onSurface.copy(alpha = 0.3f)
+    }
+    // The two blades on the mouse's flank show less of their left side.
+    val thumb = (spot.target as? OutputTarget.Mouse)?.button.let { it == MouseButton.FORWARD || it == MouseButton.BACK }
     val says = Describe.target(spot.target) + if (used) ", also on " + usedBy.joinToString(", ") else ""
     Box(
         Modifier
             .dragSource(spot.target, coords) { drag(spot.target, it) }
             .clickable(enabled = enabled) { onTap(spot.target) }
             .semantics(mergeDescendants = true) { contentDescription = says }
-            .drawBehind {
+            .drawWithCache {
+                val own = MouseDrawing.outline(spot, size.width, size.height) ?: ControllerDrawing.outline(spot, size.width, size.height)
+                onDrawBehind {
                 val fill = when {
                     lit -> accent.copy(alpha = 0.26f)
                     held -> accent.copy(alpha = 0.12f)
@@ -311,20 +324,23 @@ private fun PictureKey(
                     !enabled -> colors.outlineVariant.copy(alpha = 0.35f)
                     else -> colors.outlineVariant
                 }
-                cutBox(fill, line, KEY_CUT)
-                if (used) usedMark(if (enabled) accent.copy(alpha = 0.85f) else accent.copy(alpha = 0.35f))
+                if (own == null) cutBox(fill, line, KEY_CUT)
+                else {
+                    drawPath(own, fill)
+                    drawPath(own, line, style = Stroke(EDITOR_LINE.toPx()))
+                }
+                if (used && own == null) usedMark(if (enabled) accent.copy(alpha = 0.85f) else accent.copy(alpha = 0.35f))
+                if (used && own != null) drawPath(own, accent.copy(alpha = if (enabled) 0.7f else 0.25f), style = Stroke(EDITOR_LINE.toPx()))
                 if (held) brackets(accent, 7.dp, 2.dp)
+                }
             },
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
+        Column(Modifier.offset(x = if (thumb) 5.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (ControllerDrawing.hasSymbol(spot.target)) Canvas(Modifier.size(24.dp)) { with(ControllerDrawing) { symbol(spot.target, ink) } }
+            else Text(
                 spot.label,
-                color = when {
-                    lit || held -> accent
-                    enabled -> colors.onSurface
-                    else -> colors.onSurface.copy(alpha = 0.3f)
-                },
+                color = ink,
                 fontSize = when {
                     spot.label.length == 1 -> 15.sp
                     spot.label.length <= 3 -> 12.sp
@@ -334,7 +350,8 @@ private fun PictureKey(
                 fontWeight = if (lit) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
             )
-            if (used) Text(
+            // A symbol has no room for a name under it, and "A" under A says nothing: the lit outline marks both.
+            if (used && !ControllerDrawing.hasSymbol(spot.target) && usedBy.first().removePrefix("Controller ") != spot.label) Text(
                 usedBy.first().removePrefix("Controller ") + if (usedBy.size > 1) " +" + (usedBy.size - 1) else "",
                 color = accent.copy(alpha = if (enabled) 0.8f else 0.35f),
                 fontSize = 7.5.sp, lineHeight = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
@@ -351,61 +368,4 @@ private fun DrawScope.usedMark(color: Color) {
     val s = 6.dp.toPx()
     val o = EDITOR_LINE.toPx()
     drawPath(Path().apply { moveTo(size.width - s - o, o); lineTo(size.width - o, o); lineTo(size.width - o, s + o); close() }, color)
-}
-
-/** A stick's ring with its ticks at [at] (units, [u] px each), [r] units wide. */
-private fun DrawScope.ring(at: Pair<Float, Float>, r: Float, u: Float, line: Color) {
-    val c = Offset(at.first * u, at.second * u)
-    drawCircle(line.copy(alpha = 0.55f), r * u, c, style = Stroke(1.dp.toPx()))
-    for (i in 0 until 24) {
-        val a = Math.PI * i / 12
-        val long = i % 6 == 0
-        // The four ways have an arrow there already.
-        if (long) continue
-        val d = Offset(cos(a).toFloat(), sin(a).toFloat())
-        drawLine(line.copy(alpha = if (i % 3 == 0) 0.9f else 0.45f), c + d * ((r - 5f) * u), c + d * (r * u), 1.dp.toPx())
-    }
-}
-
-/** The controller round its buttons: its shell as thin facets, a ring per stick, the D-pad's plate. */
-private fun DrawScope.controllerLines(u: Float, line: Color) {
-    fun path(vararg p: Float) = Path().apply {
-        moveTo(p[0] * u, p[1] * u)
-        for (i in 2 until p.size step 2) lineTo(p[i] * u, p[i + 1] * u)
-    }
-    val w = ActionDrawing.PAD_WIDTH
-    // The shell, open where the shoulders and grips run off it.
-    val shell = Stroke(1.dp.toPx())
-    val faint = line.copy(alpha = 0.6f)
-    drawPath(path(4f, 200f, 4f, 66f, 22f, 48f, 146f, 48f, 156f, 54f, w - 156f, 54f, w - 146f, 48f, w - 22f, 48f, w - 4f, 66f, w - 4f, 200f), faint, style = shell)
-    drawPath(path(92f, 251f, 192f, 251f, 200f, 243f, w - 200f, 243f, w - 192f, 251f, w - 92f, 251f), faint, style = shell)
-    ring(ActionDrawing.LEFT_STICK, 57f, u, line)
-    ring(ActionDrawing.RIGHT_STICK, 57f, u, line)
-    ring(ActionDrawing.FACE, 57f, u, line.copy(alpha = line.alpha * 0.5f))
-    val (dx, dy) = ActionDrawing.DPAD
-    val half = 10f
-    drawPath(
-        path(dx - half, dy, dx, dy - half, dx + half, dy, dx, dy + half, dx - half, dy), faint, style = shell,
-    )
-}
-
-/** The mouse's body round its buttons, and the frame round what follows a motion. */
-private fun DrawScope.mouseLines(u: Float, line: Color) {
-    val (l, t, r, b) = ActionDrawing.MOUSE_BODY.map { it * u }
-    val c = 26f * u
-    val faint = line.copy(alpha = 0.7f)
-    val body = Path().apply {
-        moveTo(l + c / 2, t); lineTo(r - c / 2, t); lineTo(r, t + c / 2); lineTo(r, b - c * 1.9f); lineTo(r - c * 0.45f, b - c * 0.7f); lineTo(r - c * 1.5f, b)
-        lineTo(l + c * 1.5f, b); lineTo(l + c * 0.45f, b - c * 0.7f); lineTo(l, b - c * 1.9f); lineTo(l, t + c / 2); close()
-    }
-    drawPath(body, line.copy(alpha = 0.08f))
-    drawPath(body, faint, style = Stroke(1.dp.toPx()))
-    // The palm's seam and its ticks.
-    val y = 146f * u
-    drawLine(faint, Offset(l + 8f * u, y), Offset(r - 8f * u, y), 1.dp.toPx())
-    val cx = (l + r) / 2
-    for (i in -3..3) drawLine(line.copy(alpha = 0.5f), Offset(cx + i * 7f * u, y + 6f * u), Offset(cx + i * 7f * u, y + (if (i == 0) 16f else 11f) * u), 1.dp.toPx())
-    // Between what is pressed and what follows a motion.
-    val x = (r + ActionDrawing.MOUSE_MOTION_X * u) / 2
-    drawLine(line.copy(alpha = 0.6f), Offset(x, 14f * u), Offset(x, 238f * u), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 4.dp.toPx())))
 }

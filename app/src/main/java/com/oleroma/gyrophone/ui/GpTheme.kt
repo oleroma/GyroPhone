@@ -9,7 +9,13 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -43,18 +49,45 @@ internal object GpColor {
     /** The edge of something you can press, and corner brackets. */
     val edge = Color(0xFF576A7A)
 
-    val accent = Color(0xFF63C7DC)
+    /** The person's accent colour ([setAccent]) as lines, icons and handles are drawn in it. Read while composing or drawing, it follows a change at once. */
+    val accent: Color get() = tones.accent
     /** Text on [accentFill]. */
-    val accentText = Color(0xFFBDEAF4)
+    val accentText: Color get() = tones.text
     /** What is picked or on. */
-    val accentFill = Color(0xFF12303A)
+    val accentFill: Color get() = tones.fill
     val onAccent = Color(0xFF041419)
 
     /** Warnings only. */
     val warn = Color(0xFFE5B455)
     /** Errors and deleting only. */
     val error = Color(0xFFF0808A)
+
+    /** GP's own accent, until the person picks one. */
+    const val DEFAULT_ACCENT = 0xFF63C7DCL
+    private var tones by mutableStateOf(accentTones(argb(DEFAULT_ACCENT)))
+
+    /** Makes [argb] the accent of the whole app, and of the pad controls that follow it. */
+    fun setAccent(argb: Long) {
+        val next = accentTones(argb(argb))
+        if (next != tones) tones = next
+    }
 }
+
+/** An accent's three tones: the colour itself, a light one for text and a dark one for fills. */
+internal data class AccentTones(val accent: Color, val text: Color, val fill: Color)
+
+/**
+ * [c]'s tones: made lighter until it reads on GP's dark surfaces ([MIN_LUMINANCE]), so any colour can
+ * be picked, a deep blue or red included.
+ */
+internal fun accentTones(c: Color): AccentTones {
+    var a = c.copy(alpha = 1f)
+    while (a.luminance() < MIN_LUMINANCE) a = lerp(a, Color.White, 0.08f)
+    return AccentTones(a, lerp(a, Color.White, 0.6f), lerp(GpColor.surface1, a, 0.2f))
+}
+
+/** 4.5:1 on the lightest surface text is put on. */
+private const val MIN_LUMINANCE = 0.24f
 
 /** The theme's shapes by role. */
 internal object GpShape {
@@ -113,9 +146,9 @@ private val GpTypography = Typography(
     labelSmall = sans(11f, 15f, FontWeight.Medium, 0.5f),
 )
 
-private val GpColors = with(GpColor) {
+private fun gpColors() = with(GpColor) {
     darkColorScheme(
-        primary = accent, onPrimary = onAccent, primaryContainer = accentFill, onPrimaryContainer = accentText, inversePrimary = Color(0xFF0B5566),
+        primary = accent, onPrimary = onAccent, primaryContainer = accentFill, onPrimaryContainer = accentText, inversePrimary = accentFill,
         secondary = textDim, onSecondary = bg, secondaryContainer = surface3, onSecondaryContainer = text,
         // No second accent: what Material draws in tertiary is only quieter than text.
         tertiary = Color(0xFFA9BDCB), onTertiary = bg, tertiaryContainer = surface3, onTertiaryContainer = text,
@@ -137,6 +170,6 @@ private val GpShapes = Shapes(
 
 /** GP's look for everything inside [content]. */
 @Composable
-fun GpTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = GpColors, shapes = GpShapes, typography = GpTypography) {
+fun GpTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = remember(GpColor.accent) { gpColors() }, shapes = GpShapes, typography = GpTypography) {
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides GpDim.touch, content = content)
 }

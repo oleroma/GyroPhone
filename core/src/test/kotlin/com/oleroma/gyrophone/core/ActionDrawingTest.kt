@@ -53,7 +53,7 @@ class ActionDrawingTest {
         val pad = ActionDrawing.controller(axes = false)
         assertNeat(pad)
         assertEquals((group("Gamepad buttons") + group("Gamepad sticks & triggers")).toSet(), pad.spots.map { it.target }.toSet())
-        assertEquals("Y inv", ActionDrawing.controller(axes = true).spots.first { it.target == OutputTarget.PadAxis(GamepadAxis.LY, -1f) }.label)
+        assertEquals("−Y", ActionDrawing.controller(axes = true).spots.first { it.target == OutputTarget.PadAxis(GamepadAxis.LY, -1f) }.label)
         assertNeat(ActionDrawing.mouse)
         assertEquals((group("Mouse") + group("Mouse motion")).toSet(), ActionDrawing.mouse.spots.map { it.target }.toSet())
     }

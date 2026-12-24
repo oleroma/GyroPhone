@@ -384,7 +384,7 @@ internal fun DrawScope.dialRing(steps: Int, at: Float, accent: Color) {
     }
 }
 
-private val DEFAULT_ACCENT = Color(0xFF7CC4FF)
+private val DEFAULT_ACCENT get() = GpColor.accent
 private const val WHEEL_RADIUS_DP = 122f
 
 /** The scale and bracket round a wheel's ring, kept on the pad too. */

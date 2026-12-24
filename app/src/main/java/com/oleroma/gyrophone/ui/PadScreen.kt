@@ -88,6 +88,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -141,6 +142,7 @@ import com.oleroma.gyrophone.core.model.SliderOverrides
 import com.oleroma.gyrophone.core.model.ActionColors
 import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.ButtonLook
+import com.oleroma.gyrophone.core.model.LookTheme
 import com.oleroma.gyrophone.core.model.ButtonHow
 import com.oleroma.gyrophone.core.model.ButtonLibrary
 import com.oleroma.gyrophone.core.model.ArrangeOp
@@ -308,7 +310,8 @@ private const val PINCH_AXIS_FLOOR_DP = 48f
 private val SELECTED_COLOR = Color(0xFFFFC857)
 
 /** Edit mode's Select: the controls picked, and the panel buttons that act on them. */
-private val PICKED_COLOR = HUD_ACCENT
+private val PICKED_COLOR: Color get() = HUD_ACCENT
+
 /** Edit mode: controls size-synced with the selected or picked ones (with Select on, every synced control). */
 private val SYNCED_COLOR = Color(0xFF3FD1C1)
 
@@ -346,8 +349,8 @@ private fun addRowsCap(portrait: Boolean) = if (portrait) 4 else 3
 // 32 dp: as tall as a pill (labelLarge text and 6 dp above and below).
 private val PANEL_ROW_HEIGHT = 32.dp
 /** The open Add / Presets list and its tab-like pill. */
-private val PANEL_TAB_COLOR = Color(0xFF2F4A6E)
-private val PANEL_TAB_OUTLINE = Color(0xFF7FB2FF)
+private val PANEL_TAB_COLOR: Color get() = GpColor.accentFill
+private val PANEL_TAB_OUTLINE: Color get() = GpColor.accent
 private val PANEL_ROW_GAP = 4.dp
 
 /** The floating menu's fixed column after the ⠿ dots: ↶ and ↷ side by side (each 22 dp plus 5 dp around). */
@@ -1985,7 +1988,7 @@ fun PadScreen(
                 }
                 // The frames and bars as the pad shows them, built only while the PC's overlay is on ([overlayOn]).
                 val frameDensity = LocalDensity.current
-                val barColor = visuals.rulerColor.toInt()
+                val barColor = visuals.sliderColor.toArgb()
                 LaunchedEffect(valueBars, overlayOn, frameDensity, barColor) {
                     val vb = valueBars
                     if (vb == null) {
@@ -2003,7 +2006,7 @@ fun PadScreen(
             // Gyro displays are drawn elsewhere. No return inside key {}: D8 can't take a composable inline return.
             // Toggle-synced buttons are painted in their sync's own colour.
             val syncTints = remember(ws.touchControls) { toggleSyncTints(ws.touchControls) }
-            val looks = remember(ws.touchControls, ws.look, shown.defaults.look, labels, controlMappings) { shownLooks(ws, shown.defaults, controlMappings) }
+            val looks = remember(ws.touchControls, ws.look, shown.defaults.look, labels, controlMappings, GpColor.accent) { shownLooks(ws, shown.defaults, controlMappings, GpColor.accent) }
             for (c in hitOrder(ws.touchControls, portrait).asReversed().filter { it.kind != TouchKind.DISPLAY }) key(c.id) {
                 val r = half(c)
                 val rh = halfH(c)
@@ -3381,6 +3384,10 @@ fun PadScreen(
                                     )
                                 }
                             },
+                            look = if (sel.kind != TouchKind.BUTTON && sel.kind != TouchKind.STICK && sel.kind != TouchKind.FULLSCREEN) null else LookLevel(
+                                own = sel.look, parent = ws.look.over(shown.defaults.look).over(ButtonLook.BUILT_IN), parentName = "the workspace",
+                                key = sel.id + "look", sample = sel, action = argb(ActionColors.of(ws.mappings.firstOrNull { MappingProfiles.touchId(it.source) == sel.id && !it.target.nothing }?.target ?: OutputTarget.NoOutput)),
+                            ) { l -> updateControl(sel.id) { it.copy(look = l) } },
                             onSize = { width, height -> resizeLinked(sel.id, width, height) },
                             onMappingsChange = { m -> editWorkspace { SliderOverrides.pruned(it.copy(mappings = m)) } },
                             // Opened from the mapping editor: back to it; else it opens over these.
@@ -3462,7 +3469,7 @@ fun PadScreen(
         if (!editing && !covered) {
             // Sliders (value chips on Position and Move): bars, the values in their buttons and, with a
             // Toggle, the sliders icon on the buttons (and the touchpad). The values outside a button are behind the buttons.
-            valueBars?.let { ValueBarsOverlay(it, Color(visuals.rulerColor.toInt()), Modifier.fillMaxSize()) }
+            valueBars?.let { ValueBarsOverlay(it, visuals.sliderColor, Modifier.fillMaxSize()) }
         }
         // Open action wheels, over what they cover.
         if (!editing && !covered && !hidden && ws.touchControls.any { it.slide == SlideMode.WHEEL }) {
@@ -3519,16 +3526,16 @@ private fun controlLabel(workspace: Workspace, c: TouchControl, editing: Boolean
 }
 
 /** Every control of [ws] with its look resolved through [ws] and the [defaults], coloured by [inUse] (each control's mappings in the set in use) where it asks. */
-private fun shownLooks(ws: Workspace, defaults: Workspace, inUse: Map<String?, List<Mapping>>): Map<String, ShownLook> {
+private fun shownLooks(ws: Workspace, defaults: Workspace, inUse: Map<String?, List<Mapping>>, accent: Color): Map<String, ShownLook> {
     val base = ws.look.over(defaults.look).over(ButtonLook.BUILT_IN)
     return ws.touchControls.associate { c ->
         val sends = inUse[c.id]?.firstOrNull { !it.target.nothing }?.target ?: OutputTarget.NoOutput
-        c.id to ShownLook(c.look.over(base), Color(ActionColors.of(sends).toInt()))
+        c.id to ShownLook(c.look.over(base), Color(ActionColors.of(sends).toInt()), accent)
     }
 }
 
 /** The corners' look: controls from before looks. */
-private val PLAIN_LOOK = ShownLook(ButtonLook.BUILT_IN, null)
+private val PLAIN_LOOK = ShownLook(LookTheme.CLASSIC.look.over(ButtonLook.BUILT_IN), null, ControlPainter.PRESSED)
 
 /**
  * Ids a new control must not take: any control's or touch mapping's in [set], so it never picks
