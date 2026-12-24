@@ -60,14 +60,14 @@ public sealed class PairWindow : Window
 
         // Waiting for a phone: the QR code, and where to find this PC for code pairing.
         var wait = new StackPanel();
-        wait.Children.Add(Parts.Text("Pair a new phone", "H1"));
+        wait.Children.Add(Parts.PageTitle("Pair a new phone"));
         var (qrCard, qb) = Parts.Card();
         var qrRow = new Grid();
         qrRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         qrRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _qr = new Image { Width = 196, Height = 196, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(_qr, BitmapScalingMode.NearestNeighbor);
-        var qrFrame = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(6), Padding = new Thickness(10), Child = _qr, Margin = new Thickness(0, 0, 20, 0) };
+        var qrFrame = new Border { Background = Brushes.White, Padding = new Thickness(10), Child = _qr, Margin = new Thickness(0, 0, 20, 0) };
         qrRow.Children.Add(qrFrame);
         var steps = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         steps.Children.Add(Parts.Text("Scan with the phone", "H2"));
@@ -84,8 +84,8 @@ public sealed class PairWindow : Window
         var (codeCard, cb) = Parts.Card("Or pair with a code");
         cb.Children.Add(Parts.Text("In the Connect tab tap this PC under \"Found on this network\". If it isn't listed, use \"Enter PC address\".", "Hint"));
         cb.Children.Add(Parts.Labelled("PC name", Parts.Text(hostName), 110));
-        cb.Children.Add(Parts.Labelled("Address", Parts.Text(LocalAddresses()), 110));
-        cb.Children.Add(Parts.Labelled("UDP port", Parts.Text(Wire.Port.ToString()), 110));
+        cb.Children.Add(Parts.Labelled("Address", Parts.Text(LocalAddresses(), "Value"), 110));
+        cb.Children.Add(Parts.Labelled("UDP port", Parts.Text(Wire.Port.ToString(), "Value"), 110));
         _countdown = Parts.Text("", "Sub");
         cb.Children.Add(_countdown);
         wait.Children.Add(codeCard);
@@ -158,8 +158,8 @@ public sealed class PairWindow : Window
         var g = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var badge = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
-        badge.SetResourceReference(Border.BackgroundProperty, "CardHoverBrush");
+        var badge = new CutBorder { Width = 22, Height = 22, Cut = 5, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+        badge.SetResourceReference(CutBorder.BorderBrushProperty, "EdgeBrush");
         var num = Parts.Text(n);
         num.FontSize = 12;
         num.FontWeight = FontWeights.SemiBold;

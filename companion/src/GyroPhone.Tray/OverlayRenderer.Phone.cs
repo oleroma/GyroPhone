@@ -99,6 +99,14 @@ internal static partial class OverlayRenderer
         /// <summary>The handles and the phone, back to front: a handle nearer than the phone goes after it.</summary>
         public void Draw()
         {
+            // Controls let go of still fade: another picture is due.
+            bool fading = scene.Buffers.Lights.Step(layout, live ? f : null, scene.NowTicks);
+            DrawAll();
+            scene.Animating |= fading;
+        }
+
+        private void DrawAll()
+        {
             if (DrawRealOnCard()) return;
             if (DrawPhoneOnCard()) return;
             DrawHandles(g, inFront: false);
@@ -285,6 +293,11 @@ internal static partial class OverlayRenderer
         /// <summary>One drawing of the phone's screen: its outline, controls, labels, frames, curves, trails, finger dots and note.</summary>
         private sealed class ScreenPicture
         {
+            /// <summary>The pad's label size and the smallest it shrinks to (sp, at the usual font size), and its text colour on a styled control.</summary>
+            private const float LabelSp = 14f, MinLabelSp = 7f;
+            private static readonly Color StyledText = Color.FromArgb(0xE2, 0xE8, 0xED);
+            private static readonly OverlaySettings DefaultColors = new() { Kind = OverlayKind.Phone };
+
             private readonly PhonePicture p;
             private readonly ICanvas g;
             private readonly Func<(float X, float Y, float Z), PointF> project;
@@ -384,7 +397,9 @@ internal static partial class OverlayRenderer
                         buf.Controls[i] = null;
                         continue;
                     }
-                    DrawControl(i, ProjectInto(ref buf.Controls[i], cut));
+                    var pts = ProjectInto(ref buf.Controls[i], cut);
+                    if (buf.Looks[i] is { } look) DrawLooked(i, look);
+                    else DrawControl(i, pts);
                 }
             }
 
@@ -405,13 +420,63 @@ internal static partial class OverlayRenderer
                 if (c.Kind == OverlayControlKind.Stick) DrawKnob(i, c, Color.FromArgb((int)(0.6f * tint.A * op), tint));
             }
 
+            /// <summary>
+            /// A control in its own look, lit in its press colour (a latched one without colours of its own in green, as
+            /// on the pad) unless this overlay's Pressed or Latched colour was changed.
+            /// </summary>
+            private void DrawLooked(int i, DrawBuffers.LookParts look)
+            {
+                var c = layout!.Controls[i];
+                bool latched = live && !f.IsPressed(i) && f.IsLatched(i), held = latched || live && f.IsPressed(i);
+                var lit = latched ? Picked("latched") ?? (look.Colors.Styled || look.Look.PressColor != null ? look.Colors.Press : Opaque(p.settings.Color("latched")))
+                    : Picked("lit") ?? look.Colors.Press;
+                float scale = PadAffine(c.X, c.Y, pxW, pxH, padToPicture) is { } m ? MathF.Sqrt(MathF.Abs(m.GetDeterminant())) : 0f;
+                if (scale <= 0f) return; // edge on
+                var at = new LookDrawing.Place(g, c.X * pxW, c.Y * pxH, pxW, pxH, padToPicture, scale, Math.Clamp(c.Opacity, 0f, 1f), layout.Dp);
+                // Its light and lines may reach past the screen's edge.
+                bool cut = !Within(c, LookDrawing.OutsideDp * layout.Dp);
+                if (cut) g.PushClip(screen);
+                float light = buf.Lights[i];
+                LookDrawing.Body(at, look.Body, look.Look, look.Colors, lit, light, held);
+                if (c.Kind == OverlayControlKind.Stick)
+                {
+                    if (look.Cap is { } cap)
+                    {
+                        var (x, y) = KnobOf(i);
+                        LookDrawing.StickCap(at, cap, c.Skin!.Look, look.Colors, lit, Math.Min(c.W * pxW, c.H * pxH), x, y);
+                    }
+                    else DrawKnob(i, c, LookDrawing.Alpha(at.C(held ? lit : Idle), 0.6f));
+                }
+                if (cut) g.Pop();
+            }
+
+            /// <summary>This overlay's colour <paramref name="key"/> when it was changed from its default, else null: the pad's own then.</summary>
+            private Color? Picked(string key) =>
+                p.settings.Color(key) is var c && c != DefaultColors.Color(key) ? Opaque(c) : null;
+
+            /// <summary>Control <paramref name="c"/> with <paramref name="margin"/> pad pixels round it lies wholly on the screen.</summary>
+            private bool Within(OverlayControl c, float margin)
+            {
+                float x = c.W / 2 + margin / pxW, y = c.H / 2 + margin / pxH;
+                // The screen's corners are round: near one, cut.
+                float r = Math.Min(pxW, pxH) * 0.09f;
+                bool cornerX = c.X - x < r / pxW || c.X + x > 1 - r / pxW, cornerY = c.Y - y < r / pxH || c.Y + y > 1 - r / pxH;
+                return c.X - x >= 0f && c.X + x <= 1f && c.Y - y >= 0f && c.Y + y <= 1f && !(cornerX && cornerY);
+            }
+
+            /// <summary>Where stick <paramref name="i"/>'s knob is held, each axis -1..1 (y down).</summary>
+            private (float X, float Y) KnobOf(int i)
+            {
+                if (live)
+                    for (int s = 0; s < f.StickCount; s++)
+                        if (f.StickIndex[s] == i) return (f.StickXY[s * 2], f.StickXY[s * 2 + 1]);
+                return (0f, 0f);
+            }
+
             /// <summary>A stick's knob where the thumb holds it, cut to the screen.</summary>
             private void DrawKnob(int i, OverlayControl c, Color color)
             {
-                float knobX = 0f, knobY = 0f;
-                if (live)
-                    for (int s = 0; s < f.StickCount; s++)
-                        if (f.StickIndex[s] == i) (knobX, knobY) = (f.StickXY[s * 2], f.StickXY[s * 2 + 1]);
+                var (knobX, knobY) = KnobOf(i);
                 float kx = c.X + knobX * 0.6f * c.W / 2, ky = c.Y + knobY * 0.6f * c.H / 2;
                 EllipseInto(buf.Round24, kx, ky, c.W / 5, c.H / 5);
                 ClipConvex(buf.Round24, screenUv, buf.ClipOut, buf.ClipScratch);
@@ -428,10 +493,28 @@ internal static partial class OverlayRenderer
                     if (c.Kind is OverlayControlKind.Display or OverlayControlKind.Curve || c.Label.Length == 0) continue;
                     if (markOf?[i] is { Inside: true, Lines.Count: > 0 }) continue;
                     float op = Math.Clamp(c.Opacity, 0f, 1f);
+                    if (buf.Looks[i] is { } look)
+                    {
+                        DrawLookedLabel(c, look, op);
+                        continue;
+                    }
                     DrawLabel(g, c.Label, c.X, c.Y, c.W * pxW, fontPx, pxW, pxH, padToPicture, Color.FromArgb((int)(255 * Math.Max(op, 0.5f)), 255, 255, 255));
                 }
                 if (layout.Layer.Length > 0)
                     DrawLabel(g, layout.Layer, 0.5f, 0.05f, pxW * 0.6f, fontPx, pxW, pxH, padToPicture, Color.FromArgb(230, 255, 255, 255), pill: true);
+            }
+
+            /// <summary>A label in its control's look, smaller until it fits the shape. Tech: thin spaces between its letters.</summary>
+            private void DrawLookedLabel(OverlayControl c, DrawBuffers.LookParts look, float op)
+            {
+                var k = look.Look;
+                string text = k.Label == LabelStyle.Tech ? string.Join('\u200A', c.Label.EnumerateRunes()) : c.Label;
+                float width = c.W * pxW - 2 * LookDrawing.LabelInset(c.Skin!.Shape, c.W * pxW, layout!.Dp);
+                float px = LabelSp * layout.Dp * k.LabelScale, wide = g.MeasureText(text, px, k.LabelBold).Width;
+                if (wide > width) px = Math.Max(Math.Min(px, MinLabelSp * layout.Dp), px * Math.Max(width, 0f) / wide);
+                var color = k.LabelColor is { } own ? Color.FromArgb(own) : look.Colors.Styled ? StyledText : Color.White;
+                // The box is wider than the text: it never ends in "…" by a hair.
+                DrawLabel(g, text, c.X, c.Y, width + 2 * px, px, pxW, pxH, padToPicture, LookDrawing.Alpha(color, Math.Max(op, 0.5f)), bold: k.LabelBold);
             }
 
             /// <summary>Curve frames' graphs, as the pad draws them.</summary>
@@ -451,7 +534,7 @@ internal static partial class OverlayRenderer
                 if (padMark != null) MarkDrawing.Over(g, padMark, marks, whole, false, pxW, pxH, padToPicture, null);
                 for (int i = 0; i < markOf!.Length; i++)
                     if (markOf[i] is { } mk && buf.Controls[i] is { } outline)
-                        MarkDrawing.Over(g, mk, marks, BoxOf(layout!.Controls[i], pxW, pxH), true, pxW, pxH, padToPicture, outline);
+                        MarkDrawing.Over(g, mk, marks, BoxOf(layout!.Controls[i], pxW, pxH), true, pxW, pxH, padToPicture, outline, layout.Controls[i].Skin?.Look);
             }
 
             /// <summary>The fingers' trails, each fading along its length: older points fainter and thinner.</summary>

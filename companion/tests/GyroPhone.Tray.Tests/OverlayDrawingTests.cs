@@ -34,7 +34,8 @@ public sealed class OverlayDrawingTests
         // Twice: the second picture reuses what the first kept (grid points, cut controls, paint).
         OverlayRenderer.Draw(canvas, WindowSize, scene, settings);
         string transcript = canvas.Transcript;
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(transcript)))[..16];
+        string compared = Scene.ByCalls.Contains(name) ? CallsAndColours(transcript) : transcript;
+        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(compared)))[..16];
 
         var outDir = Path.Combine(RepoRoot(), "build", "overlay-drawing");
         Directory.CreateDirectory(outDir);
@@ -49,6 +50,39 @@ public sealed class OverlayDrawingTests
         Assert.True(golden.ContainsKey(name), $"{name} has no golden hash yet");
         Assert.True(golden[name].Contains(hash), $"{name} draws differently than before: see build/overlay-drawing/{name}.txt");
     }
+
+    /// <summary>A control with a look lights at once, fades over its press time (each picture asking for the next), then rests as before.</summary>
+    [Fact]
+    public void ALookFadesAfterItsPress()
+    {
+        var (scene, settings) = Scene.All["phone-looks"]();
+        string Picture(long at, bool pressed)
+        {
+            scene.NowTicks = at;
+            scene.Frame.Pressed[0] = (byte)(pressed ? 1 : 0);
+            var canvas = new RecordingCanvas();
+            OverlayRenderer.Draw(canvas, WindowSize, scene, settings);
+            return canvas.Transcript;
+        }
+        string rest = Picture(1000, false);
+        Assert.False(scene.Animating);
+        string held = Picture(1016, true);
+        Assert.NotEqual(rest, held);
+        Assert.False(scene.Animating); // a held control costs no pictures of its own
+        Assert.Equal(held, Picture(5000, true));
+        string fading = Picture(5100, false);
+        Assert.True(scene.Animating);
+        Assert.True(fading != held && fading != rest);
+        Assert.Equal(rest, Picture(5000 + 260, false));
+        Assert.False(scene.Animating);
+    }
+
+    /// <summary>Each call's name, colours and number of points, without where it draws.</summary>
+    private static string CallsAndColours(string transcript) => string.Join('\n', transcript.Split('\n').Select(l =>
+    {
+        var words = l.Split(' ');
+        return $"{words[0]} {string.Join(' ', words.Where(w => w.StartsWith('#')))} {words.Count(w => w.Contains(','))}";
+    }));
 
     [Fact]
     public void EveryGoldenSceneStillExists()
@@ -71,6 +105,12 @@ public sealed class OverlayDrawingTests
 /// <summary>The scenes the drawing tests draw: each a fresh scene and settings.</summary>
 internal static class Scene
 {
+    /// <summary>
+    /// Scenes with thousands of round points, whose last bits differ between Linux and Windows somewhere: compared by
+    /// their calls and colours alone. <see cref="GyroPhone.Protocol.ShapeOutline"/> has its corners checked elsewhere.
+    /// </summary>
+    public static readonly HashSet<string> ByCalls = ["phone-looks", "phone-looks-turned", "phone-looks-held", "phone-looks-recoloured", "phone-sliders"];
+
     public static readonly Dictionary<string, Func<(OverlayScene, OverlaySettings)>> All = new()
     {
         ["phone-waiting"] = () => (new OverlayScene(), new OverlaySettings { Kind = OverlayKind.Phone }),
@@ -86,6 +126,11 @@ internal static class Scene
         ["phone-edit"] = () => Phone(s => s.Background = OverlayBackground.Green, edit: true),
         ["phone-edit-picked"] = () => Phone(edit: true, picked: true),
         ["phone-scaled"] = () => Phone(s => { s.MotionScale = 2f; s.Rest = [0.9659f, 0.2588f, 0f, 0f]; }),
+        ["phone-looks"] = () => Looks(),
+        ["phone-looks-turned"] = () => Looks(turn: Tilted),
+        ["phone-looks-held"] = () => Looks(held: true),
+        ["phone-looks-recoloured"] = () => Looks(held: true, set: s => (s.Colors["lit"], s.Colors["latched"]) = (unchecked((int)0xFFFF0000), unchecked((int)0xFF0000FF))),
+        ["phone-sliders"] = () => Looks(sliders: 0.62f),
         ["shape"] = () => Pose(OverlayKind.Shape),
         ["shape-axon"] = () => Pose(OverlayKind.Shape, s => s.Axonometric = true),
         ["shape-cube"] = () => Pose(OverlayKind.Shape, s => s.Shape = OverlayShape.Cube),
@@ -190,6 +235,52 @@ internal static class Scene
         scene.Arranging = edit;
         scene.Selected = picked;
         scene.Title = edit ? "Phone" : "";
+        return (scene, s);
+    }
+
+    private static readonly (string Name, OverlayLook Look)[] Themes =
+    [
+        ("Hud", new() { Fill = LookFill.Solid, FillAlpha = 0.07f, Outline = LookOutline.Frame, OutlineWidth = 1.25f, Rounding = 0.06f, Press = PressEffect.LockOn, PressGlow = 0.45f, Label = LabelStyle.Tech, Slider = SliderFill.Gauge }),
+        ("Holo", new() { Fill = LookFill.Scanlines, FillAlpha = 0.3f, Outline = LookOutline.Solid, OutlineWidth = 1f, Glow = 0.28f, Press = PressEffect.Scan, PressGlow = 0.7f, Slider = SliderFill.Wave }),
+        ("Reactor", new() { Fill = LookFill.Edge, FillAlpha = 0.45f, Outline = LookOutline.Segmented, Glow = 0.12f, Press = PressEffect.Charge, PressGlow = 0.8f, Hold = HoldEffect.Ring, Slider = SliderFill.Segments }),
+        ("Tactical", new() { Fill = LookFill.Hatch, FillAlpha = 0.22f, Outline = LookOutline.Brackets, OutlineWidth = 1.5f, Press = PressEffect.Sweep, PressGlow = 0.3f, LabelBold = true, Slider = SliderFill.Gauge, Handle = SliderHandle.Knob }),
+        ("Plasma", new() { Fill = LookFill.Edge, FillAlpha = 0.6f, Outline = LookOutline.Double, OutlineWidth = 1.25f, Rounding = 0.3f, Glow = 0.55f, Press = PressEffect.Pulse, PressGlow = 1f, Slider = SliderFill.Neon }),
+        ("Grid", new() { Fill = LookFill.Dots, FillAlpha = 0.35f, Outline = LookOutline.Ticks, OutlineWidth = 1f, Press = PressEffect.Ripple, PressGlow = 0.35f, Slider = SliderFill.Solid }),
+        ("Titan", new() { OwnTint = true, Main = unchecked((int)0xFF39424C), Second = unchecked((int)0xFF161B21), Fill = LookFill.Linear, FillAlpha = 0.96f, FillAngle = 60, OutlineColor = unchecked((int)0xFF5F6D7A), OutlineWidth = 1f, Rounding = 0.1f, Depth = LookDepth.Sunken, DepthAmount = 0.45f, Press = PressEffect.Sweep, PressGlow = 0.6f, Sink = 0.15f, Slider = SliderFill.Track }),
+        ("Ball", new() { Main = unchecked((int)0xFFE5484D), Fill = LookFill.Radial, FillAlpha = 0.8f, Outline = LookOutline.Gradient, Depth = LookDepth.Raised, Press = PressEffect.FillUp, Slider = SliderFill.Gradient }),
+        ("Glass", new() { Fill = LookFill.Solid, FillAlpha = 0.3f, Outline = LookOutline.Dashed, Depth = LookDepth.Glass, Press = PressEffect.Flash, Slider = SliderFill.Neon, Handle = SliderHandle.Knob }),
+        ("Dotted", new() { Outline = LookOutline.Dotted, Slider = SliderFill.Segments }),
+        ("Classic", new() { OwnTint = true, Rounding = 0.24f, Slider = SliderFill.Classic }),
+    ];
+
+    /// <summary>Every theme and shape once, and sticks in two looks: at rest, held (some latched), or with sliders.</summary>
+    private static (OverlayScene, OverlaySettings) Looks(bool held = false, float sliders = 0f, (float, float, float, float)? turn = null, Action<OverlaySettings>? set = null)
+    {
+        var s = new OverlaySettings { Kind = OverlayKind.Phone, FingerDots = false };
+        set?.Invoke(s);
+        var scene = Live(s, turn ?? (1f, 0f, 0f, 0f));
+        var controls = new List<OverlayControl>();
+        for (int i = 0; i < Themes.Length; i++)
+            controls.Add(new(OverlayControlKind.Button, false, 0.1f + i % 6 * 0.16f, i < 6 ? 0.2f : 0.52f, sliders > 0f && i % 2 == 0 ? 0.14f : 0.11f, 0.24f, i == 10 ? 0.5f : 1f, Themes[i].Name)
+            {
+                Skin = new((TouchShape)((i + 1) % 11), i % 4, Themes[i].Look),
+            });
+        foreach (int k in (ReadOnlySpan<int>)[0, 10])
+            controls.Add(new(OverlayControlKind.Stick, true, k == 0 ? 0.2f : 0.5f, 0.82f, 0.135f, 0.3f, 1f, "") { Skin = new(TouchShape.Circle, 0, Themes[k].Look) });
+        // Off the screen's edge in part: cut there.
+        controls.Add(new(OverlayControlKind.Corner, false, 0.99f, 0.85f, 0.1f, 0.2f, 1f, "Menu") { Skin = new(TouchShape.Chamfer, 0, Themes[4].Look) });
+        scene.Layout = new OverlayLayout(9, 2400, 1080, "Shooter", "", controls) { Dp = 2.75f, Accent = unchecked((int)0xFF35E0D0) };
+        var f = scene.Frame;
+        f.LayoutVersion = 9;
+        if (held)
+        {
+            (f.Pressed[0], f.Pressed[1]) = (0xFF, 0x1B);
+            f.Latched[1] = 0x04;
+            (f.StickCount, f.StickIndex[0], f.StickXY[0], f.StickXY[1]) = (1, 11, 0.6f, -0.5f);
+        }
+        if (sliders > 0f)
+            scene.Marks = new OverlayMarks(1, 9, 30f, 2.75f, unchecked((int)0xFF35E0D0),
+                [.. Enumerable.Range(0, Themes.Length).Select(i => new OverlayMark(i, false, false, false, [], [new((byte)(i < 6 ? i % 2 : i % 4), sliders, i == 2 ? 8 : 0)]))]);
         return (scene, s);
     }
 

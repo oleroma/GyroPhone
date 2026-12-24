@@ -36,6 +36,8 @@ internal interface ICanvas
     void DrawRectangle(Color color, float width, RectangleF r, bool dashed = false);
     /// <summary>A disk lit from <paramref name="litAt"/> (colour <paramref name="lit"/>) to <paramref name="body"/> at its rim.</summary>
     void FillBall(RectangleF r, PointF litAt, Color lit, Color body);
+    /// <summary>A polygon filled from colour <paramref name="ca"/> at <paramref name="a"/> to <paramref name="cb"/> at <paramref name="b"/>, even across that way and past both ends.</summary>
+    void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb);
     /// <summary>
     /// A picture of <paramref name="w"/> × <paramref name="h"/> premultiplied BGRA pixels (rows top down) scaled
     /// smoothly into <paramref name="dest"/>. The canvas keeps its own copy for each <paramref name="pixels"/> array
@@ -168,6 +170,30 @@ internal sealed class GdiCanvas : ICanvas
         path.AddEllipse(r);
         using var brush = new PathGradientBrush(path) { CenterPoint = litAt, CenterColor = lit, SurroundColors = [body] };
         _g.FillPath(brush, path);
+    }
+
+    public void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb)
+    {
+        float dx = b.X - a.X, dy = b.Y - a.Y;
+        if (points.Length < 3) return;
+        // GDI+ refuses a gradient with no length.
+        if (dx * dx + dy * dy < 0.25f)
+        {
+            FillPolygon(cb, points);
+            return;
+        }
+        // Its gradient repeats past the ends: made as long as the polygon, with the colours held outside a..b.
+        float len = dx * dx + dy * dy, min = -0.01f, max = 1.01f;
+        foreach (var p in points)
+        {
+            float t = ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / len;
+            (min, max) = (Math.Min(min, t - 0.01f), Math.Max(max, t + 0.01f));
+        }
+        using var brush = new LinearGradientBrush(new PointF(a.X + dx * min, a.Y + dy * min), new PointF(a.X + dx * max, a.Y + dy * max), ca, cb)
+        {
+            InterpolationColors = new ColorBlend { Colors = [ca, ca, cb, cb], Positions = [0f, -min / (max - min), (1f - min) / (max - min), 1f] },
+        };
+        _g.FillPolygon(brush, points);
     }
 
     private sealed class Picture { public Bitmap? Bitmap; public long Stamp = long.MinValue; }

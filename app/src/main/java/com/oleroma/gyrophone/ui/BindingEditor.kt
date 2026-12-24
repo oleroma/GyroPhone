@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed as lazyItemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -149,11 +148,11 @@ fun BindingList(
 
 @Composable
 internal fun TargetChip(text: String, onClick: () -> Unit, onRemove: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = CHIP_SHAPE
     Row(
         Modifier
             .clip(shape)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .chipBody(null)
             .heightIn(min = 32.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -169,28 +168,26 @@ internal fun TargetChip(text: String, onClick: () -> Unit, onRemove: () -> Unit)
             Modifier.size(32.dp).clickable(onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                "✕",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
+            GpIcon(GpIcons.Close, size = 14.dp, tint = GpColor.textDim, label = "Remove $text")
         }
     }
 }
 
 @Composable
 internal fun AddChip(onClick: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
-    Box(
+    val shape = CHIP_SHAPE
+    Row(
         Modifier
             .clip(shape)
             .border(1.dp, MaterialTheme.colorScheme.outline, shape)
             .clickable(onClick = onClick)
             .heightIn(min = 32.dp)
             .padding(horizontal = 10.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("+ Add", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        GpIcon(GpIcons.Plus, size = 14.dp, tint = GpColor.accent)
+        Text("Add", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -258,7 +255,7 @@ fun TargetPickerDialog(
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = GpShape.dialog,
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.94f),
@@ -544,7 +541,7 @@ private fun PickerBody(
             singleLine = true,
             placeholder = { Text("Search, e.g. W, LT, wheel") },
             trailingIcon = {
-                if (query.isNotEmpty()) TextButton(onClick = { onQuery("") }) { Text("✕") }
+                if (query.isNotEmpty()) IconTap(GpIcons.Close, "Clear the search", { onQuery("") }, box = GpDim.touch)
             },
             modifier = m,
         )
@@ -623,7 +620,7 @@ private fun PickerBody(
                                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(CHIP_SHAPE)
                                     .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
                                     .clickable { jump(index) }
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -652,7 +649,7 @@ private fun PickerBody(
 
 @Composable
 private fun TargetCell(target: OutputTarget, mapped: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = CHIP_SHAPE
     val short = Describe.shortTarget(target)
     val long = Describe.target(target)
     Column(
@@ -660,18 +657,22 @@ private fun TargetCell(target: OutputTarget, mapped: Boolean, onClick: () -> Uni
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background(if (mapped) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+            .background(if (mapped) GpColor.accentFill else GpColor.surface2)
+            .border(GpDim.hairline, if (mapped) GpColor.accent else GpColor.hairline, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            if (mapped) "✓ $short" else short,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (mapped) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (mapped) GpIcon(GpIcons.Check, size = 14.dp, tint = GpColor.accent, label = "Mapped") else ActionMark(target)
+            Text(
+                short,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (mapped) GpColor.accentText else GpColor.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (long != short) {
             Text(
                 long,

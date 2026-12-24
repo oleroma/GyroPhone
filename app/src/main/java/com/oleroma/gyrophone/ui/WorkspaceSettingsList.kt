@@ -66,6 +66,10 @@ internal class WorkspaceLevel(
     val isRoot: Boolean = false,
     /** The look above this level's: the Defaults' for a workspace, none for the Defaults. */
     val lookAbove: ButtonLook = ButtonLook.NOTHING,
+    /** The colour above this level's: the Defaults' for a workspace; null = the app's. */
+    val accentAbove: Long? = null,
+    /** The workspaces below the Defaults with a colour of their own. */
+    val accentKids: ChildInfo? = null,
 ) {
     /** [kids] by keys: a level lives as long as its settings (remembered), so each row looks its children up once. */
     private val kidsOf = HashMap<List<String>, ChildInfo?>()
@@ -96,10 +100,11 @@ internal fun workspaceLevel(ws: Workspace, defaults: Workspace, update: ((Worksp
         isOwn = { it in own },
         edit = update,
         reset = { k -> update { WorkspaceDefaults.reset(it, k, defaults) } },
-        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults) } },
+        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults).copy(accent = null) } },
         children = { k -> kids.ofWorkspace(k) },
         resetChildren = { k -> update { OverridingChildren.resetWorkspace(it, k) } },
         lookAbove = defaults.look,
+        accentAbove = defaults.accent,
     )
 }
 
@@ -150,10 +155,11 @@ internal fun defaultsLevel(runtime: GamepadRuntime, profile: Profile): Workspace
         isOwn = { it in own },
         edit = { change -> runtime.editActiveProfile { it.copy(defaults = change(it.defaults)) } },
         reset = { k -> runtime.editActiveProfile { it.copy(defaults = WorkspaceDefaults.take(k, it.defaults, builtin)) } },
-        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }) } },
+        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }.copy(accent = null)) } },
         children = { k -> OverridingChildren.ofDefaults(kids, k) },
         resetChildren = { k -> runtime.editActiveProfile { OverridingChildren.resetDefaults(it, k) } },
         isRoot = true,
+        accentKids = accentChildren(runtime, profile),
     )
 }
 
@@ -199,7 +205,7 @@ internal fun WorkspaceSettings(
     NotSearching {
         // The jitter cutoff and smoothing are no longer shown or used here, so an old own value of theirs does not light the button.
         val retired = setOf(g("tighteningThreshold"), g("smoothingThreshold"))
-        val anyOwn = WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) }
+        val anyOwn = WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) } || (!layer && ws.accent != null)
         if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { if (hint != null) Hint(hint) }
@@ -392,9 +398,10 @@ internal fun WorkspaceSettings(
             "workspace.Controls",
             "Buttons",
             card,
-            subtitle = "How the touch controls look: theme, colours, press effects, sliders, opacity",
+            subtitle = "The workspace's colour, and how the touch controls look: theme, press effects, sliders, opacity",
             headerModifier = header,
         ) {
+            AccentRow(runtime, level)
             OverrideSlider(
                 key + "opacity", "Control opacity %.0f%%", ws.controlOpacity * 100, Profile.MIN_CONTROL_OPACITY * 100..100f, 1f,
                 own(WorkspaceDefaults.CONTROL_OPACITY), reset(WorkspaceDefaults.CONTROL_OPACITY), children = kids(WorkspaceDefaults.CONTROL_OPACITY),

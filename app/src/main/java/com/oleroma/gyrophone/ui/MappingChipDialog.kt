@@ -57,7 +57,7 @@ internal const val WHERE_OUTSIDE = "Outside"
 /** What a swipe chip's direction [d] (Any, ↑ → ↓ ←) means. */
 private fun directionHint(d: String?): String = when (d) {
     "Any" -> "Any way: how far the finger is from where it touched down, whichever way it went. Its zones go by that distance."
-    else -> "Only toward $d, inside its pie (the Swipe ⚙ sets each arrow's own pie and distances)."
+    else -> "Only toward $d, inside its pie (the Swipe line's gear sets each arrow's own pie and distances)."
 }
 
 private fun whereHint(w: String?): String = when (w) {
@@ -381,7 +381,8 @@ internal fun MappingChipDialog(
                         hint("Then the first one comes next again. For all the taking-turns mappings of this action.")
                     }
                     TextButton(onClick = { advanced = !advanced }, modifier = Modifier.padding(top = 4.dp)) {
-                        Text(if (advanced) "Advanced ▴" else "Advanced ▾")
+                        Text("Advanced")
+                        GpChevron(if (advanced) 180f else 0f, GpColor.accent)
                     }
                 }
                 if (advanced && value == null) {
@@ -397,7 +398,10 @@ internal fun MappingChipDialog(
                         Text("Save as chip preset")
                     }
                 }
-                TextButton(onClick = onRemove) { Text("Remove this mapping", color = colors.error) }
+                TextButton(onClick = onRemove) {
+                    GpIcon(GpIcons.Bin, Modifier.padding(end = 6.dp), 16.dp, colors.error)
+                    Text("Remove this mapping", color = colors.error)
+                }
             }
         },
         confirmButton = {

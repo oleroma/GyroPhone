@@ -1,6 +1,6 @@
 # Phone: design
 
-How the app's own pages look: the capsules, settings, dialogs, Connection and Stats. The pad's controls, the gyro displays and the mapping editor's cards and target chips have their own drawing and take only the colours from here. The look is that of an instrument: dark and flat, thin lines instead of filled cards, one accent.
+How the app's own pages look: the capsules, settings, dialogs, Connection and Stats. The pad's controls and the gyro displays have their own drawing and take only the colours from here; the mapping editor's cards and chips are in `ui/EditorCard.kt`. Icons are the thin lines of `ui/GpIcons.kt`, never emoji or font symbols. The look is that of an instrument: dark and flat, thin lines instead of filled cards, one accent.
 
 ## Tokens (`ui/GpTheme.kt`)
 
@@ -9,7 +9,7 @@ How the app's own pages look: the capsules, settings, dialogs, Connection and St
 | `GpColor.bg`, `surface1`, `surface2`, `surface3` | `#0A0E13`, `#0F151B`, `#151D25`, `#1E2832` | the page; panels; dialogs, menus; pressed or dragged |
 | `text`, `textDim`, `textOff` | `#E2E8ED`, `#9AA9B6`, `#7F8E9B` | names and values; hints and choices not picked; disabled |
 | `hairline`, `edge` | `#25313C`, `#576A7A` | panel edges and dividers; the edge of what can be pressed |
-| `accent`, `accentFill`, `accentText` | `#63C7DC`, `#12303A`, `#BDEAF4` | what is picked, on or set here; its fill; text on that fill |
+| `accent`, `accentFill`, `accentText` | `#63C7DC`, `#12303A`, `#BDEAF4` | what is picked, on or set here (GP's own; each [workspace](phone-workspaces.md) may have its own colour, else App › Colour); its fill; text on that fill |
 | `warn`, `error` | `#E5B455`, `#F0808A` | warnings only; errors and deleting only |
 | `GpShape` | chips, fields and panels 2 dp round; buttons and capsules two opposite corners cut 6 dp; dialogs 12 dp | |
 | `GpDim` | gaps 4 / 8 / 12 dp, lines 1 dp, smallest touch target 44 dp, pages at most 760 dp wide | |
@@ -26,3 +26,9 @@ Text is the system sans; section names and tags are small spaced capitals (`GpTe
 - **Dialogs** (`ui/AppDialogs.kt`): `AlertDialog` and `Dialog`.
 
 These have the names of Material's parts, and a file in `ui/` gets them by **not importing Material's**: an `import androidx.compose.material3.Button` (or `FilterChip`, `Switch`, `Slider`, `AlertDialog`…) brings the stock look back.
+
+## Drawings beside feel settings
+
+A setting about a feel has a small drawing by its slider (`ui/FeelDrawings.kt`), redrawn only when the value changes: Tap time as a time line (tap and double tap gap, then long press), a finger position's Deadzones and Snap as its value along the travel, a custom haptic as a burst, a gyro display's colours as a sketch. The swipe pies and the acceleration graph are drawn too, and can be touched.
+
+Edit mode's menu, its lists and the pad's short notes (workspace, layer) use `ui/EditMenuParts.kt`: cut corners, the accent for what is on, amber for the selected control's buttons, teal for Sync.

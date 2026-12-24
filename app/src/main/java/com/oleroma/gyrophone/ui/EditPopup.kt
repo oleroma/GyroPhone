@@ -35,7 +35,7 @@ internal fun ControlPopup(items: List<PopupItem>) {
     ) {
         for (pair in items.chunked(2)) Row {
             for (item in pair) {
-                val ink = if (item.danger) Color(0xFFFF8A80) else HUD_TEXT
+                val ink = if (item.danger) GpColor.error else HUD_TEXT
                 Row(
                     Modifier.clickable(onClick = item.onClick).width(152.dp).height(44.dp).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,

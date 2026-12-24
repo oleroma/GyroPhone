@@ -169,11 +169,10 @@ internal sealed class OverlaysPage : Page
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         // Top: the title and the switches for every overlay.
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
-        var title = Parts.Text("Overlays", "H1");
-        title.Margin = new Thickness(0, 0, 24, 0);
-        top.Children.Add(title);
-        var global = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        top.Children.Add(Parts.PageTitle("Overlays"));
+        // Wraps in a narrow window, where the last ones were cut off.
+        var global = new WrapPanel();
         _edit = Parts.Toggle("Edit", () => _app.SetOverlayEdit(!_app.OverlayEdit));
         _edit.ToolTip = "Drag the overlay windows to move and resize them. Click where they overlap to pick the next one.";
         _edit.Margin = new Thickness(0, 0, 24, 0);
@@ -192,8 +191,7 @@ internal sealed class OverlaysPage : Page
         global.Children.Add(_behindAll);
         global.Children.Add(_behindAllFollow);
         global.Children.Add(_levelAll);
-        DockPanel.SetDock(global, Dock.Right);
-        top.Children.Insert(0, global);
+        top.Children.Add(global);
         Grid.SetColumnSpan(top, 3);
         _root.Children.Add(top);
 
@@ -1381,11 +1379,10 @@ internal sealed class OverlaysPage : Page
                 {
                     Width = 34,
                     Height = 22,
-                    CornerRadius = new CornerRadius(5),
                     BorderThickness = new Thickness(1),
                     Margin = new Thickness(0, 0, 10, 0),
                 };
-                swatch.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+                swatch.SetResourceReference(Border.BorderBrushProperty, "EdgeBrush");
                 var colorKey = c.Key;
                 var row = new Button { Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(8, 5, 12, 5), MinWidth = 200, HorizontalContentAlignment = HorizontalAlignment.Left };
                 var content = new StackPanel { Orientation = Orientation.Horizontal };

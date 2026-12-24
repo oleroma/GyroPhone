@@ -14,6 +14,9 @@ public sealed class HostSettings
     public OutputMode OutputMode { get; set; } = OutputMode.Xbox360;
     public bool StartWithWindows { get; set; }
     public TrayClickAction TrayClick { get; set; } = TrayClickAction.OpenMainWindow;
+    /// <summary>"Colour" on App: the windows' accent (0xAARRGGBB), or null to follow GP's own (<see cref="AccentColour.Default"/>).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Accent { get; set; }
     /// <summary>
     /// Switch a phone on the USB cable to accessory mode and use it as a link (Windows only). Off until the user
     /// turns it on: it switches any Android device with USB debugging on the cable, not only a GyroPhone phone.

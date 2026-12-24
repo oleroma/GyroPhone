@@ -659,7 +659,8 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
             _overlays.Ui.RecordLoad,
             _overlays.Ui.RecordFrames,
             set.HoldThroughGapMs,
-            set.PauseWifiScans);
+            set.PauseWifiScans,
+            _overlays.Ui.Accent);
     }
 
     private string? AbText()
@@ -960,6 +961,13 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         Refresh();
     }
 
+    public void SetAccent(int? argb)
+    {
+        _overlays.Change(s => s.Accent = argb);
+        Theme.SetAccent(argb);
+        Refresh();
+    }
+
     public void SetOutputMode(OutputMode mode) => In.SetOutputMode(mode);
 
     public void TogglePaused() => _pause.Set(!Snap.Paused);
@@ -1086,6 +1094,7 @@ internal sealed class TrayApp : ApplicationContext, ICompanion
         try
         {
             ApplyWindowRendering();
+            Theme.SetAccent(_overlays.Ui.Accent);
             Theme.Start();
             System.Windows.Application.Current.DispatcherUnhandledException += (_, e) =>
             {

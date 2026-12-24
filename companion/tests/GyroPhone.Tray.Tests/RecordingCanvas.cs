@@ -73,6 +73,7 @@ internal sealed class RecordingCanvas : ICanvas
     public void FillRectangle(Color color, RectangleF r) => Line(nameof(FillRectangle), color, r);
     public void DrawRectangle(Color color, float width, RectangleF r, bool dashed = false) => Line(nameof(DrawRectangle), color, width, r, dashed);
     public void FillBall(RectangleF r, PointF litAt, Color lit, Color body) => Line(nameof(FillBall), r, litAt, lit, body);
+    public void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb) => Line(nameof(FillGradient), points, a, b, ca, cb);
 
     public void DrawPixels(RectangleF dest, int w, int h, int[] pixels, long stamp)
     {

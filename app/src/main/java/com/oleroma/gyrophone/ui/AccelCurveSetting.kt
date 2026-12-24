@@ -23,14 +23,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oleroma.gyrophone.core.model.CurvePoint
@@ -131,13 +132,9 @@ internal fun AccelCurveSetting(
             // Up runs from 1× to just above the top point, so the curve's shape (and Smooth's bend) fills the graph.
             val maxGain = remember(key, curve) { topGain(draft.points.maxOfOrNull { it.gain } ?: 1f) }
             val gainStep = gridStep(maxGain - 1f)
-            val density = LocalDensity.current
-            val labelPaint = remember(density, colors.onSurfaceVariant) {
-                android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = colors.onSurfaceVariant.toArgb()
-                    textSize = with(density) { 11.sp.toPx() }
-                }
-            }
+            // Keeps the labels it laid out, so a redraw for the speed now costs none.
+            val labels = rememberTextMeasurer(cacheSize = 16)
+            val labelStyle = TextStyle(colors.onSurfaceVariant, 11.sp)
             Canvas(
                 Modifier
                     .fillMaxWidth()
@@ -221,14 +218,13 @@ internal fun AccelCurveSetting(
                     gy += gainStep
                 }
                 val pad = 4.dp.toPx()
-                drawContext.canvas.nativeCanvas.apply {
-                    // 1× sits on the bottom line, the others just under their own line.
-                    drawText(gainLabel(1f, sens, counts), pad * 2, h - pad, labelPaint)
-                    var ly = 1f + gainStep
-                    while (ly < maxGain + 0.001f) {
-                        drawText(gainLabel(ly, sens, counts), pad * 2, y(ly) + labelPaint.textSize + pad / 2, labelPaint)
-                        ly += gainStep
-                    }
+                fun label(gain: Float, top: Float) = drawText(labels.measure(gainLabel(gain, sens, counts), labelStyle), topLeft = Offset(pad * 2, top))
+                // 1× sits on the bottom line, the others just under their own line.
+                label(1f, h - pad - 14.sp.toPx())
+                var ly = 1f + gainStep
+                while (ly < maxGain + 0.001f) {
+                    label(ly, y(ly) + pad / 4)
+                    ly += gainStep
                 }
                 drawLine(colors.outline, Offset(0f, h), Offset(w, h), 2f)
                 drawLine(colors.outline, Offset(0f, 0f), Offset(0f, h), 2f)
@@ -251,15 +247,22 @@ internal fun AccelCurveSetting(
                         for (p in pts) path.lineTo(x(p.speed), y(p.gain))
                     }
                     path.lineTo(w, y(pts.last().gain))
+                    c.fill = Path().apply { addPath(path); lineTo(w, h); lineTo(0f, h); close() }
                 }
-                drawPath(c.path, colors.primary, style = Stroke(width = 5f))
+                // Where it adds speed: the area under the curve, faintly.
+                c.fill?.let { drawPath(it, colors.primary, alpha = 0.10f) }
+                drawPath(c.path, colors.primary, style = Stroke(width = 2.dp.toPx()))
                 for (v in liveState.value) {
                     val lx = x(v.coerceAtMost(maxSpeed))
                     drawLine(colors.tertiary, Offset(lx, 0f), Offset(lx, h), 3f)
                     drawCircle(colors.tertiary, 9f, Offset(lx, y(draft.gainAt(v))))
                 }
                 pts.forEachIndexed { i, p ->
-                    drawCircle(if (i == dragged) colors.tertiary else colors.primary, if (i == dragged) 16f else 12f, Offset(x(p.speed), y(p.gain)))
+                    // A hollow square on the line, as edit mode's handles.
+                    val r = (if (i == dragged) 7 else 5).dp.toPx()
+                    val at = Offset(x(p.speed) - r, y(p.gain) - r)
+                    drawRect(if (i == dragged) colors.primary else colors.surface, at, Size(2 * r, 2 * r))
+                    drawRect(colors.primary, at, Size(2 * r, 2 * r), style = Stroke(1.5f.dp.toPx()))
                 }
             }
             val d = dragged.takeIf { it in pts.indices }?.let { pts[it] }
@@ -275,14 +278,14 @@ internal fun AccelCurveSetting(
                 NowLine({ liveState.value.maxOrNull() ?: 0f }, draft, sens, counts)
             }
             Text(
-                "Across: turning speed, 0 to %.0f°/s; the coloured line is the speed now. Up: times the sensitivity, from 1× (%s%s) at the bottom.".format(
+                "Across: turning speed, 0 to %.0f°/s. Up: times the sensitivity, from 1× (%s%s).".format(
                     maxSpeed, shown(1f), if (slider) ", as the slider keeps it" else "",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
             Text(
-                "Tap to add a point (up to ${GyroCurve.MAX_POINTS}), drag one to move it, long-press one to remove it.",
+                "Tap: add a point (up to ${GyroCurve.MAX_POINTS}). Drag: move it. Long press: remove it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
@@ -358,6 +361,7 @@ internal fun gridStep(span: Float): Float = when {
 /** The graph's curve, kept from draw to draw with what it was made for. */
 private class CurvePath {
     val path = Path()
+    var fill: Path? = null
     var of: GyroCurve? = null
     var w = 0f
     var h = 0f
@@ -376,6 +380,5 @@ private fun niceCeil(v: Float): Float {
 }
 
 /** The hint every acceleration setting shares. */
-internal const val ACCEL_HINT = "Acceleration: slow turns use the multiplier at the left of the graph, faster turns the one further right, " +
-    "so you can aim finely and still turn around quickly. It only adds: 1× (the bottom line) is the sensitivity in effect, a slider's included. Whole phone: a diagonal flick speeds up both directions alike. " +
-    "With the game's turn set, the game's turn per phone turn (RWS) is exact only where the line is flat."
+internal const val ACCEL_HINT = "Aim finely when slow, turn round quickly when fast. It only adds: 1× is the sensitivity in effect. " +
+    "Whole phone: a diagonal flick speeds up both directions alike. With a game set, its RWS is exact where the line is flat."

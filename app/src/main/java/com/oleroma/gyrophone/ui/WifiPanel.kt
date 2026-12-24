@@ -27,11 +27,14 @@ import com.oleroma.gyrophone.core.net.HostAction
 import com.oleroma.gyrophone.core.net.KeyStatus
 import com.oleroma.gyrophone.link.LinkState
 import com.oleroma.gyrophone.link.LinkStats
+import com.oleroma.gyrophone.link.TransportKind
 import com.oleroma.gyrophone.runtime.GamepadRuntime
+import com.oleroma.gyrophone.wifi.DiscoveredHost
+import com.oleroma.gyrophone.wifi.WifiLink
 
 /** Connect tab, Wi-Fi: the PC companion's status, paired and found PCs, and link quality. */
 @Composable
-fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
+internal fun WifiPanel(runtime: GamepadRuntime, reading: LinkReading, modifier: Modifier = Modifier) {
     val wifi = runtime.wifi
     val state by runtime.linkState.collectAsStateWithLifecycle()
     val paired by wifi.paired.collectAsStateWithLifecycle()
@@ -54,17 +57,9 @@ fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
         "Wi-Fi", "PC connection status scan QR code pair new phone paired PCs found on this network enter PC address IP connect disconnect forget",
         *paired.map { it.name }.toTypedArray(), *found.map { it.name }.toTypedArray(),
     ) { Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // The link at a glance: lit while connected, amber while it needs something.
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GpTick(
-                when (state) {
-                    is LinkState.Connected -> GpColor.accent
-                    is LinkState.HostSilent, is LinkState.Failed -> GpColor.warn
-                    LinkState.Off, LinkState.Searching, is LinkState.Pairing, is LinkState.Connecting -> GpColor.edge
-                },
-                height = 16.dp,
-            )
-            Text(statusLine(state))
+        when (val st = state) {
+            is LinkState.Connected -> LinkReadout(st.name, st.detail, TransportKind.WIFI, reading)
+            else -> NextStep(wifiStep(st, paired.isNotEmpty(), found, wifi))
         }
         notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (sessionActive && pairedByKey) {
@@ -183,14 +178,27 @@ private fun keyHint(name: String, status: KeyStatus): String? = when (status) {
     KeyStatus.READY, KeyStatus.NONE -> null
 }
 
-private fun statusLine(state: LinkState): String = when (state) {
-    LinkState.Off -> "Wi-Fi link is off"
-    LinkState.Searching -> "Looking for PCs running GyroPhone Companion…"
-    is LinkState.Pairing -> "Pairing with ${state.host}…"
-    is LinkState.Connecting -> "Connecting to ${state.name}…"
-    is LinkState.Connected -> "Connected to ${state.name}" + if (state.detail.isNotBlank()) " · ${state.detail}" else ""
-    is LinkState.HostSilent -> "${state.name} is not answering, reconnecting…"
-    is LinkState.Failed -> "Problem: ${state.reason}"
+/** What to do next in [state], not connected: the first PC in [found] that can be used now, else getting one to show up. */
+private fun wifiStep(state: LinkState, paired: Boolean, found: List<DiscoveredHost>, wifi: WifiLink): LinkStep {
+    val status = when (state) {
+        LinkState.Off -> "Wi-Fi link is off"
+        is LinkState.Failed -> "Problem: " + state.reason
+        else -> "Not connected"
+    }
+    val problem = state is LinkState.Failed
+    val known = found.firstOrNull { it.action == HostAction.CONNECT_BY_KEY || it.action == HostAction.CONNECT }
+    val open = found.firstOrNull { it.action == HostAction.PAIR }
+    return when {
+        state is LinkState.Pairing -> LinkStep("Pairing", "Pairing with ${state.host}…")
+        state is LinkState.Connecting -> LinkStep("Connecting", "Connecting to ${state.name}…")
+        state is LinkState.HostSilent -> LinkStep("Reconnecting", "${state.name} is not answering. Is it awake, with GyroPhone Companion running?", problem = true)
+        known != null -> LinkStep(status, "${known.name} is ready.", problem, "Connect") {
+            if (known.action == HostAction.CONNECT_BY_KEY) wifi.connectByKey(known.hostIdHex) else wifi.connect(known.hostIdHex)
+        }
+        open != null -> LinkStep(status, "${open.name} is waiting for a phone.", problem, "Pair") { wifi.pair(open) }
+        found.isNotEmpty() -> LinkStep(status, "On ${found.first().name}, choose Pair new phone.", problem)
+        else -> LinkStep(status, if (paired) "Start GyroPhone Companion on the PC." else "Start GyroPhone Companion on the PC, then scan its QR code.", problem)
+    }
 }
 
 /** Connect tab, Wi-Fi: how the link does (rates, loss, latency) and whether it runs over USB. */

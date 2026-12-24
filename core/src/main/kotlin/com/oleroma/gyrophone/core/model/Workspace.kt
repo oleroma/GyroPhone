@@ -97,6 +97,8 @@ data class Workspace(
     val namedSensLastId: Int = 0,
     /** How its touch controls look; what it leaves open follows the Defaults' (in [Profile.defaults], [ButtonLook.BUILT_IN]). */
     val look: ButtonLook = ButtonLook.NOTHING,
+    /** The colour (ARGB) the whole app and pad take while it is active; null follows the Defaults' ([Profile.accentAt]). */
+    val accent: Long? = null,
 ) {
     /**
      * Some gyro mapping may be measured against gravity (World or Player space): the workspace's,

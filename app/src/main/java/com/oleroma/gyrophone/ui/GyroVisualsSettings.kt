@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -177,21 +176,26 @@ internal fun GyroDisplaySettingsScreen(
         val laser = d.kind == GyroDisplayKind.LASER
         @Composable
         fun Colours() {
+            val accent = GpColor.accent.toArgb().toLong() and 0xFFFFFFFFL
+            NotSearching { DisplaySample(d, accent) }
+            if (GyroDisplayColor.anyPlain(d.kind)) SwitchRow(
+                "Match app colour", d.matchApp, "Its plain lines take the app's colour. Axes, marks and the colours you set stay.",
+            ) { set(d.copy(matchApp = it)) }
             for (c in GyroDisplayColor.of(d.kind).filter { shown(d, it) }) Searchable(c.label, "colour color") {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { picking = c }.padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth().clip(GpShape.chip).clickable { picking = c }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Swatch(Color(d.color(c).toInt()))
+                    Swatch(Color(d.color(c, accent).toInt()))
                     Text(c.label, Modifier.padding(start = 12.dp).weight(1f))
                     if (c.key in d.colors) TextButton(onClick = { set(d.withColor(c, null)) }) { Text("Reset") }
                 }
             }
             if (movesShown(d)) {
                 SwitchRow("Smooth way colours", d.laserSmoothColours, "Small shakes don't flicker the Moving colours.") { set(d.copy(laserSmoothColours = it)) }
-                Hint("The Moving colours colour the crosshair, and with Colour by the way it moved the paint, by the way the beam moves (right, left, up, down, toward you, away, as the sphere's axes are when it isn't turned). A slant blends its ways' colours, as a normal map does. The crosshair keeps the last way's colour when you stop. With Colour by where it is, the paint takes them by where on the sphere it lands: its right side Moving right's colour, and so on.")
+                Hint("The crosshair takes the colour of the way the beam moves; a slant blends two. So does the paint with Colour by the way it moved, or else it goes by where on the sphere it lands.")
             }
-            if (d.colors.isNotEmpty()) TextButton(onClick = { set(d.copy(colors = emptyMap())) }) { Text("Default colours") }
+            if (d.colors.isNotEmpty() || d.matchApp) TextButton(onClick = { set(d.copy(colors = emptyMap(), matchApp = false)) }) { Text("Default colours") }
         }
         // As the PC overlays' tabs: Look (what it shows, colours) and Turning (how the pose moves); the laser pointer, with much to set, also Draw, Paint and Colours.
         val look = category(runtime, "gyroDisplayLook", "Look", "What it shows, opacity, colours", defaultOpen = true) {
@@ -497,7 +501,7 @@ internal fun GyroDisplaySettingsScreen(
     picking?.let { c ->
         ColorPickerDialog(
             title = c.label,
-            initial = Color(d.color(c).toInt()),
+            initial = Color(d.color(c, GpColor.accent.toArgb().toLong() and 0xFFFFFFFFL).toInt()),
             onPick = { set(d.withColor(c, it.toArgb().toLong() and 0xFFFFFFFFL)); picking = null },
             onDismiss = { picking = null },
         )
@@ -670,10 +674,10 @@ private const val AXON_HINT = "Seen from 30° round and 30° above with the worl
 /** A colour on a checkerboard, so its transparency shows. */
 @Composable
 internal fun Swatch(c: Color, size: Int = 32) {
-    Canvas(Modifier.size(size.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color.Gray, RoundedCornerShape(6.dp))) {
+    Canvas(Modifier.size(size.dp).clip(GpShape.chip).border(1.dp, GpColor.edge, GpShape.chip)) {
         val cell = this.size.width / 4
         for (i in 0 until 4) for (j in 0 until 4) {
-            drawRect(if ((i + j) % 2 == 0) Color.LightGray else Color.White, Offset(i * cell, j * cell), androidx.compose.ui.geometry.Size(cell, cell))
+            drawRect(if ((i + j) % 2 == 0) Color(0xFF3A4550) else Color(0xFF222B34), Offset(i * cell, j * cell), androidx.compose.ui.geometry.Size(cell, cell))
         }
         drawRect(c)
     }
@@ -708,7 +712,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.padding(16.dp).widthIn(max = 680.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = GpShape.dialog,
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
@@ -722,7 +726,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(GpShape.chip)
                             .pickDrag { p, sz ->
                                 sat = (p.x / sz.width).coerceIn(0f, 1f)
                                 value = 1f - (p.y / sz.height).coerceIn(0f, 1f)
@@ -740,7 +744,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
                         Modifier
                             .width(32.dp)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(GpShape.chip)
                             .pickDrag { p, sz ->
                                 hue = (p.y / sz.height).coerceIn(0f, 1f) * 360f
                                 sync()
@@ -754,7 +758,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
                         Modifier
                             .width(32.dp)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(GpShape.chip)
                             .pickDrag { p, sz ->
                                 alpha = 1f - (p.y / sz.height).coerceIn(0f, 1f)
                                 sync()
@@ -821,7 +825,7 @@ private fun DrawScope.checkers(cell: Float) {
         var x = 0f
         var i = 0
         while (x < size.width) {
-            drawRect(if ((i + j) % 2 == 0) Color.LightGray else Color.White, Offset(x, y), Size(cell, cell))
+            drawRect(if ((i + j) % 2 == 0) Color(0xFF3A4550) else Color(0xFF222B34), Offset(x, y), Size(cell, cell))
             x += cell; i++
         }
         y += cell; j++

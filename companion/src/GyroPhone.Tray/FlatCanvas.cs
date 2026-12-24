@@ -69,6 +69,8 @@ internal sealed class FlatCanvas : ICanvas
 
     public void FillBall(RectangleF r, PointF litAt, Color lit, Color body) => throw new NotSupportedException("ball");
 
+    public void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb) => throw new NotSupportedException("gradient");
+
     public void DrawPixels(RectangleF dest, int w, int h, int[] pixels, long stamp) => throw new NotSupportedException("pixels");
 
     public void PushClip(PointF[] polygon) => throw new NotSupportedException("clip");

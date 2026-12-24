@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * A control's label, edited in place where its name shows (the mapping editor's title): text,
- * emoji from the keyboard, or symbols from the ☺ picker ([LABEL_SYMBOLS]). Labels are plain text,
+ * emoji from the keyboard, or symbols from the picker behind the smiley ([LABEL_SYMBOLS]). Labels are plain text,
  * so the PC overlays show them too. Empty: [placeholder] shows (the label then shows the mapping).
  */
 @Composable
@@ -53,9 +53,7 @@ internal fun LabelField(value: String, placeholder: String, onChange: (String) -
                 },
             )
         }
-        TextButton(onClick = { picking = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
-            Text("☺", fontSize = 18.sp)
-        }
+        IconTap(GpIcons.Smile, "Add a symbol", { picking = true }, tint = GpColor.accent)
     }
     if (picking) SymbolPicker(onPick = { onChange(fitLabel(value + it)) }, onClear = { onChange("") }, onDismiss = { picking = false })
 }

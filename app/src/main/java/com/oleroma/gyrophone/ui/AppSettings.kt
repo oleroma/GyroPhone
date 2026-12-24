@@ -219,8 +219,7 @@ private fun AppTab(runtime: GamepadRuntime) {
             ) { runtime.setStartFullscreen(it) }
             SwitchRow(
                 "Double Back to leave fullscreen", doubleBack,
-                hint = "Guards against stray Back swipes in play: in fullscreen, one Back does nothing, and two Backs in a row " +
-                        "bring the top row back. A Fullscreen mapping (long press ← or →) still leaves it at once.",
+                hint = "In fullscreen one stray Back does nothing. A long press on ← or → still leaves it at once.",
             ) { runtime.setDoubleBackPanel(it) }
             if (doubleBack) Searchable("Double Back time", "back twice mistouch fast milliseconds") {
                 Column {
@@ -242,9 +241,8 @@ private fun AppTab(runtime: GamepadRuntime) {
             ) { runtime.setKeepScreenOn(it) }
             SwitchRow(
                 "Black screen when idle", blackIdle,
-                hint = "In play, the pad goes black after a while without a screen touch, to save battery when you only use a " +
-                        "controller. Gyro, controllers and the PC connection keep working. Tap the screen to bring the pad back: " +
-                        "that tap presses nothing. A controller button mapped to Black screen (Other) blacks it out at once." +
+                hint = "Saves battery when you play on a controller; everything keeps working. A tap brings the pad back and presses " +
+                        "nothing. Map Black screen (Other) to a button to do it at once." +
                         if (keepScreenOn) "" else " With the screen not kept on, the phone may lock first.",
             ) { runtime.setBlackScreenIdle(it) }
             if (blackIdle) Searchable("Black screen after", "idle timeout seconds minutes") {
@@ -274,9 +272,7 @@ private fun AppTab(runtime: GamepadRuntime) {
                         }
                     }
                     Hint(
-                        "Auto, Landscape and Portrait follow the phone's rotation lock: unlocked they turn with the phone " +
-                                "(Landscape and Portrait only between their two sides), locked they stay as they are. The forced " +
-                                "ones never turn. The gyro always follows the way the screen is turned.",
+                        "All but the forced ones follow the phone's rotation lock. The gyro follows the screen.",
                     )
                 }
             }
@@ -300,14 +296,14 @@ private fun AppTab(runtime: GamepadRuntime) {
             SwitchRow("Wrap around (Next workspace on the last one goes to the first)", profile.wrapWorkspaces) { on ->
                 runtime.editActiveProfile { it.copy(wrapWorkspaces = on) }
             }
-            Hint("The ← / → buttons are ordinary buttons of every workspace (Make global): move, resize, map or delete them in Edit layout. Add them back from Add preset ★ → Workspace arrows.")
+            Hint("The ← / → buttons are ordinary buttons: move, resize, map or delete them in Edit layout. Deleted them? Add preset, Workspace arrows.")
         },
         category(runtime, "accent", "Colour", "The accent colour of the whole app and the pad") {
             Searchable("Accent colour", "color theme") {
                 Column {
                     Text("Accent colour", style = MaterialTheme.typography.bodyMedium)
                     ColourSwatches("Accent colour", visuals.accent) { runtime.setTouchVisuals(visuals.copy(accent = it)) }
-                    Hint("Every page, and each control and slider on the pad that has no colour of its own, takes it. The pad's look is in Defaults, Buttons, or each workspace's own.")
+                    Hint("Every page, and each control and slider on the pad that has no colour of its own, takes it, except in a workspace with a Colour of its own (its settings, Buttons). The pad's look is in Defaults, Buttons, or each workspace's own.")
                 }
             }
         },

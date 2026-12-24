@@ -24,8 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,11 +42,12 @@ import com.oleroma.gyrophone.core.model.Workspace
 import com.oleroma.gyrophone.core.model.WorkspaceMappings
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import kotlin.math.abs
-import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /** Presses a press curve needs before its split is shown (fewer is mostly chance). */
 private const val MIN_CURVES = 10
+/** Steps of a press curve between two of its graph's ticks (100 ms). */
+private const val TICK_BINS = 100 / PressCurve.BIN_MS
 
 
 /** What [key] is called in workspace [w]. */
@@ -149,7 +151,10 @@ fun StatsScreen(runtime: GamepadRuntime, modifier: Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (v != null) {
+        // Turning is measured from the first second on, so no seconds is no stats at all.
+        val empty = data.seconds < 1 && data.inputs.isEmpty()
+        if (empty) StatsEmpty(collecting, ws?.name.orEmpty())
+        else if (v != null) {
             val choices = listOf(StatKey.LEFT_CLICK, StatKey.RIGHT_CLICK) +
                 data.inputs.keys.filter { StatKey.kind(it) == StatKey.KEY || StatKey.kind(it) == StatKey.TRIGGER || StatKey.kind(it) == StatKey.TOUCH }.sortedBy { statName(it, ws) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -163,13 +168,8 @@ fun StatsScreen(runtime: GamepadRuntime, modifier: Modifier) {
             )
 
             StatCard("Turning speed") {
-                val total = data.firing.total + data.aiming.total + data.moving.total
-                for ((name, h) in listOf("Aiming" to data.aiming, "Moving" to data.moving, "Firing" to data.firing)) {
-                    val share = if (total > 0) (100 * h.total / total).roundToInt() else 0
-                    Line(name, if (h.total <= 0) "–" else "${spread(h, ::dps)} · $share% of the time")
-                }
-                SpeedGraph(listOf(data.aiming, data.moving, data.firing))
-                Note("Aiming: while Aim is held. Firing: while Fire is held. Moving: the rest. Graph: share of the time at each speed, 1 to 2000 °/s on a log scale; colors in the order above.")
+                SpeedInstrument(speedLines(data.aiming, data.moving, data.firing))
+                Note("Aiming: while Aim is held. Firing: while Fire is held. Moving: the rest. Each line: your typical speed (the mark) up to the speed you pass 1 time in 10, and its share of the time. Graph: how much of the time at each speed.")
             }
             val hand = Hand(data.inputs[StatKey.HAND_AIMING]?.curve, data.inputs[StatKey.HAND_MOVING]?.curve)
             StatCard("How it works") {
@@ -192,11 +192,14 @@ fun StatsScreen(runtime: GamepadRuntime, modifier: Modifier) {
                     .sortedByDescending { harm(it.value.curve, hand) }
                 if (ranked.isEmpty()) Note("Nothing yet: each button shows after $MIN_CURVES presses.")
                 // Keyed: the order changes as presses come in, and an opened row stays with its button.
-                for ((key, s) in ranked) androidx.compose.runtime.key(key) { RankRow(statName(key, ws), s, hand) }
-                Note("Ordered by what each press adds to the cursor sideways at its worst moment (sideways misses). Tap one for its graphs.")
+                val worst = ranked.firstOrNull()?.let { harm(it.value.curve, hand) } ?: 0.0
+                for ((key, s) in ranked) androidx.compose.runtime.key(key) {
+                    RankRow(statName(key, ws), s, hand, if (worst > 0) (harm(s.curve, hand) / worst).toFloat() else 0f)
+                }
+                Note("Ordered by what each press adds to the cursor sideways at its worst moment (sideways misses); the bar is that against the worst one. Tap one for its graphs.")
             }
         }
-        OutlinedButton(
+        if (!empty) OutlinedButton(
             onClick = { confirmReset = true },
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.padding(top = 16.dp),
@@ -346,7 +349,7 @@ private fun ShakeBody(s: PressShake, c: PressCurve, hand: Hand, what: String) {
 }
 
 @Composable
-private fun RankRow(name: String, s: PressShake, hand: Hand) {
+private fun RankRow(name: String, s: PressShake, hand: Hand, share: Float) {
     val c = s.curve
     var open by remember { mutableStateOf(false) }
     val worst = ShakeParts.worst(c, PressCurve.X, hand.natural(c, PressCurve.X), PressCurve.Y, hand.natural(c, PressCurve.Y))
@@ -354,6 +357,7 @@ private fun RankRow(name: String, s: PressShake, hand: Hand) {
     val y = ShakeParts.of(c, PressCurve.Y, worst, hand.natural(c, PressCurve.Y))
     Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 2.dp)) {
         Line("$name (${c.n})", "adds ↔ ${px(x.press)} · ↕ ${px(y.press)}, worst ${ms(worst)}\n${shape(c, hand, PressCurve.X, worst)}")
+        ShareBar(share)
         if (open) ShakeBody(s, c, hand, "presses")
     }
 }
@@ -370,69 +374,31 @@ private fun CurveGraph(label: String, c: PressCurve, ch: Int, natural: Double, f
     for (b in 0 until n) top = maxOf(top, abs(c.mean(ch, b)) + c.sd(ch, b))
     if (top <= 0.0) top = 1.0
     Text("$label (±${fmt(top)})", style = MaterialTheme.typography.bodySmall, color = col.onSurfaceVariant)
-    val line = col.primary
-    val spread = col.primary.copy(alpha = 0.22f)
-    val handBand = col.onSurface.copy(alpha = 0.10f)
-    val axis = col.onSurface.copy(alpha = 0.35f)
     Canvas(Modifier.fillMaxWidth().height(90.dp)) {
         val w = size.width; val h = size.height
+        val hair = GpDim.hairline.toPx()
         fun x(b: Int) = w * b / (n - 1)
         fun y(v: Double) = (h / 2 - (v / top) * (h / 2)).toFloat()
-        drawRect(handBand, topLeft = Offset(0f, y(natural)), size = androidx.compose.ui.geometry.Size(w, y(-natural) - y(natural)))
+        drawRect(GpColor.surface3, Offset(0f, y(natural)), Size(w, y(-natural) - y(natural)))
         val band = Path()
-        for (b in 0 until n) band.apply { val px = x(b); val py = y(c.mean(ch, b) + c.sd(ch, b)); if (b == 0) moveTo(px, py) else lineTo(px, py) }
+        for (b in 0 until n) { val py = y(c.mean(ch, b) + c.sd(ch, b)); if (b == 0) band.moveTo(x(b), py) else band.lineTo(x(b), py) }
         for (b in n - 1 downTo 0) band.lineTo(x(b), y(c.mean(ch, b) - c.sd(ch, b)))
         band.close()
-        drawPath(band, spread)
-        drawLine(axis, Offset(0f, h / 2), Offset(w, h / 2), strokeWidth = 1f)
-        val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
-        for (b in listOf(PressCurve.CENTER - 25, PressCurve.CENTER + 25)) drawLine(axis, Offset(x(b), 0f), Offset(x(b), h), 1f, pathEffect = dash)
-        drawLine(axis, Offset(x(PressCurve.CENTER), 0f), Offset(x(PressCurve.CENTER), h), strokeWidth = 2f)
+        drawPath(band, GpColor.accent.copy(alpha = 0.16f))
+        drawLine(GpColor.edge, Offset(0f, h / 2), Offset(w, h / 2), hair)
+        // A tick each 100 ms, longer each 500; the press is the line all the way up.
+        for (b in 0 until n step TICK_BINS) {
+            val len = (if ((b - PressCurve.CENTER) % (5 * TICK_BINS) == 0) 8 else 4).dp.toPx()
+            for (edge in listOf(0f to len, h to h - len)) drawLine(GpColor.edge, Offset(x(b), edge.first), Offset(x(b), edge.second), hair)
+        }
+        drawLine(GpColor.textDim, Offset(x(PressCurve.CENTER), 0f), Offset(x(PressCurve.CENTER), h), hair)
         val mean = Path()
-        for (b in 0 until n) { val px = x(b); val py = y(c.mean(ch, b)); if (b == 0) mean.moveTo(px, py) else mean.lineTo(px, py) }
-        drawPath(mean, line, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
+        for (b in 0 until n) { val py = y(c.mean(ch, b)); if (b == 0) mean.moveTo(x(b), py) else mean.lineTo(x(b), py) }
+        drawPath(mean, GpColor.accent, style = Stroke(1.5f.dp.toPx()))
     }
     Row(Modifier.fillMaxWidth()) {
         Text("−1 s", style = MaterialTheme.typography.labelSmall, color = col.onSurfaceVariant, modifier = Modifier.weight(1f))
         Text("press", style = MaterialTheme.typography.labelSmall, color = col.onSurfaceVariant)
         Text("+1 s", style = MaterialTheme.typography.labelSmall, color = col.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-    }
-}
-
-/** Share of the time at each speed for each of [hists], one line each, on a log speed scale. */
-@Composable
-private fun SpeedGraph(hists: List<LogHist>) {
-    val col = MaterialTheme.colorScheme
-    val colors = listOf(col.primary, col.tertiary, col.error)
-    val axis = col.onSurface.copy(alpha = 0.35f)
-    Canvas(Modifier.fillMaxWidth().height(90.dp)) {
-        val w = size.width; val h = size.height
-        var top = 0.0
-        for (hist in hists) { val t = hist.total; if (t > 0) for (v in hist.counts) top = maxOf(top, v / t) }
-        if (top <= 0.0) return@Canvas
-        // Marks at 10, 100 and 1000 °/s.
-        val span = ln(2000.0 / 1.0)
-        for (m in listOf(10.0, 100.0, 1000.0)) {
-            val x = (w * ln(m) / span).toFloat()
-            drawLine(axis, Offset(x, 0f), Offset(x, h), 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
-        }
-        hists.forEachIndexed { i, hist ->
-            val t = hist.total
-            if (t <= 0) return@forEachIndexed
-            val n = hist.counts.size
-            val path = Path()
-            for (b in 0 until n) {
-                val x = w * (b + 0.5f) / n
-                val y = (h - h * (hist.counts[b] / t) / top).toFloat()
-                if (b == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(path, colors[i % colors.size], style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3f))
-        }
-    }
-    Row(Modifier.fillMaxWidth()) {
-        Text("1", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(ln(10.0).toFloat()))
-        Text("10", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(ln(10.0).toFloat()))
-        Text("100", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(ln(10.0).toFloat()))
-        Text("1000 °/s", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(ln(2.0).toFloat() + 0.6f))
     }
 }

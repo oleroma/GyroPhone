@@ -26,6 +26,8 @@ public enum MainPage
 /// </summary>
 public sealed class MainWindow : Window
 {
+    private const double PageMaxWidth = 960;
+
     private static MainPage _lastPage = MainPage.Home;
 
     private readonly ICompanion _app;
@@ -61,24 +63,24 @@ public sealed class MainWindow : Window
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         var root = new Grid();
-        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(216) });
+        root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(200) });
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         // Sidebar
         var side = new DockPanel { LastChildFill = false };
-        var sideBox = new Border { Padding = new Thickness(10, 12, 10, 12), Child = side };
-        sideBox.SetResourceReference(Border.BackgroundProperty, "SideBrush");
+        var sideBox = new Border { Padding = new Thickness(0, 14, 0, 12), BorderThickness = new Thickness(0, 0, 1, 0), Child = side };
+        sideBox.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
         root.Children.Add(sideBox);
 
-        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 2, 0, 18) };
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 2, 0, 20) };
         if (icon != null) brand.Children.Add(new Image { Source = icon, Width = 22, Height = 22, Margin = new Thickness(0, 0, 10, 0) });
-        brand.Children.Add(new TextBlock { Text = "GyroPhone", FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        brand.Children.Add(Brand());
         DockPanel.SetDock(brand, Dock.Top);
         side.Children.Add(brand);
 
         _version = Parts.Text("", "Sub");
         _version.FontSize = 11.5;
-        _version.Margin = new Thickness(12, 0, 6, 0);
+        _version.Margin = new Thickness(14, 0, 8, 0);
         DockPanel.SetDock(_version, Dock.Bottom);
         side.Children.Add(_version);
 
@@ -124,6 +126,13 @@ public sealed class MainWindow : Window
         };
     }
 
+    private static TextBlock Brand()
+    {
+        var name = Parts.Text("GyroPhone", "PageTitle", 13);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        return name;
+    }
+
     private void Add(DockPanel side, Grid content, MainPage id, string name, string glyph, Func<Page> make)
     {
         var nav = new RadioButton { Content = name, Tag = glyph, Style = Parts.Style("Nav"), GroupName = "nav" };
@@ -147,7 +156,11 @@ public sealed class MainWindow : Window
         if (slot.Page is { } made) return made;
         var page = slot.Make();
         slot.Page = page;
-        slot.Scroll.Content = new Border { Padding = new Thickness(32, 26, 32, 20), Child = page.View };
+        // No wider than this on a big window, or a switch would sit a screen away from its name.
+        var body = new Grid { Margin = new Thickness(28, 22, 28, 20) };
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = PageMaxWidth });
+        body.Children.Add(page.View);
+        slot.Scroll.Content = body;
         return page;
     }
 

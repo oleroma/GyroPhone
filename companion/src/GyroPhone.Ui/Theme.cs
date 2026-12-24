@@ -2,18 +2,20 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using GyroPhone.Host.Settings;
 using Microsoft.Win32;
 
 namespace GyroPhone.Ui;
 
 /// <summary>
 /// The colours, dark or light as Windows' app mode says, as brushes in the WPF application's resources
-/// (the styles use them through DynamicResource, so a switch repaints every open window). The accent
-/// is the icon's light blue.
+/// (the styles use them through DynamicResource, so a switch repaints every open window). The dark
+/// ones are the phone app's (GpTheme.kt), and so is the accent: the one picked on App, in the tones of <see cref="AccentColour"/>.
 /// </summary>
 public static class Theme
 {
     private static bool _started;
+    private static int _accent = AccentColour.Default;
 
     public static bool Dark { get; private set; } = true;
 
@@ -62,46 +64,62 @@ public static class Theme
 
     private static readonly (string Key, uint Dark, uint Light)[] Colors =
     [
-        ("Bg", 0xFF14171F, 0xFFF3F5F9),
-        ("Side", 0xFF1B1F2A, 0xFFE7EBF2),
-        ("Card", 0xFF212633, 0xFFFFFFFF),
-        ("CardHover", 0xFF283041, 0xFFEEF2F8),
-        ("CardPress", 0xFF2F384B, 0xFFE2E8F1),
-        ("Line", 0xFF2F3748, 0xFFD5DCE6),
-        ("Text", 0xFFE6E9F0, 0xFF1B1F2A),
-        ("Dim", 0xFF8D96A8, 0xFF5D6678),
-        ("Faint", 0xFF5C6577, 0xFFA3ABB9),
-        ("Accent", 0xFF83CFFF, 0xFF1F7EC2),
-        ("AccentHover", 0xFFA3DCFF, 0xFF2B8FD6),
-        ("OnAccent", 0xFF0D1520, 0xFFFFFFFF),
-        ("Ok", 0xFF6FD49A, 0xFF1E9A57),
-        ("Danger", 0xFFFF8A80, 0xFFC62828),
-        ("Warn", 0xFFFFC46B, 0xFFB87300),
-        ("WarnBg", 0xFF3A2F1A, 0xFFFFF4DF),
-        ("WarnLine", 0xFF5C4720, 0xFFF0D49A),
-        ("WarnText", 0xFFFFE2AD, 0xFF5A3B00),
-        ("Mono", 0xFFB8C0CF, 0xFF384152),
+        ("Bg", 0xFF0A0E13, 0xFFF1F4F7),
+        ("Card", 0xFF0F151B, 0xFFFFFFFF),
+        ("CardHover", 0xFF151D25, 0xFFF4F7F9),
+        ("CardPress", 0xFF1E2832, 0xFFE3E9EE),
+        ("Line", 0xFF25313C, 0xFFD3DBE2),
+        ("Edge", 0xFF576A7A, 0xFF8797A4),
+        ("Text", 0xFFE2E8ED, 0xFF151D25),
+        ("Dim", 0xFF9AA9B6, 0xFF516270),
+        ("Faint", 0xFF7F8E9B, 0xFF6F7F8C),
+        ("Ok", 0xFF6FD49A, 0xFF1C7F49),
+        ("Danger", 0xFFF0808A, 0xFFB3261E),
+        ("Warn", 0xFFE5B455, 0xFF9A6200),
+        ("WarnBg", 0xFF1D1A12, 0xFFFFF6E3),
+        ("WarnLine", 0xFF4A3D20, 0xFFEBD09A),
+        ("WarnText", 0xFFF2D9A4, 0xFF5A3B00),
+        ("Mono", 0xFFB9C5CE, 0xFF33414D),
     ];
+
+    /// <summary>Makes <paramref name="argb"/> (null: GP's own) the accent of every window, at once in the open ones.</summary>
+    public static void SetAccent(int? argb)
+    {
+        int next = argb ?? AccentColour.Default;
+        if (next == _accent) return;
+        _accent = next;
+        if (_started) PutAccent();
+    }
+
+    private static void PutAccent()
+    {
+        var t = AccentColour.Of(_accent, Dark);
+        Put("Accent", ToColor((uint)t.Accent));
+        Put("AccentText", ToColor((uint)t.Text));
+        Put("AccentFill", ToColor((uint)t.Fill));
+        Put("AccentHover", ToColor((uint)t.Hover));
+        Put("AccentFillHover", ToColor((uint)t.FillHover));
+    }
+
+    private static void Put(string key, Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        Application.Current.Resources[key + "Brush"] = b;
+    }
 
     private static void Apply(bool dark)
     {
         Dark = dark;
-        var res = Application.Current.Resources;
-        foreach (var (key, d, l) in Colors)
-        {
-            var c = ToColor(dark ? d : l);
-            res[key + "Color"] = c;
-            var b = new SolidColorBrush(c);
-            b.Freeze();
-            res[key + "Brush"] = b;
-        }
+        foreach (var (key, d, l) in Colors) Put(key, ToColor(dark ? d : l));
+        PutAccent();
         foreach (Window w in Application.Current.Windows) TitleBar(w);
     }
 
     public static Color ToColor(uint argb) =>
         Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
 
-    /// <summary>The title bar in the window's colours: dark mode, and on Windows 11 the sidebar's colour.</summary>
+    /// <summary>The title bar in the window's colours: dark mode, and on Windows 11 the page's colour.</summary>
     public static void TitleBar(Window w)
     {
         var hwnd = new WindowInteropHelper(w).Handle;
@@ -110,10 +128,10 @@ public static class Theme
         {
             int on = Dark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref on, sizeof(int));
-            uint side = Dark ? 0xFF1B1F2A : 0xFFE7EBF2;
-            int colorRef = (int)(((side & 0xFF) << 16) | (side & 0xFF00) | ((side >> 16) & 0xFF)); // COLORREF is 0x00BBGGRR
+            uint page = Dark ? 0xFF0A0E13 : 0xFFF1F4F7;
+            int colorRef = (int)(((page & 0xFF) << 16) | (page & 0xFF00) | ((page >> 16) & 0xFF)); // COLORREF is 0x00BBGGRR
             DwmSetWindowAttribute(hwnd, DwmCaptionColor, ref colorRef, sizeof(int));
-            uint text = Dark ? 0xFFE6E9F0 : 0xFF1B1F2A;
+            uint text = Dark ? 0xFFE2E8ED : 0xFF151D25;
             int textRef = (int)(((text & 0xFF) << 16) | (text & 0xFF00) | ((text >> 16) & 0xFF));
             DwmSetWindowAttribute(hwnd, DwmTextColor, ref textRef, sizeof(int));
         }

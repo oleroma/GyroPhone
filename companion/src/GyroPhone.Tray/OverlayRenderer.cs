@@ -89,6 +89,8 @@ internal sealed class DrawBuffers
     /// <summary>The 3D phone's screen picture on the card (<see cref="Gpu3D"/>), and the canvas its body is listed with.</summary>
     public Gpu3D.Panel? ScreenPanel;
     public FlatCanvas? Flat;
+    /// <summary>How lit each control with a look is.</summary>
+    public readonly LookLights Lights = new();
     /// <summary>The real look's models and springs (<see cref="RealLook.State"/>).</summary>
     public object? Real;
 
@@ -134,6 +136,22 @@ internal sealed class DrawBuffers
     private float _cutW, _cutH;
     public (float X, float Y)[]?[] Cuts = [];
     public PointF[]?[] Controls = [];
+    /// <summary>What each control with a look is drawn from, made with <see cref="Cuts"/>; null for the others.</summary>
+    public LookParts?[] Looks = [];
+
+    /// <summary>A control's look as drawn (a stick's: its base's), its colours and shapes, and a styled stick's cap.</summary>
+    public sealed record LookParts(OverlayLook Look, LookDrawing.Colors Colors, LookGeometry Body, LookGeometry? Cap);
+
+    private static LookParts LookOf(OverlayLayout layout, OverlayControl c, float pxW, float pxH)
+    {
+        var skin = c.Skin!;
+        var colors = new LookDrawing.Colors(skin.Look, layout.Accent);
+        float w = c.W * pxW, h = c.H * pxH;
+        bool stick = c.Kind == OverlayControlKind.Stick;
+        var look = stick ? LookDrawing.Well(skin.Look, colors.Styled) : skin.Look;
+        return new LookParts(look, colors, new LookGeometry(skin.Shape, skin.Turn, look, w, h, layout.Dp),
+            stick && colors.Styled ? LookDrawing.CapGeometry(skin.Look, Math.Min(w, h), layout.Dp) : null);
+    }
 
     /// <summary>Each control's outline in <paramref name="layout"/> cut to <paramref name="clip"/>: made again only when the layout or the screen's outline changes.</summary>
     public (float X, float Y)[]?[] ControlCuts(OverlayLayout layout, float pxW, float pxH, (float X, float Y)[] clip)
@@ -141,14 +159,15 @@ internal sealed class DrawBuffers
         if (ReferenceEquals(layout, _cutLayout) && ReferenceEquals(clip, _cutClip) && pxW == _cutW && pxH == _cutH && Cuts.Length == layout.Controls.Count)
             return Cuts;
         var cuts = new (float X, float Y)[]?[layout.Controls.Count];
+        var looks = new LookParts?[cuts.Length];
         for (int i = 0; i < cuts.Length; i++)
         {
             var c = layout.Controls[i];
-            var shape = c.Round ? OverlayRenderer.Ellipse(c.X, c.Y, c.W / 2, c.H / 2, 32) : OverlayRenderer.RoundedBox(c, pxW, pxH);
+            var shape = c.Skin != null ? OverlayRenderer.EdgeOf(looks[i] = LookOf(layout, c, pxW, pxH), c, pxW, pxH) : c.Round ? OverlayRenderer.Ellipse(c.X, c.Y, c.W / 2, c.H / 2, 32) : OverlayRenderer.RoundedBox(c, pxW, pxH);
             var cut = OverlayRenderer.ClipConvex(shape, clip);
             cuts[i] = cut.Length < 3 ? null : cut;
         }
-        (Cuts, Controls) = (cuts, new PointF[]?[cuts.Length]);
+        (Cuts, Looks, Controls) = (cuts, looks, new PointF[]?[cuts.Length]);
         (_cutLayout, _cutClip, _cutW, _cutH) = (layout, clip, pxW, pxH);
         return Cuts;
     }
@@ -370,7 +389,11 @@ internal static partial class OverlayRenderer
                 for (int i = 0; i < 4; i++) { h.Add(MathF.Round(scene.CurveSpeeds[i])); h.Add(MathF.Round(scene.CurvePeaks[i])); }
             h.Add(f.PadShown);
             if (layout != null)
-                for (int i = 0; i < layout.Controls.Count; i++) h.Add((f.IsPressed(i) ? 1 : 0) | (f.IsLatched(i) ? 2 : 0));
+                for (int i = 0; i < layout.Controls.Count; i++)
+                {
+                    h.Add((f.IsPressed(i) ? 1 : 0) | (f.IsLatched(i) ? 2 : 0));
+                    h.Add(scene.Buffers.Lights[i]);
+                }
             for (int i = 0; i < f.StickCount; i++) { h.Add(f.StickIndex[i]); h.Add(f.StickXY[i * 2]); h.Add(f.StickXY[i * 2 + 1]); }
             if (s.FingerDots)
                 for (int i = 0; i < f.FingerCount * 2; i++) h.Add(f.Fingers[i]);
@@ -574,6 +597,15 @@ internal static partial class OverlayRenderer
         return pts;
     }
 
+    /// <summary>The edge of control <paramref name="c"/>'s look in pad coordinates.</summary>
+    internal static (float X, float Y)[] EdgeOf(DrawBuffers.LookParts look, OverlayControl c, float pxW, float pxH)
+    {
+        var edge = look.Body.Edge;
+        var pts = new (float X, float Y)[edge.Length];
+        for (int i = 0; i < pts.Length; i++) pts[i] = (c.X + edge[i].X / pxW, c.Y + edge[i].Y / pxH);
+        return pts;
+    }
+
     /// <summary>Control <paramref name="c"/>'s box in pad pixels.</summary>
     internal static RectangleF BoxOf(OverlayControl c, float pxW, float pxH)
     {
@@ -601,7 +633,7 @@ internal static partial class OverlayRenderer
     /// transform that the projection has around that point.
     /// </summary>
     private static void DrawLabel(ICanvas g, string text, float u, float v, float maxWidthPx, float fontPx,
-        float pxW, float pxH, Func<float, float, PointF> project, Color color, bool pill = false)
+        float pxW, float pxH, Func<float, float, PointF> project, Color color, bool pill = false, bool bold = true)
     {
         var p0 = project(u, v);
         var px = project(u + 1f / pxW * 100f, v);
@@ -619,7 +651,7 @@ internal static partial class OverlayRenderer
             float tw = Math.Min(size.Width, w);
             g.FillRectangle(Color.FromArgb(0xE0, 0x1E, 0x23, 0x2B), new RectangleF(-tw / 2 - fontPx * 0.5f, -fontPx * 0.75f, tw + fontPx, fontPx * 1.5f));
         }
-        g.DrawText(text, fontPx, true, color, rect, TextAlign.Center, TextAlign.Center);
+        g.DrawText(text, fontPx, bold, color, rect, TextAlign.Center, TextAlign.Center);
         g.Pop();
     }
 }

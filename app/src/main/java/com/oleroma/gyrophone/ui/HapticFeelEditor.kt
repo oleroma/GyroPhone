@@ -69,7 +69,8 @@ fun HapticFeelEditor(feel: HapticFeel, held: Boolean, onChange: (HapticFeel) -> 
                     valueRange = HapticFeel.MIN_LENGTH_MS.toFloat()..HapticFeel.MAX_LENGTH_MS.toFloat(),
                     onValueChangeFinished = { onChange(feel.copy(lengthMs = length.roundToInt())) },
                 )
-            }
+                TickPicture(strength / 255f, length / HapticFeel.MAX_LENGTH_MS)
+            } else TickPicture(strength / 255f, 1f)
         }
     }
 }

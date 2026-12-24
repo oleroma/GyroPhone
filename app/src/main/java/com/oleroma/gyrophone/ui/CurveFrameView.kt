@@ -413,7 +413,7 @@ internal fun CurveFrameGraph(
                     val pk = peak.floatValue
                     if (pk > 0f) {
                         val px = x(pk.coerceAtMost(maxS))
-                        drawLine(Color(0x66FFC857), Offset(px, g.top), Offset(px, g.bottom), 2f, pathEffect = dash)
+                        drawLine(GpColor.accent.copy(alpha = 0.4f), Offset(px, g.top), Offset(px, g.bottom), 2f, pathEffect = dash)
                         val t = "max %.0f°/s".format(pk)
                         val tw = paint.measureText(t)
                         val tx = (px - tw - 3f * pxPerDp).let { if (it < g.left) px + 3f * pxPerDp else it }.coerceAtMost(g.right - tw)
@@ -439,8 +439,8 @@ internal fun CurveFrameGraph(
                     }
                     if (v >= 0f) {
                         val lx = x(v.coerceAtMost(maxS))
-                        drawLine(Color(0xFFFFC857), Offset(lx, g.top), Offset(lx, g.bottom), 2f)
-                        drawCircle(Color(0xFFFFC857), 7f, Offset(lx, y(curve.gainAt(v))))
+                        drawLine(GpColor.accent, Offset(lx, g.top), Offset(lx, g.bottom), 2f)
+                        drawCircle(GpColor.accent, 7f, Offset(lx, y(curve.gainAt(v))))
                     }
                     // A point being dragged: a small tooltip with where it lands, kept inside the frame.
                     val q = dragPoint?.let { pts.getOrNull(it) }

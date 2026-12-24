@@ -53,7 +53,7 @@ private val ARRANGE_GROUPS = listOf(
     listOf(ArrangeOp.CIRCLE, ArrangeOp.ARC, ArrangeOp.MIRROR),
 )
 
-private val DELETE_COLOR = Color(0xFFFF8A80)
+private val DELETE_COLOR = GpColor.error
 
 /**
  * Edit mode with several controls picked: one press each to line them up, space them, copy them.

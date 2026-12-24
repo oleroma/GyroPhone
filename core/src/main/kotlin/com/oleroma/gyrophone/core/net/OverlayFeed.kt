@@ -17,6 +17,8 @@ data class OverlayControl(
     val label: String,
     /** 0..1, the workspace's control opacity (or the corners'). */
     val opacity: Float,
+    /** Its shape and look; null: drawn plain, by [round]. */
+    val skin: OverlaySkin? = null,
 ) {
     companion object {
         const val BUTTON = 0
@@ -63,6 +65,9 @@ data class OverlayLayout(
     val workspace: String,
     val layer: String,
     val controls: List<OverlayControl>,
+    /** One dp in pad pixels, and the app's accent colour (ARGB), for the controls' looks ([OverlaySkin]). */
+    val dp: Float = 0f,
+    val accent: Int = 0,
 )
 
 /**
@@ -136,7 +141,8 @@ data class OverlayBar(val axis: Int, val value: Float, val steps: Int)
  * length; then [PIECE_DATA] bytes of the layout blob. The blob: u8 format (1); u16 width px; u16
  * height px; str8 workspace; str8 layer; u8 control count; per control u8 kind, u8 flags (1 =
  * round), i16 x, y, w, h (× [COORD_SCALE] of the pad area's width / height), u8 opacity (0..255),
- * str8 label. str8 = u8 byte length + UTF-8.
+ * str8 label. str8 = u8 byte length + UTF-8. Then, with looks, their part ([OverlayLooks]; older PCs stop
+ * before it).
  *
  * OVERLAY_FRAMES plaintext (200 bytes, [encodeFramesPiece]): u16 frames version; u8 piece index; u8 piece
  * count; u8 length; then [PIECE_DATA] bytes of the frames blob, sent when they change (at most with each
@@ -750,6 +756,7 @@ class OverlayFeed {
                 u8((c.opacity.coerceIn(0f, 1f) * 255f).roundToInt())
                 str(c.label, LABEL_MAX)
             }
+            OverlayLooks.encode(l, cs)?.let { out.write(it) }
             val b = out.toByteArray()
             return if (b.size <= PIECE_DATA * MAX_PIECES) b else b.copyOf(PIECE_DATA * MAX_PIECES)
         }

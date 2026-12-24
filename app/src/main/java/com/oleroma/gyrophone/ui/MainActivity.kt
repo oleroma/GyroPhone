@@ -98,10 +98,9 @@ class MainActivity : ComponentActivity() {
         if (!canStartService()) permissionRequest.launch(permissions)
 
         // Before the first frame, so the app never opens in another colour.
-        GpColor.setAccent(runtime.touchVisuals.value.accent)
+        GpColor.setAccent(accentInUse(runtime))
         setContent {
-            val visuals by runtime.touchVisuals.collectAsStateWithLifecycle()
-            LaunchedEffect(visuals.accent) { GpColor.setAccent(visuals.accent) }
+            FollowAccent(runtime)
             GpTheme {
                 val orientation by runtime.screenOrientation.collectAsStateWithLifecycle()
                 LaunchedEffect(orientation, rotationOn) {

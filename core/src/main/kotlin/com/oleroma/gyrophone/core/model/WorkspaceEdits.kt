@@ -70,3 +70,6 @@ fun Profile.withSets(index: Int, sets: List<MappingSet>, removed: Int?): Profile
     val next = updateWorkspace(index) { it.withSets(sets, removed) }
     return if (removed == null) next else DevicePresets.dropSet(next, next.workspace(index).devicePreset, removed)
 }
+
+/** The colour (ARGB) of workspace [index]: its own, else the Defaults'; null = neither has one, so the app's own Colour holds. */
+fun Profile.accentAt(index: Int): Long? = workspaces.getOrNull(index)?.accent ?: defaults.accent

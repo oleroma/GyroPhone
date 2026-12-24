@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,17 +45,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonColors
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,7 +86,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -143,6 +138,7 @@ import com.oleroma.gyrophone.core.model.ActionColors
 import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.LookTheme
+import com.oleroma.gyrophone.core.model.LookTint
 import com.oleroma.gyrophone.core.model.ButtonHow
 import com.oleroma.gyrophone.core.model.ButtonLibrary
 import com.oleroma.gyrophone.core.model.ArrangeOp
@@ -204,6 +200,7 @@ import com.oleroma.gyrophone.core.net.OverlayControl
 import com.oleroma.gyrophone.core.net.OverlayFeed
 import com.oleroma.gyrophone.core.net.OverlayFrames
 import com.oleroma.gyrophone.core.net.OverlayLayout
+import com.oleroma.gyrophone.core.net.OverlaySkin
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -346,15 +343,14 @@ private enum class EditMenu { NONE, MAPPING, CONTEXT, POPUP }
  */
 private fun mainRowsCap(portrait: Boolean) = if (portrait) 2 else 1
 private fun addRowsCap(portrait: Boolean) = if (portrait) 4 else 3
-// 32 dp: as tall as a pill (labelLarge text and 6 dp above and below).
-private val PANEL_ROW_HEIGHT = 32.dp
+private val PANEL_ROW_HEIGHT = MENU_PILL_HEIGHT
 /** The open Add / Presets list and its tab-like pill. */
 private val PANEL_TAB_COLOR: Color get() = GpColor.accentFill
 private val PANEL_TAB_OUTLINE: Color get() = GpColor.accent
 private val PANEL_ROW_GAP = 4.dp
 
-/** The floating menu's fixed column after the ⠿ dots: ↶ and ↷ side by side (each 22 dp plus 5 dp around). */
-private val UNDO_COLUMN_WIDTH = 66.dp
+/** The floating menu's fixed column after the ⠿ dots: ↶ and ↷ side by side (each 22 dp plus 9 dp around). */
+private val UNDO_COLUMN_WIDTH = 82.dp
 
 /**
  * [content]'s items in up to [rows] rows, in order, each into the row that is shortest so far
@@ -363,6 +359,9 @@ private val UNDO_COLUMN_WIDTH = 66.dp
  * longest row: put it in a sideways scroll.
  */
 private const val STRIP_LAST_ROW = "lastRow"
+
+/** The main strip's home while Select is on. */
+private const val SELECT_HOME = " select"
 
 @Composable
 private fun StripRows(rows: Int, modifier: Modifier, content: @Composable () -> Unit) {
@@ -723,6 +722,7 @@ fun PadScreen(
     val shown = draft ?: profile
     val shownIndex = (if (editing) editIndex else wsIndex).coerceIn(0, shown.workspaces.lastIndex)
     val ws = shown.workspace(shownIndex)
+    DraftAccent(draft, editIndex, visuals.accent)
 
     // Live mappings: per control, its mappings (not haptics), what it sends now, and until when it
     // stays shown; watched until [liveWatchUntil] after the last touch (a tap may wait out its window).
@@ -1881,7 +1881,7 @@ fun PadScreen(
             }
             Text(
                 "The phone took that touch. Turn off its three-finger screenshot gestures to use touchpad gestures.",
-                color = Color.White.copy(alpha = 0.7f),
+                color = GpColor.textDim,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.align(Alignment.TopCenter).padding(16.dp),
             )
@@ -1965,6 +1965,7 @@ fun PadScreen(
             }
             // A control the edit left as it was keeps its label: a drag works out only the moved one's.
             val labels = remember(ws, editing, controlMappings) { labelCache.labels(ws, editing, controlMappings) }
+            val looks = remember(ws.touchControls, ws.look, shown.defaults.look, labels, controlMappings, GpColor.accent) { shownLooks(ws, shown.defaults, controlMappings, GpColor.accent) }
             // The PC's phone overlay draws this layout on its phone (the last one in play stays during edit mode).
             if (!editing) {
                 val setName = if (layers.set == MappingSet.BASE && layers.overrides.isEmpty()) "" else {
@@ -1973,7 +1974,7 @@ fun PadScreen(
                 }
                 // The layout without what changes on a press (held corners and sticks, lit controls, frames):
                 // those are read outside composition below, so a press doesn't recompose the pad.
-                val overlayBase = overlayLayout(ws, shown, labels, setName, w, h)
+                val overlayBase = overlayLayout(ws, shown, labels, looks, setName, w, h, density.density)
                 LaunchedEffect(overlayBase) {
                     runtime.wifi.overlay.setLayout(overlayBase)
                     snapshotFlow { cornersHeld + heldSticks }.collect { runtime.wifi.overlay.uiHeld = it }
@@ -2006,7 +2007,6 @@ fun PadScreen(
             // Gyro displays are drawn elsewhere. No return inside key {}: D8 can't take a composable inline return.
             // Toggle-synced buttons are painted in their sync's own colour.
             val syncTints = remember(ws.touchControls) { toggleSyncTints(ws.touchControls) }
-            val looks = remember(ws.touchControls, ws.look, shown.defaults.look, labels, controlMappings, GpColor.accent) { shownLooks(ws, shown.defaults, controlMappings, GpColor.accent) }
             for (c in hitOrder(ws.touchControls, portrait).asReversed().filter { it.kind != TouchKind.DISPLAY }) key(c.id) {
                 val r = half(c)
                 val rh = halfH(c)
@@ -2076,10 +2076,11 @@ fun PadScreen(
                 }
                 // Global (in every workspace): a small globe at its top right while editing.
                 if (editing && c.global) {
-                    Text(
-                        "🌐",
-                        fontSize = 12.sp,
-                        modifier = Modifier.offset {
+                    Icon(
+                        ArrangeIcons.Global,
+                        contentDescription = "Global",
+                        tint = HUD_ACCENT,
+                        modifier = Modifier.size(14.dp).offset {
                             IntOffset((ctr.x + r * 0.7f - 6.dp.toPx()).roundToInt(), (ctr.y - rh - 4.dp.toPx()).roundToInt())
                         },
                     )
@@ -2146,16 +2147,7 @@ fun PadScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
         ) {
-            Surface(shape = RoundedCornerShape(50), color = Color(0xE01E232B)) {
-                Text(
-                    "${shownIndex + 1}/${shown.workspaces.size} · ${ws.name}",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
+            PadNote("${shownIndex + 1}/${shown.workspaces.size} · ${ws.name}")
         }
 
         val layerText = if (layers.set == MappingSet.BASE && layers.overrides.isEmpty()) null else {
@@ -2163,23 +2155,11 @@ fun PadScreen(
             (listOf(name(layers.set)) + layers.overrides.map { "+ " + name(it) }).joinToString(" ")
         }
         if (!editing && layerText != null) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color(0xE01E232B),
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val top = layers.overrides.lastOrNull() ?: layers.set
-                    if (top != MappingSet.BASE) Box(Modifier.size(8.dp).background(setColor(top), CircleShape))
-                    Text(
-                        layerText,
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
-            }
+            val top = layers.overrides.lastOrNull() ?: layers.set
+            PadNote(
+                layerText, Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                dot = if (top != MappingSet.BASE) setColor(top) else null,
+            )
         }
 
         // A small red dot while Diagnostics is on, here or in the companion (switched by hand or by an agent).
@@ -2252,72 +2232,20 @@ fun PadScreen(
             /** The ⠿ dots at the start of each row of the edit menu: drag to move it. */
             @Composable
             fun DragDots() {
-                Text(
-                    "⠿",
-                    color = Color.White.copy(alpha = 0.8f),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier
-                        .pointerInput(w, h) {
-                            detectDragGestures { change, drag ->
-                                change.consume()
-                                menuOffset = clampMenu(clampMenu(menuOffset) + drag)
-                            }
+                GripDots(
+                    Modifier.pointerInput(w, h) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            menuOffset = clampMenu(clampMenu(menuOffset) + drag)
                         }
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    },
                 )
             }
 
             /** The pill of the open Add / Presets list, in its list's colours like a tab over it: tap to close it. */
             @Composable
             fun ListTab(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-                // Drawn by hand, not a clickable Surface: that keeps a 48 dp touch size, which made
-                // its row taller than the others (the rows spread when a list opened).
-                val shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-                Text(
-                    text,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    modifier = modifier
-                        .clip(shape)
-                        .background(PANEL_TAB_COLOR, shape)
-                        .border(1.dp, PANEL_TAB_OUTLINE, shape)
-                        .clickable(onClick = onClick)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-
-            /**
-             * A button of the menu's strips, as small as the Add list's pills so every row stays
-             * compact: filled (light, or in [colors]) or [outlined].
-             */
-            @Composable
-            fun PanelPill(
-                modifier: Modifier = Modifier,
-                outlined: Boolean = false,
-                colors: ButtonColors? = null,
-                onClick: () -> Unit,
-                content: @Composable () -> Unit,
-            ) {
-                val shape = RoundedCornerShape(50)
-                val text = colors?.contentColor ?: Color.White
-                Box(
-                    modifier
-                        .clip(shape)
-                        .then(
-                            when {
-                                colors != null -> Modifier.background(colors.containerColor, shape)
-                                outlined -> Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), shape)
-                                else -> Modifier.background(Color.White.copy(alpha = 0.18f), shape)
-                            },
-                        )
-                        .clickable(onClick = onClick)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    CompositionLocalProvider(LocalContentColor provides text) {
-                        ProvideTextStyle(MaterialTheme.typography.labelLarge, content)
-                    }
-                }
+                HudPill(onClick, modifier, on = true) { Text(text, maxLines = 1) }
             }
 
             // The edit menu floats over the pad: drag it by its dots to reach what is under it, and
@@ -2333,9 +2261,9 @@ fun PadScreen(
                         if (panelWidth != null) Modifier.width(with(density) { panelWidth.toDp() })
                         else Modifier.widthIn(max = maxWidth - 16.dp),
                     ),
-                shape = RoundedCornerShape(16.dp),
-                color = PANEL_COLOR,
-                shadowElevation = 8.dp,
+                shape = MENU_SHAPE,
+                color = HUD_PANEL,
+                border = BorderStroke(GpDim.hairline, HUD_ACCENT.copy(alpha = 0.45f)),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
@@ -2354,10 +2282,13 @@ fun PadScreen(
                             fill: Boolean = false,
                             /** The open Add / Presets list: in the colours of its tab (its pill above). */
                             tab: Boolean = false,
+                            /** Another one scrolls the strip back to its start, where its buttons are; null = leave it. */
+                            home: String? = null,
                             content: @Composable () -> Unit,
                         ) {
                             val scroll = rememberScrollState()
-                            val shape = RoundedCornerShape(12.dp)
+                            LaunchedEffect(home) { if (home != null) scroll.animateScrollTo(0) }
+                            val shape = GpShape.chip
                             Box(
                                 Modifier
                                     .weight(1f, fill = fill)
@@ -2365,8 +2296,8 @@ fun PadScreen(
                                     // As tall as its rows, so the ⠿ beside each row lines up with it.
                                     .height(PANEL_ROW_HEIGHT * rows + PANEL_ROW_GAP * (rows - 1) + 8.dp)
                                     .clip(shape)
-                                    .then(if (tab) Modifier.background(PANEL_TAB_COLOR) else Modifier)
-                                    .border(1.dp, if (tab) PANEL_TAB_OUTLINE else Color.White.copy(alpha = 0.25f), shape),
+                                    .then(if (tab) Modifier.background(PANEL_TAB_COLOR.copy(alpha = 0.5f)) else Modifier)
+                                    .border(1.dp, if (tab) PANEL_TAB_OUTLINE.copy(alpha = 0.5f) else GpColor.hairline, shape),
                             ) {
                                 StripRows(
                                     rows,
@@ -2501,7 +2432,7 @@ fun PadScreen(
                         @Composable
                         fun AddChip(
                             label: String,
-                            outlined: Boolean,
+                            preset: Boolean,
                             onLongPress: (() -> Unit)? = null,
                             onAdd: (Offset?) -> Unit,
                         ) {
@@ -2510,19 +2441,21 @@ fun PadScreen(
                             val held = dropping?.first == label
                             val add by rememberUpdatedState(onAdd)
                             val longPress by rememberUpdatedState(onLongPress)
-                            val shape = RoundedCornerShape(50)
-                            Text(
-                                label,
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                modifier = Modifier
+                            Row(
+                                Modifier
                                     .onGloballyPositioned { coords[0] = it }
-                                    .clip(shape)
-                                    .addChipLook(held, outlined, shape)
+                                    .height(MENU_PILL_HEIGHT)
+                                    .hudPill(false, if (held) SELECTED_COLOR else null)
                                     .pointerInput(label, w, h) { addChipGestures(label, coords, haptic, { add(it) }) { longPress } }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
+                                    .padding(horizontal = 14.dp),
+                                Arrangement.spacedBy(6.dp),
+                                Alignment.CenterVertically,
+                            ) {
+                                CompositionLocalProvider(LocalContentColor provides GpColor.text) {
+                                    if (preset) PresetMark()
+                                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                }
+                            }
                         }
 
                         /** A pad position for something added: where it was dropped, else the middle. */
@@ -2531,15 +2464,14 @@ fun PadScreen(
 
                         // Undo and redo, and the lock that keeps drags and pinches from changing the layout.
                         @Composable
-                        fun MenuIcon(icon: ImageVector, label: String, enabled: Boolean, small: Boolean = false, onClick: () -> Unit) = Icon(
+                        fun MenuIcon(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) = Icon(
                             icon,
                             contentDescription = label,
-                            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+                            tint = if (enabled) HUD_TEXT else HUD_TEXT.copy(alpha = 0.3f),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
                                 .clickable(enabled = enabled, onClick = onClick)
-                                .padding(if (small) 1.dp else 5.dp)
-                                .size(if (small) 14.dp else 22.dp),
+                                .padding(9.dp)
+                                .size(22.dp),
                         )
                         val canUndo = undoSteps.isNotEmpty() || (undoBase[0] != null && draft !== undoBase[0])
                         val canRedo = redoSteps.isNotEmpty() && (undoBase[0] == null || draft == undoBase[0])
@@ -2568,28 +2500,19 @@ fun PadScreen(
                             for (r in 0 until rows) LeftCell { icon(r) }
                         }
 
-                        /** Done, Cancel, Select and what the picked or selected controls can do (Group, Sync, Save as preset). */
+                        /** Select and what the picked or selected controls can do (Group, Sync, Save as preset). */
                         @Composable
                         fun ModePills() {
                             Row(
-                                Modifier.padding(start = 2.dp, end = 6.dp),
+                                Modifier,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                PanelPill(
-                                    onClick = { finishEditing() }) { Text("Done") }
-                                PanelPill(outlined = true, onClick = {
-                                    // Nothing changed: leave at once; else ask first.
-                                    if (draft?.copy(gamePresets = profile.gamePresets) == profile) discardEdits() else confirmingCancel = true
-                                }) { Text("Cancel") }
-                                val pickColors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = PICKED_COLOR,
-                                    contentColor = Color.Black,
-                                )
+                                val pickColors = PICKED_COLOR
                                 // Select: taps pick several controls to move together, and Group joins them.
                                 // Turning it off keeps a group that was picked selected (ready to pinch).
                                 if (selectMode) {
-                                    PanelPill(colors = pickColors, onClick = {
+                                    HudPill(tint = pickColors, onClick = {
                                         val controls = editControls()
                                         val left = picked.filterTo(LinkedHashSet()) { id -> controls.any { it.id == id } }
                                         selected = if (ControlGroups.units(controls, left) == 1) left.first() else null
@@ -2598,47 +2521,44 @@ fun PadScreen(
                                     }) { Text("Select") }
                                     val controls = editControls()
                                     if (ControlGroups.units(controls, picked) >= 2) {
-                                        PanelPill(
-                                            colors = pickColors,
+                                        HudPill(
+                                            tint = pickColors,
                                             onClick = { editWorkspace { ControlGroups.group(it, picked) } }) { Text("Group") }
                                     }
                                     if (ControlGroups.anyGrouped(controls, picked)) {
-                                        PanelPill(
-                                            colors = pickColors,
+                                        HudPill(
+                                            tint = pickColors,
                                             onClick = { editWorkspace { ControlGroups.ungroup(it, picked) } }) { Text("Ungroup") }
                                     }
                                     // Sync (teal), a menu: Size (the picked ones keep their places but change size
                                     // together; a control is grouped or size-synced, never both), and for Toggle
                                     // buttons Flip or Never both ("One at a time" for three or more).
-                                    val syncColors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = SYNCED_COLOR,
-                                        contentColor = Color.Black,
-                                    )
+                                    val syncColors = SYNCED_COLOR
                                     if (sync.any) {
                                         if (syncShown) {
                                             ListTab("Sync ▴", Modifier.layoutId(STRIP_LAST_ROW)) { syncOpen = false }
                                         } else {
-                                            PanelPill(colors = syncColors, modifier = Modifier.layoutId(STRIP_LAST_ROW),
+                                            HudPill(tint = syncColors, modifier = Modifier.layoutId(STRIP_LAST_ROW),
                                                 onClick = { syncOpen = true; addOpen = false; presetsOpen = false }) { Text("Sync +") }
                                         }
                                     }
                                     // One whole group picked: save it as a preset (Add preset).
                                     if (ControlGroups.units(controls, picked) == 1 && ControlGroups.anyGrouped(controls, picked)) {
-                                        PanelPill(
-                                            colors = pickColors,
+                                        HudPill(
+                                            tint = pickColors,
                                             onClick = { savingGroup = controls.filter { it.id in ControlGroups.expand(controls, picked) } }) { Text("Save as preset") }
                                     }
                                 } else {
-                                    PanelPill(outlined = true, onClick = { startPicking() }) { Text("Select") }
+                                    HudPill(onClick = { startPicking() }) { Text("Select") }
                                 }
                                 // A selected control in a group: Ungroup (amber, like its other buttons).
                                 val grouped = if (selectMode) null else findControl(selected)?.takeIf { it.group != null }
                                 if (grouped != null) {
-                                    PanelPill(
-                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = SELECTED_COLOR, contentColor = Color.Black),
+                                    HudPill(
+                                        tint = SELECTED_COLOR,
                                         onClick = { editWorkspace { ControlGroups.ungroup(it, listOf(grouped.id)) } }) { Text("Ungroup") }
-                                    PanelPill(
-                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = SELECTED_COLOR, contentColor = Color.Black),
+                                    HudPill(
+                                        tint = SELECTED_COLOR,
                                         onClick = {
                                             val controls = editControls()
                                             val unit = ControlGroups.unitOf(controls, grouped.id)
@@ -2653,17 +2573,14 @@ fun PadScreen(
                             // The selected control's settings and mappings (a long press opens the mappings).
                             val chosen = if (selectMode) null else findControl(selected)
                             if (chosen != null) {
-                                val selColors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = SELECTED_COLOR,
-                                    contentColor = Color.Black,
-                                )
-                                PanelPill(
-                                    colors = selColors,
+                                val selColors = SELECTED_COLOR
+                                HudPill(
+                                    tint = selColors,
                                     onClick = { menu = EditMenu.CONTEXT }) { Text("Configure") }
                                 val d = draft
                                 if (d != null && !isCorner(d, chosen.id) && chosen.kind != TouchKind.DISPLAY && chosen.kind != TouchKind.CURVE) {
-                                    PanelPill(
-                                        colors = selColors,
+                                    HudPill(
+                                        tint = selColors,
                                         onClick = { menu = EditMenu.MAPPING }) { Text("Map") }
                                 }
                             }
@@ -2676,7 +2593,7 @@ fun PadScreen(
                             if (addOpen) {
                                 ListTab("Add ▴", Modifier.layoutId(STRIP_LAST_ROW)) { addOpen = false }
                             } else {
-                                PanelPill(outlined = true,
+                                HudPill(
                                     modifier = Modifier.layoutId(STRIP_LAST_ROW),
                                     onClick = { addOpen = true; presetsOpen = false; syncOpen = false },
                                 ) { Text("Add +") }
@@ -2685,29 +2602,30 @@ fun PadScreen(
                             if (presetsOpen) {
                                 ListTab("Add preset ▴", Modifier.layoutId(STRIP_LAST_ROW)) { presetsOpen = false }
                             } else {
-                                PanelPill(outlined = true,
+                                HudPill(
                                     modifier = Modifier.layoutId(STRIP_LAST_ROW),
                                     onClick = { presetsOpen = true; addOpen = false; syncOpen = false },
-                                ) { Text("Add preset ★") }
+                                ) { Text("Add preset")
+                                    PresetMark() }
                             }
                         }
 
                         /** Snap, Reach and the Devices preset. */
                         @Composable
                         fun LayoutPills() {
-                            PanelPill(
-                                outlined = snapMode == EditSnap.OFF,
+                            HudPill(
+                                on = snapMode != EditSnap.OFF,
                                 onClick = { runtime.editAids.setSnap(snapMode.next) }) { Text(snapMode.label) }
                             // The thumbs' comfortable arcs, under the controls.
-                            PanelPill(
-                                outlined = !reachOn,
+                            HudPill(
+                                on = reachOn,
                                 onClick = { runtime.editAids.setReach(!reachOn) }) { Text("Reach") }
                             // The controller, keyboard and mouse preset this workspace uses, or none.
                             Box {
                                 var picking by remember { mutableStateOf(false) }
                                 val presets = (draft ?: profile).devicePresets
                                 val pinned = presets.firstOrNull { it.id == ws.devicePreset }
-                                PanelPill(outlined = true, onClick = { picking = true }) {
+                                HudPill(onClick = { picking = true }) {
                                     Text("Devices: " + (pinned?.name ?: "None"))
                                 }
                                 if (picking) {
@@ -2729,18 +2647,7 @@ fun PadScreen(
                             // three or more) for picked Toggle buttons. ✓ marks their current toggle sync.
                             @Composable
                             fun SyncChip(label: String, chosen: Boolean = false, onClick: () -> Unit) {
-                                val shape = RoundedCornerShape(50)
-                                Text(
-                                    label,
-                                    color = if (chosen) Color.Black else Color.White,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .clip(shape)
-                                        .background(if (chosen) SYNCED_COLOR else Color.White.copy(alpha = 0.18f), shape)
-                                        .clickable { syncOpen = false; onClick() }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
+                                HudPill({ syncOpen = false; onClick() }, tint = if (chosen) SYNCED_COLOR else null) { Text(label, maxLines = 1) }
                             }
                             val ids = picked
                             if (sync.canSize) SyncChip("Size") { editWorkspace { ControlGroups.syncSize(it, sync.sizeIds) } }
@@ -2754,7 +2661,7 @@ fun PadScreen(
                             if (sync.toggleSynced) SyncChip("Unsync toggles") { editWorkspace { ControlGroups.unsyncToggles(it, ids) } }
                             if (sync.flip && !sync.neverBoth) Text(
                                 "Never both needs the same Initial state",
-                                color = Color.White.copy(alpha = 0.7f),
+                                color = GpColor.textDim,
                                 style = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
@@ -2854,7 +2761,7 @@ fun PadScreen(
                             // fullscreen), global, while this workspace has neither.
                             val hereNow = (draft ?: profile).workspace(editIndex)
                             if (hereNow.touchControls.none { it.id == NavCorners.PREV || it.id == NavCorners.NEXT }) {
-                                AddChip("★ Workspace arrows", true) addArrows@{ _ ->
+                                AddChip("Workspace arrows", true) addArrows@{ _ ->
                                     if (draft == null) return@addArrows
                                     val (controls, mappings) = NavCorners.arrowsPreset()
                                     editWorkspace { it.copy(touchControls = it.touchControls + controls, mappings = it.mappings + mappings) }
@@ -2865,13 +2772,13 @@ fun PadScreen(
                             if (padLibrary.isEmpty()) {
                                 Text(
                                     "No own presets yet: Save as preset in a display's settings, a button's settings or a picked group",
-                                    color = Color.White.copy(alpha = 0.7f),
+                                    color = GpColor.textDim,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 4.dp),
                                 )
                             }
                             for (b in padLibrary) {
-                                AddChip("★ " + ButtonLibrary.name(b), true, onLongPress = { removingLib = b }) addLib@{ at ->
+                                AddChip(ButtonLibrary.name(b), true, onLongPress = { removingLib = b }) addLib@{ at ->
                                     val d = draft ?: return@addLib
                                     val wk = d.workspace(editIndex)
                                     fun prefix(c: TouchControl) = when (c.kind) {
@@ -2912,37 +2819,43 @@ fun PadScreen(
                                     MenuIcon(EditIcons.Redo, "Redo", canRedo) { redoEdit() }
                                 }
                             }
-                            ScrollStrip(mainRows, fill = panelWidth != null) {
+                            ScrollStrip(mainRows, fill = panelWidth != null, home = if (selectMode) SELECT_HOME else selected) {
                                 // Everything but undo and redo scrolls, so a narrow (portrait) panel reaches it all.
                                 // The workspace's settings, the same page as the touchpad's Settings
                                 // in its mapping editor, on the draft like the rest of edit mode.
                                 // ⚙ and the lock first: side by side in one row; in two rows one above the other
                                 // (the strip puts its first two items in rows 1 and 2).
                                 @Composable
-                                fun Gear(small: Boolean) = MenuIcon(EditIcons.Tune, "Workspace settings", true, small) {
+                                fun Gear() = MenuIcon(EditIcons.Tune, "Workspace settings", true) {
                                     selected = TOUCHPAD_SELECTION
                                     menu = EditMenu.CONTEXT
                                 }
                                 @Composable
-                                fun LockIcon(small: Boolean) = MenuIcon(
+                                fun LockIcon() = MenuIcon(
                                     if (layoutLocked) EditIcons.Lock else EditIcons.LockOpen,
                                     if (layoutLocked) "Unlock layout" else "Lock layout",
                                     true,
-                                    small,
                                 ) { runtime.setEditLayoutLocked(!layoutLocked) }
-                                Gear(false)
-                                LockIcon(false)
-                                ModePills()
+                                Gear()
+                                LockIcon()
+                                // What acts on the marked controls first, so it shows without scrolling.
                                 ChosenPills()
+                                ModePills()
                                 ListTabs()
                                 LayoutPills()
+                                HudPill({
+                                    // Nothing changed: leave at once; else ask first.
+                                    if (draft?.copy(gamePresets = profile.gamePresets) == profile) discardEdits() else confirmingCancel = true
+                                }) { Text("Cancel") }
                                 Text(
                                     ws.name + " · " + if (portrait) "portrait layout" else "landscape layout",
-                                    color = Color.White.copy(alpha = 0.7f),
+                                    color = GpColor.textDim,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(end = 4.dp),
                                 )
                             }
+                            // Always in reach, whatever the strip is scrolled to, and nowhere near Cancel.
+                            HudPill(::finishEditing, Modifier.align(Alignment.Top).padding(top = 4.dp), on = true) { Text("Done") }
                         }
                         // Add (opened by Add + above): every control and display that can be added. Add preset (★):
                         // the saved buttons, displays and groups (the library, outlined). Tap one to add it in the
@@ -2998,10 +2911,10 @@ fun PadScreen(
                     ) {
                         // A corner grip: two short diagonal lines.
                         Canvas(Modifier.size(14.dp)) {
-                            val c = Color.White.copy(alpha = 0.6f)
-                            val sw = 2.dp.toPx()
-                            drawLine(c, Offset(size.width, size.height * 0.15f), Offset(size.width * 0.15f, size.height), sw, StrokeCap.Round)
-                            drawLine(c, Offset(size.width, size.height * 0.6f), Offset(size.width * 0.6f, size.height), sw, StrokeCap.Round)
+                            val c = GpColor.textDim
+                            val sw = 1.5f.dp.toPx()
+                            drawLine(c, Offset(size.width, size.height * 0.15f), Offset(size.width * 0.15f, size.height), sw)
+                            drawLine(c, Offset(size.width, size.height * 0.6f), Offset(size.width * 0.6f, size.height), sw)
                         }
                     }
                 }
@@ -3085,11 +2998,9 @@ fun PadScreen(
                     if (overlapHint == hint) overlapHint = null
                 }
                 val p = hint.first
-                Text(
+                PadNote(
                     hint.third + " · Double tap to open editor",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
+                    edge = SELECTED_COLOR,
                     modifier = Modifier
                         .layout { m, cs ->
                             val pl = m.measure(cs.copy(minWidth = 0, minHeight = 0))
@@ -3097,10 +3008,7 @@ fun PadScreen(
                             val x = (p.x.roundToInt() - pl.width / 2).coerceIn(0, max(0, w.roundToInt() - pl.width))
                             val y = (p.y.roundToInt() - gap - pl.height).let { if (it < 0) p.y.roundToInt() + gap else it }
                             layout(pl.width, pl.height) { pl.place(x, y) }
-                        }
-                        .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(50))
-                        .border(1.dp, SELECTED_COLOR, RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        },
                 )
             }
 
@@ -3113,13 +3021,13 @@ fun PadScreen(
                     Modifier
                         .offset { IntOffset((p.x - r).roundToInt(), (p.y - r).roundToInt()) }
                         .size(if (out) 64.dp else 56.dp)
-                        .background(SELECTED_COLOR.copy(alpha = if (out) 0.95f else 0.4f), CircleShape)
-                        .then(if (out) Modifier.border(2.dp, Color.White, CircleShape) else Modifier),
+                        .background(HUD_PANEL.copy(alpha = if (out) 0.9f else 0.5f), MENU_SHAPE)
+                        .border(if (out) 2.dp else 1.dp, SELECTED_COLOR.copy(alpha = if (out) 1f else 0.5f), MENU_SHAPE),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        label.removePrefix("+ "),
-                        color = Color.Black,
+                        label,
+                        color = if (out) HUD_TEXT else GpColor.textDim,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 2,
                         modifier = Modifier.padding(4.dp),
@@ -3433,7 +3341,7 @@ fun PadScreen(
         removingLib?.let { b ->
             AlertDialog(
                 onDismissRequest = { removingLib = null },
-                title = { Text("★ " + ButtonLibrary.name(b)) },
+                title = { Text(ButtonLibrary.name(b)) },
                 text = { Text("Rename this preset, or delete it. What was already added from it stays where it is.") },
                 confirmButton = {
                     TextButton(onClick = {
@@ -3692,10 +3600,9 @@ private fun CornerPanel(
 ) {
     Surface(
         modifier = modifier.width(width),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 4.dp,
-        shadowElevation = 8.dp,
+        shape = MENU_SHAPE,
+        color = HUD_PANEL,
+        border = BorderStroke(GpDim.hairline, HUD_ACCENT.copy(alpha = 0.45f)),
     ) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
@@ -3732,12 +3639,10 @@ private fun CornerSettings(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onClose) { Text("✕") }
+        CloseButton(onClose)
     }
     Text(
-        "Tap ← for the previous workspace and → for the next. Press both at the same time for " +
-                "fullscreen (the buttons at the top hide); press both again to leave it. Back also switches fullscreen on and off. The corners are " +
-                "the same in every workspace; drag each one where you like.",
+        "Previous and next workspace; both together: fullscreen on or off, as Back does. The same in every workspace.",
         style = MaterialTheme.typography.bodyMedium,
     )
     SizeSlider("Size", control.placeSize(inPortrait), onSize)
@@ -3752,14 +3657,11 @@ private fun CornerSettings(
     )
 }
 
-/** The edit panel's colour, shared by the menus that open from it. */
-private val PANEL_COLOR = Color(0xE01E232B)
-
 /** The gap between the edit panel and a menu it opens, and around and between the menu's items. */
 private val PANEL_MENU_GAP = 6.dp
 
 /**
- * A menu opened from the edit panel: a rounded card of the panel's colour that opens below [panel]
+ * A menu opened from the edit panel: a card that looks like the panel that opens below [panel]
  * (its window bounds), or above it when there is no room below, never over it.
  */
 @Composable
@@ -3782,7 +3684,7 @@ private fun PanelMenu(panel: Rect, onDismiss: () -> Unit, content: @Composable C
         }
     }
     Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-        Surface(shape = RoundedCornerShape(24.dp), color = PANEL_COLOR, shadowElevation = 8.dp) {
+        Surface(shape = MENU_SHAPE, color = HUD_PANEL, border = BorderStroke(GpDim.hairline, HUD_ACCENT.copy(alpha = 0.45f))) {
             Column(
                 Modifier.width(IntrinsicSize.Max).padding(PANEL_MENU_GAP),
                 verticalArrangement = Arrangement.spacedBy(PANEL_MENU_GAP),
@@ -3804,25 +3706,14 @@ private class SyncChoices(controls: List<TouchControl>, picked: Set<String>) {
     val any: Boolean = canSize || sizeSynced || flip || toggleSynced
 }
 
-/** A capsule in a [PanelMenu]; the [chosen] one is filled. */
+/** A line of a [PanelMenu]; the [chosen] one is lit. */
 @Composable
-private fun PanelMenuItem(text: String, chosen: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (chosen) colors.primaryContainer else Color.Transparent,
-        modifier = Modifier.fillMaxWidth().widthIn(min = 96.dp),
-    ) {
-        Text(
-            text,
-            color = if (chosen) colors.onPrimaryContainer else Color.White,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        )
-    }
-}
+private fun PanelMenuItem(text: String, chosen: Boolean, onClick: () -> Unit) = Box(
+    Modifier.fillMaxWidth().widthIn(min = 120.dp).height(GpDim.touch)
+        .background(if (chosen) GpColor.accentFill else Color.Transparent, GpShape.chip)
+        .clickable(onClick = onClick).padding(horizontal = 14.dp),
+    contentAlignment = Alignment.CenterStart,
+) { Text(text, color = if (chosen) GpColor.accentText else HUD_TEXT, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
 
 /** Notes every screen touch into [lastTouchMs] (uptime ms) and the fingers down into [fingersDown], consuming nothing. */
 private fun Modifier.watchTouches(lastTouchMs: LongArray, fingersDown: IntArray): Modifier = pointerInput(Unit) {
@@ -3886,11 +3777,11 @@ private fun TouchpadLabel(label: String, live: () -> String?) {
         Text(
             text,
             style = MaterialTheme.typography.titleMedium,
-            color = if (now != null) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.8f),
+            color = if (now != null) GpColor.accentText else HUD_TEXT.copy(alpha = 0.8f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .background(Color(0x66000000), RoundedCornerShape(8.dp))
+                .background(Color(0x66000000), GpShape.chip)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
@@ -3898,10 +3789,12 @@ private fun TouchpadLabel(label: String, live: () -> String?) {
 
 /**
  * The pad as the PC's phone overlay draws it ([w] x [h] px): [ws]'s controls back to front (gyro displays first)
- * with their [labels], then [shown]'s corners. Without what changes on a press (held corners and sticks, lit
+ * with their [labels] and [looks], then [shown]'s corners. Without what changes on a press (held corners and sticks, lit
  * controls, frames): those go to the overlay outside composition, so a press doesn't recompose the pad.
  */
-private fun overlayLayout(ws: Workspace, shown: Profile, labels: Map<String, String>, layer: String, w: Float, h: Float): OverlayLayout {
+private fun overlayLayout(
+    ws: Workspace, shown: Profile, labels: Map<String, String>, looks: Map<String, ShownLook>, layer: String, w: Float, h: Float, dp: Float,
+): OverlayLayout {
     val portrait = h > w
     val unit = minOf(w, h)
     fun control(c: TouchControl, kind: Int, label: String, opacity: Float): OverlayControl {
@@ -3911,6 +3804,14 @@ private fun overlayLayout(ws: Workspace, shown: Profile, labels: Map<String, Str
             x = c.placeX(portrait), y = c.placeY(portrait),
             w = 2f * half / w, h = 2f * (half * c.heightRatio) / h,
             label = label, opacity = opacity,
+            // A gyro display is only a place on the overlay. A stick is round whatever its shape says.
+            skin = if (kind == OverlayControl.DISPLAY) null else {
+                val look = looks[c.id] ?: PLAIN_LOOK
+                OverlaySkin(
+                    if (kind == OverlayControl.STICK) TouchShape.CIRCLE else c.shape, if (c.shape.turns) c.turn else 0, look.look,
+                    look.action?.takeIf { look.look.tint == LookTint.ACTION }?.toArgb()?.toLong(),
+                )
+            },
         )
     }
     val controls = hitOrder(ws.touchControls, portrait).asReversed().sortedBy { it.kind != TouchKind.DISPLAY }.map { c ->
@@ -3932,6 +3833,8 @@ private fun overlayLayout(ws: Workspace, shown: Profile, labels: Map<String, Str
         workspace = ws.name,
         layer = layer,
         controls = controls + corners,
+        dp = dp,
+        accent = GpColor.accent.toArgb(),
     )
 }
 
@@ -3988,12 +3891,3 @@ internal fun FirstStartDialog(onConnection: () -> Unit, onDone: () -> Unit) {
         dismissButton = { TextButton(onClick = onDone) { Text("Got it") } },
     )
 }
-
-/** An add chip's look: lit in the selection amber while [held] (being dragged out), else outlined or filled. */
-private fun Modifier.addChipLook(held: Boolean, outlined: Boolean, shape: Shape): Modifier = then(
-    when {
-        held -> Modifier.background(SELECTED_COLOR.copy(alpha = 0.5f), shape).border(1.dp, SELECTED_COLOR, shape)
-        outlined -> Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), shape)
-        else -> Modifier.background(Color.White.copy(alpha = 0.18f), shape)
-    },
-)

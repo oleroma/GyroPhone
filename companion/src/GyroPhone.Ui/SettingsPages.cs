@@ -21,7 +21,7 @@ internal sealed class PhonesPage : Page
     public PhonesPage(ICompanion app)
     {
         _app = app;
-        _root.Children.Add(Parts.Text("Phones", "H1"));
+        _root.Children.Add(Parts.PageTitle("Phones"));
 
         var pair = Parts.Button("Pair new phone", app.PairNewPhone, "Accent", "");
         pair.Margin = new Thickness(0, 0, 0, 16);
@@ -32,7 +32,8 @@ internal sealed class PhonesPage : Page
         _root.Children.Add(phones);
 
         var (pc, cb) = Parts.Card("This PC");
-        _hostKey = Parts.Text("");
+        _hostKey = Parts.Text("", "Value");
+        _hostKey.TextWrapping = TextWrapping.Wrap;
         cb.Children.Add(_hostKey);
         _keysFolder = Parts.Text("", "Sub");
         cb.Children.Add(_keysFolder);
@@ -92,7 +93,7 @@ internal sealed class GamepadPage : Page
     private readonly Seg<OutputMode> _output;
     private readonly TextBlock _outputHint;
     private readonly CheckBox _pause;
-    private readonly Ellipse _driverDot;
+    private readonly Rectangle _driverDot;
     private readonly TextBlock _driver;
     private readonly WrapPanel _driverButtons;
 
@@ -100,7 +101,7 @@ internal sealed class GamepadPage : Page
 
     public GamepadPage(ICompanion app)
     {
-        _root.Children.Add(Parts.Text("Gamepad", "H1"));
+        _root.Children.Add(Parts.PageTitle("Gamepad"));
 
         var (output, ob) = Parts.Card("Output");
         _output = new Seg<OutputMode>(app.SetOutputMode, false,
@@ -117,7 +118,7 @@ internal sealed class GamepadPage : Page
         _root.Children.Add(input);
 
         var (driver, db) = Parts.Card("Driver");
-        _driverDot = new Ellipse { Width = 9, Height = 9, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        _driverDot = new Rectangle { Width = 8, Height = 8, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         _driver = Parts.Text("");
         var row = new DockPanel();
         row.Children.Add(_driverDot);
@@ -156,7 +157,7 @@ internal sealed class GamepadPage : Page
 internal sealed class ConnectionPage : Page
 {
     private readonly StackPanel _root = new();
-    private readonly (Ellipse Dot, TextBlock Text, Button Fix) _network, _firewall, _usbRule, _server, _admin;
+    private readonly (Rectangle Dot, TextBlock Text, Button Fix) _network, _firewall, _usbRule, _server, _admin;
     private readonly CheckBox _usbDirect;
     private readonly Button _adb, _driverHelp;
 
@@ -164,7 +165,7 @@ internal sealed class ConnectionPage : Page
 
     public ConnectionPage(ICompanion app)
     {
-        _root.Children.Add(Parts.Text("Connection", "H1"));
+        _root.Children.Add(Parts.PageTitle("Connection"));
 
         var (checks, cb) = Parts.Card("Wi‑Fi");
         _network = Check(cb, "Network", "Make it Private…", app.OpenNetworkSettings);
@@ -191,14 +192,14 @@ internal sealed class ConnectionPage : Page
     }
 
     /// <summary>One check row: a status dot, its name and state, and the button that fixes it.</summary>
-    private static (Ellipse, TextBlock, Button) Check(StackPanel parent, string name, string fixLabel, Action fix)
+    private static (Rectangle, TextBlock, Button) Check(StackPanel parent, string name, string fixLabel, Action fix)
     {
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var dot = new Ellipse { Width = 9, Height = 9, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var dot = new Rectangle { Width = 8, Height = 8, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         g.Children.Add(dot);
         var n = Parts.Text(name);
         n.VerticalAlignment = VerticalAlignment.Center;
@@ -218,7 +219,7 @@ internal sealed class ConnectionPage : Page
         return (dot, t, b);
     }
 
-    private static void Set((Ellipse Dot, TextBlock Text, Button Fix) row, bool? ok, string text, bool showFix)
+    private static void Set((Rectangle Dot, TextBlock Text, Button Fix) row, bool? ok, string text, bool showFix)
     {
         row.Dot.SetResourceReference(Shape.FillProperty, ok switch { true => "OkBrush", false => "WarnBrush", null => "FaintBrush" });
         row.Text.Text = text;
@@ -260,24 +261,30 @@ internal sealed class ConnectionPage : Page
     }
 }
 
-/// <summary>App: starting with Windows, the tray icon's click, logs and the debug window, and the version.</summary>
+/// <summary>App: starting with Windows, the accent colour, the tray icon's click, logs and the debug window, and the version.</summary>
 internal sealed class AppPage : Page
 {
     private readonly StackPanel _root = new();
     private readonly CheckBox _autoStart, _pressListen, _pressNotice;
     private readonly Seg<TrayClickAction> _trayClick;
     private readonly TextBlock _version;
+    private readonly AccentPick _accent;
 
     public override FrameworkElement View => _root;
 
     public AppPage(ICompanion app)
     {
-        _root.Children.Add(Parts.Text("App", "H1"));
+        _root.Children.Add(Parts.PageTitle("App"));
 
         var (startup, sb) = Parts.Card("Startup");
         _autoStart = Parts.Toggle("Start with Windows", app.ToggleAutoStart, "The companion starts when you sign in and waits in the tray.");
         sb.Children.Add(_autoStart);
         _root.Children.Add(startup);
+
+        var (colour, xb) = Parts.Card("Colour");
+        _accent = new AccentPick(app);
+        xb.Children.Add(_accent.View);
+        _root.Children.Add(colour);
 
         var (tray, tb) = Parts.Card("Tray icon");
         tb.Children.Add(Parts.Text("Clicking the icon"));
@@ -300,7 +307,8 @@ internal sealed class AppPage : Page
 
 
         var (about, ab) = Parts.Card("About");
-        _version = Parts.Text("");
+        _version = Parts.Text("", "Value");
+        _version.TextWrapping = TextWrapping.Wrap;
         ab.Children.Add(_version);
         ab.Children.Add(Parts.Text("When a newer build is installed, the companion restarts into it by itself. Settings and pairings are kept.", "Hint"));
         _root.Children.Add(about);
@@ -313,6 +321,7 @@ internal sealed class AppPage : Page
         Parts.SetChecked(_pressNotice, v.PressKeyNotice);
         _pressNotice.IsEnabled = v.PressKeyListen;
         _trayClick.Set(v.TrayClick);
+        _accent.Set(v.Accent);
         _version.Text = v.UpdatePending is { } p ? $"{v.Version} · {p}" : v.Version;
     }
 }

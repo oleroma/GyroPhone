@@ -278,11 +278,17 @@ internal fun MsOverride(
     onReset: (() -> Unit)?,
     hint: String? = null,
     children: ChildInfo? = null,
+    /** Under the slider, drawn with the time as it is dragged. */
+    picture: (@Composable (Int) -> Unit)? = null,
     onSet: (Int) -> Unit,
-) = OverrideSlider(
-    key, "$title %.0f ms", ms.toFloat(), range.first.toFloat()..range.last.toFloat(), 10f,
-    overridden, onReset, hint, children = children,
-) { onSet(it.roundToInt()) }
+) {
+    var live by remember(key, ms) { mutableStateOf<Float?>(null) }
+    OverrideSlider(
+        key, "$title %.0f ms", ms.toFloat(), range.first.toFloat()..range.last.toFloat(), 10f,
+        overridden, onReset, hint, onLive = { live = it }, children = children,
+    ) { onSet(it.roundToInt()) }
+    if (picture != null) NotSearching { picture((live ?: ms.toFloat()).roundToInt()) }
+}
 
 /** "Reset all to …": every setting of a level back to its parent's, once confirmed. */
 @Composable

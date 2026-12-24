@@ -5,8 +5,11 @@ import com.oleroma.gyrophone.core.model.InputSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,13 +19,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
@@ -44,15 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.max
@@ -66,7 +58,6 @@ import com.oleroma.gyrophone.core.model.MappingSet
 import com.oleroma.gyrophone.core.model.PhysicalDevice
 import com.oleroma.gyrophone.core.model.Profile
 import com.oleroma.gyrophone.core.model.PhysicalControl
-import com.oleroma.gyrophone.core.model.PhysicalKind
 import com.oleroma.gyrophone.core.model.PhysicalLayouts
 import com.oleroma.gyrophone.core.model.withSets
 import com.oleroma.gyrophone.runtime.GamepadRuntime
@@ -99,6 +90,14 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
     // "Press a button": waiting for a press on an attached device, to open that control's editor.
     var learning by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    // The tab in use is in sight, however many there are.
+    val shown = remember { BringIntoViewRequester() }
+    LaunchedEffect(preset?.id) {
+        // Once it is laid out.
+        withFrameNanos { }
+        withFrameNanos { }
+        if (preset != null) shown.bringIntoView()
+    }
 
     /** [p] with the current workspace using preset [id] (null: none, its devices do nothing). */
     fun using(p: Profile, id: String?): Profile =
@@ -134,6 +133,7 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                     selected = p.id == preset?.id,
                     onClick = { use(p.id) },
                     onLongClick = { menuFor = p },
+                    modifier = if (p.id == preset?.id) Modifier.bringIntoViewRequester(shown) else Modifier,
                 )
             }
             TextButton(onClick = { add() }) { Text("+ Preset") }
@@ -157,13 +157,13 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                 }
             } else {
                 val all = preset.mappings(device)
-                val counts = remember(all, device) { HashMap<String, Int>() }
+                val said = remember(all, device) { HashMap<String, Says>() }
                 fun lines(e: Element) = DevicePresets.remaps(device, all, e.inputs).map { r ->
                     val layer = if (r.set == MappingSet.BASE) "" else (ws.sets.firstOrNull { it.id == r.set }?.label ?: "Layer ${r.set}") + " · "
                     layer + r.input to r.targets.joinToString(", ") { Describe.shortTarget(it) }
                 }
                 board.wire(
-                    count = { e -> counts.getOrPut(e.id) { DevicePresets.remaps(device, all, e.inputs).sumOf { it.targets.size } } },
+                    says = { e -> said.getOrPut(e.id) { saysOf(device, all, e.inputs) } },
                     onOpen = { editing = it },
                     onSwap = { a, b ->
                         val swap = Swapped("Swapped ${a.label} and ${b.label}", preset) { DevicePresets.swap(it, device, a.id, a.inputs, b.id, b.inputs) }
@@ -174,6 +174,8 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                         undo = swap
                     },
                 )
+                // Not under the open editor, nor while a press is waited for (it goes there instead).
+                FollowDevice(runtime, board, on = editing == null && !learning && (device != PhysicalDevice.CONTROLLER || controllers.isNotEmpty()))
                 BoardArea(board, Modifier.fillMaxSize()) {
                     when (device) {
                         PhysicalDevice.CONTROLLER -> {
@@ -182,7 +184,7 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                                 val keys = PhysicalLayouts.paddles[c.id]
                                 keys == null || controllers.isEmpty() || controllers.any { p -> p.keys.isEmpty() || p.keys.any { it in keys } }
                             }
-                            HandlesView(board, has)
+                            HandlesView(board, has) { ControllerStatus(controllers.map { it.name }) }
                         }
                         PhysicalDevice.KEYBOARD -> KeyboardView(board)
                         PhysicalDevice.MOUSE -> MouseView(board)
@@ -206,10 +208,7 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
             }
         }
         HorizontalDivider()
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        val switch = @Composable {
             DeviceSwitch(
                 PhysicalDevice.entries,
                 device,
@@ -224,16 +223,30 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                 },
                 onPick = { deviceName = it.name },
             )
-            if (preset != null) TextButton(onClick = { learning = true }) { Text("⌨ Press a button") }
-            Spacer(Modifier.weight(1f))
-            Text(
-                "Tap: what it does · Hold: edit · Hold and drag: swap",
+        }
+        val press = @Composable { if (preset != null) TextButton(onClick = { learning = true }) { Text("Press a button…") } }
+        val hint = @Composable { modifier: Modifier, align: TextAlign ->
+            if (preset != null) Text(
+                "Tap: edit · Hold: what it does · Hold and drag: swap",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp),
+                textAlign = align,
+                modifier = modifier,
             )
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+            // On a narrow (portrait) screen the switch fills a row of its own.
+            if (maxWidth >= ONE_ROW) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                switch()
+                press()
+                hint(Modifier.weight(1f).padding(start = 12.dp), TextAlign.End)
+            } else Column(Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    hint(Modifier.weight(1f).padding(horizontal = 4.dp), TextAlign.Start)
+                    press()
+                }
+                switch()
+            }
         }
     }
 
@@ -297,6 +310,23 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
 
     menuFor?.let { p -> PresetMenu(runtime, p, using = { pr, id -> using(pr, id) }, onDismiss = { menuFor = null }) }
 }
+
+/** What controller is attached, or how to attach one. */
+@Composable
+private fun ControllerStatus(names: List<String>) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        GpTag(if (names.isEmpty()) "No controller" else "Connected", color = if (names.isEmpty()) GpColor.textDim else GpColor.accent)
+        Text(
+            if (names.isEmpty()) "Plug one into the phone, or pair it over Bluetooth." else names.joinToString(),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (names.isEmpty()) GpColor.textDim else GpColor.text,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** From this width the bottom bar is one row. */
+private val ONE_ROW = 700.dp
 
 /** A swap just made on [before], for its Undo: [swap] made it, and done again takes it back. */
 private class Swapped(val message: String, val before: DevicePreset, val swap: (DevicePreset) -> DevicePreset) {
@@ -384,202 +414,6 @@ private fun PresetMenu(
     )
 }
 
-/** How a controller control is marked: no name on A B X Y and the D-pad, icons on View, Menu and Home. */
-private fun markOf(c: PhysicalControl): Mark = when {
-    c.kind == PhysicalKind.DPAD -> Mark.NONE
-    c.id in setOf("a", "b", "x", "y") -> Mark.NONE
-    c.id == "select" -> Mark.VIEW
-    c.id == "start" -> Mark.MENU
-    c.id == "home" -> Mark.HOME
-    else -> Mark.NAME
-}
-
-/**
- * The controller drawn as the companion's overlay draws it: the phone with a handle on each side,
- * the triggers and bumpers above the handles, the back buttons and Home below
- * ([PhysicalLayouts.controllerHandles]), as large as fits. [has]: whether a control can be picked.
- */
-@Composable
-private fun HandlesView(board: ControlBoard, has: (PhysicalControl) -> Boolean) {
-    val colors = MaterialTheme.colorScheme
-    val body = colors.surfaceContainer
-    val edge = colors.outlineVariant
-    val screen = colors.surfaceContainerLowest
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // On a narrow (portrait) screen no phone: the handles side by side, as large as fits.
-        val phone = maxWidth > maxHeight
-        val d = if (phone) PhysicalLayouts.controllerHandles else PhysicalLayouts.controllerHandlesNarrow
-        val w = min(maxWidth, maxHeight * d.aspect)
-        val h = w / d.aspect
-        Box(Modifier.align(Alignment.Center).size(w, h)) {
-            Canvas(Modifier.fillMaxSize()) {
-                val u = size.height / PhysicalLayouts.HANDLES_H
-                val top = PhysicalLayouts.HANDLES_TOP * u
-                val hw = PhysicalLayouts.HANDLE_W * u
-                val line = Stroke(width = 1.5.dp.toPx())
-                // Each handle: big round corners outside, small ones against the phone.
-                fun handle(x0: Float, outerLeft: Boolean): Path {
-                    val ro = 0.12f * u
-                    val ri = 0.015f * u
-                    val (rl, rr) = if (outerLeft) ro to ri else ri to ro
-                    return Path().apply {
-                        addRoundRect(
-                            androidx.compose.ui.geometry.RoundRect(
-                                Rect(x0, top, x0 + hw, top + u),
-                                topLeft = CornerRadius(rl), topRight = CornerRadius(rr),
-                                bottomRight = CornerRadius(rr), bottomLeft = CornerRadius(rl),
-                            ),
-                        )
-                    }
-                }
-                for (p in listOf(handle(0f, true), handle(size.width - hw, false))) {
-                    drawPath(p, body)
-                    drawPath(p, edge, style = line)
-                }
-                if (phone) {
-                    val at = Offset(hw, top)
-                    val phoneSize = Size(size.width - 2 * hw, u)
-                    drawRoundRect(body, at, phoneSize, CornerRadius(0.11f * u))
-                    drawRoundRect(edge, at, phoneSize, CornerRadius(0.11f * u), style = line)
-                    val inset = 0.04f * u
-                    drawRoundRect(
-                        screen, at + Offset(inset, inset), Size(phoneSize.width - 2 * inset, u - 2 * inset),
-                        CornerRadius(0.08f * u),
-                    )
-                }
-            }
-            for (c in d.controls) {
-                val round = c.kind == PhysicalKind.STICK || c.kind == PhysicalKind.SYSTEM ||
-                    (c.kind == PhysicalKind.FACE && c.id !in PhysicalLayouts.paddles)
-                DeviceControl(
-                    board,
-                    Element(c.id, c.label, c.kind == PhysicalKind.STICK, c.inputs, round, markOf(c)),
-                    enabled = has(c),
-                    modifier = Modifier.offset(w * (c.x - c.w / 2f), h * (c.y - c.h / 2f)).size(w * c.w, h * c.h),
-                )
-            }
-        }
-    }
-}
-
-/** A full keyboard: the width split in key units, at least [MIN_KEY] each (then it scrolls sideways). */
-@Composable
-private fun KeyboardView(board: ControlBoard) {
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val rows = PhysicalLayouts.keyboardRows
-        val unit = max(maxWidth / PhysicalLayouts.KEYBOARD_UNITS, MIN_KEY)
-        val keyH = min(unit * 1.15f, maxHeight / rows.size)
-        Column(
-            Modifier.align(Alignment.Center).horizontalScroll(rememberScrollState()),
-        ) {
-            for (row in rows) {
-                Row {
-                    for (k in row) {
-                        val code = k.code
-                        if (code == null) {
-                            Spacer(Modifier.size(unit * k.width, keyH))
-                        } else {
-                            DeviceControl(
-                                board,
-                                Element("key$code", k.label, false, PhysicalLayouts.buttonInputs(listOf(code))),
-                                enabled = true,
-                                modifier = Modifier.size(unit * k.width, keyH).padding(1.5.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** A mouse from above: its buttons, wheel, side buttons and movement. */
-@Composable
-private fun MouseView(board: ControlBoard) {
-    val body = MaterialTheme.colorScheme.surfaceContainer
-    val line = MaterialTheme.colorScheme.outlineVariant
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val h = min(maxHeight, maxWidth / PhysicalLayouts.MOUSE_ASPECT)
-        val w = h * PhysicalLayouts.MOUSE_ASPECT
-        Box(Modifier.align(Alignment.Center).size(w, h)) {
-            Canvas(Modifier.fillMaxSize()) {
-                val sw = size.width
-                val sh = size.height
-                val outline = Path().apply {
-                    addRoundRect(
-                        androidx.compose.ui.geometry.RoundRect(
-                            sw * 0.15f, sh * 0.02f, sw * 0.85f, sh * 0.98f,
-                            CornerRadius(sw * 0.35f, sw * 0.35f),
-                        ),
-                    )
-                }
-                drawPath(outline, body)
-                drawPath(outline, line, style = Stroke(width = 1.5.dp.toPx()))
-                drawLine(line, Offset(sw * 0.5f, sh * 0.02f), Offset(sw * 0.5f, sh * 0.35f), strokeWidth = 1.5.dp.toPx())
-            }
-            for (c in PhysicalLayouts.mouseControls) {
-                DeviceControl(
-                    board,
-                    Element(c.id, c.label, false, c.inputs),
-                    enabled = true,
-                    modifier = Modifier.offset(w * (c.x - c.w / 2f), h * (c.y - c.h / 2f)).size(w * c.w, h * c.h),
-                )
-            }
-        }
-    }
-}
-
-/**
- * The phone in landscape with its volume rocker on the top edge. The rocker acts while the pad is
- * open; a key mapped to nothing turns the PC's volume.
- */
-@Composable
-private fun PhoneView(board: ControlBoard) {
-    val colors = MaterialTheme.colorScheme
-    val body = colors.surfaceContainer
-    val line = colors.outlineVariant
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val h = min(maxHeight, maxWidth / PhysicalLayouts.PHONE_ASPECT)
-            val w = h * PhysicalLayouts.PHONE_ASPECT
-            Box(Modifier.align(Alignment.Center).size(w, h)) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val sw = size.width
-                    val sh = size.height
-                    val top = sh * PhysicalLayouts.PHONE_TOP
-                    val r = CornerRadius(sh * 0.12f, sh * 0.12f)
-                    val stroke = Stroke(width = 1.5.dp.toPx())
-                    val at = Offset(sw * 0.02f, top)
-                    val bodySize = Size(sw * 0.96f, sh - top - sh * 0.02f)
-                    drawRoundRect(body, at, bodySize, r)
-                    drawRoundRect(line, at, bodySize, r, style = stroke)
-                    drawRoundRect(
-                        line, Offset(sw * 0.06f, top + sh * 0.08f), Size(sw * 0.88f, sh - top - sh * 0.18f),
-                        CornerRadius(sh * 0.06f, sh * 0.06f), style = stroke,
-                    )
-                }
-                for (c in PhysicalLayouts.phoneControls) {
-                    DeviceControl(
-                        board,
-                        Element(c.id, c.label, false, c.inputs),
-                        enabled = true,
-                        modifier = Modifier.offset(w * (c.x - c.w / 2f), h * (c.y - c.h / 2f)).size(w * c.w, h * c.h),
-                    )
-                }
-            }
-        }
-        Text(
-            "The volume rocker acts while the pad is open. A grey key turns the PC's volume.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-    }
-}
-
-private val MIN_KEY: Dp = 34.dp
-
 /**
  * "Press a button": waits for a press on a controller, keyboard or mouse attached to the phone,
  * then [onPressed] gets the view it is on and its control, to open that control's editor. A press
@@ -638,11 +472,11 @@ private fun pressedElement(device: PhysicalDevice, source: InputSource): Element
     fun has(inputs: List<BindableInput>) = inputs.any { i -> i.sources.any { same(it, source) } }
     return when (device) {
         PhysicalDevice.CONTROLLER -> PhysicalLayouts.controllerHandles.controls.firstOrNull { has(it.inputs) }
-            ?.let { Element(it.id, it.label, it.kind == PhysicalKind.STICK, it.inputs) }
+            ?.let(::elementOf)
         PhysicalDevice.KEYBOARD -> {
             val code = (source as? InputSource.Key)?.keyCode
             PhysicalLayouts.keyboardRows.flatten().firstOrNull { it.code != null && it.code == code }
-                ?.let { k -> Element("key${k.code}", k.label, false, PhysicalLayouts.buttonInputs(listOf(k.code!!))) }
+                ?.let { k -> k.code?.let { keyElement(it, k.label) } }
         }
         PhysicalDevice.MOUSE -> PhysicalLayouts.mouseControls.firstOrNull { has(it.inputs) }?.let { Element(it.id, it.label, false, it.inputs) }
         PhysicalDevice.PHONE -> null

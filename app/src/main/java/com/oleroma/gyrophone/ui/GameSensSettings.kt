@@ -152,7 +152,7 @@ private fun GameSensDialog(runtime: GamepadRuntime, g: GyroSettings, onDismiss: 
                         if (p in own) TextButton(onClick = {
                             if (picked == p) picked = null
                             runtime.editActiveProfile { it.copy(gamePresets = it.gamePresets - p) }
-                        }) { Text("✕") }
+                        }) { Text("Remove") }
                     }
                 }
                 OutlinedTextField(

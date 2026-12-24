@@ -84,10 +84,10 @@ internal static class MarkDrawing
     /// <summary>
     /// What lies over button <paramref name="mk"/> (its <paramref name="box"/> in pad pixels): its bars, cut by its
     /// <paramref name="outline"/> (the projected button; null for the touchpad, the whole screen), its sliders icon,
-    /// and its frame when that sits inside it.
+    /// and its frame when that sits inside it. <paramref name="look"/>: how its sliders look (null: as before looks).
     /// </summary>
     public static void Over(ICanvas g, OverlayMark mk, OverlayMarks ms, RectangleF box, bool framed, float pxW, float pxH,
-        Func<float, float, PointF> project, PointF[]? outline)
+        Func<float, float, PointF> project, PointF[]? outline, OverlayLook? look = null)
     {
         if (box.Width <= 0f || box.Height <= 0f) return;
         float dp = ms.Dp;
@@ -98,7 +98,7 @@ internal static class MarkDrawing
             float inset = framed ? BorderDp * dp : 0f;
             var inner = RectangleF.Inflate(box, -inset, -inset);
             if (outline != null) g.PushClip(outline);
-            foreach (var b in mk.Bars) Bar(g, inner, b, color, dp, pxW, pxH, project);
+            foreach (var b in mk.Bars) Bar(g, inner, b, color, dp, pxW, pxH, project, look);
             if (outline != null) g.Pop();
         }
         if (mk.Set) Icon(g, box.X + 6 * dp, box.Y + 6 * dp, Color.FromArgb(ms.BarColor), dp, pxW, pxH, project);
@@ -128,7 +128,8 @@ internal static class MarkDrawing
     }
 
     /// <summary>A Position bar on <paramref name="r"/> (pad pixels) at its value: the part from 0 lightly filled, its scale, a line at the value.</summary>
-    private static void Bar(ICanvas g, RectangleF r, OverlayBar b, Color c, float dp, float pxW, float pxH, Func<float, float, PointF> project)
+    private static void Bar(ICanvas g, RectangleF r, OverlayBar b, Color c, float dp, float pxW, float pxH, Func<float, float, PointF> project,
+        OverlayLook? look)
     {
         float w = r.Width, h = r.Height, v = Math.Clamp(b.Value, 0f, 1f);
         if (w <= 0f || h <= 0f) return;
@@ -136,10 +137,16 @@ internal static class MarkDrawing
         // Pad pixels to the picture's, round the button's middle (for line widths).
         float scale = OverlayRenderer.PadAffine((r.X + w / 2) / pxW, (r.Y + h / 2) / pxH, pxW, pxH, project) is { } m
             ? MathF.Sqrt(MathF.Abs(m.GetDeterminant())) : 1f;
+        bool scaled = look is not { SliderTicks: false };
+        if (look != null)
+        {
+            var at = new LookDrawing.Place(g, r.X + w / 2, r.Y + h / 2, pxW, pxH, project, scale, 1f, dp);
+            if (Looked(at, look, b, w, h, v, ref c)) return;
+        }
         var fill = Color.FromArgb((int)(c.A * 0.18f), c);
         float line = LineDp * dp * scale, stroke = TickStrokeDp * dp * scale;
         float Len(bool major) => (major ? MajorDp : MinorDp) * dp;
-        var ticks = Ticks(b.Steps, b.Axis, w, h, dp);
+        var ticks = scaled ? Ticks(b.Steps, b.Axis, w, h, dp) : [];
         switch (b.Axis)
         {
             case 0: // X
@@ -192,7 +199,7 @@ internal static class MarkDrawing
                     g.FillPolygon(fill, pie);
                 }
                 // The top (0 and 100 %) always has the long notch.
-                foreach (var (p, major) in ticks.Append((0f, true)))
+                foreach (var (p, major) in scaled ? ticks.Append((0f, true)) : ticks)
                 {
                     float a = p * 2 * MathF.PI - MathF.PI / 2, l = Len(major);
                     g.DrawLine(Tick, stroke, Q(cx + MathF.Cos(a) * rad, cy + MathF.Sin(a) * rad),
@@ -203,6 +210,21 @@ internal static class MarkDrawing
                 break;
             }
         }
+    }
+
+    /// <summary>
+    /// The slider as its button's look draws it, <paramref name="c"/> becoming the colour the pad's own bar goes over it
+    /// in: the look's in Classic, clear in the others, which leaves that bar's ticks. True when it needs no ticks either.
+    /// </summary>
+    private static bool Looked(in LookDrawing.Place at, OverlayLook look, OverlayBar b, float w, float h, float v, ref Color c)
+    {
+        if (look.SliderColor is { } own) c = Color.FromArgb(own);
+        if (look.Slider == SliderFill.Classic) return false;
+        var full = look.SliderColor2 is { } to ? Color.FromArgb(to) : LookDrawing.Shade(c, 0.4f);
+        SliderDrawing.Draw(at, look.Slider, look.Handle, b.Axis, w, h, v, c, full, b.Steps);
+        c = Color.Transparent;
+        // These have marks of their own.
+        return look.Slider is SliderFill.Gauge or SliderFill.Wave or SliderFill.Segments;
     }
 
     /// <summary>

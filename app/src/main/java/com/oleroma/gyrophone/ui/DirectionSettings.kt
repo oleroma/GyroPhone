@@ -785,7 +785,7 @@ private fun PiePicture(kind: PieKind, shown: Int = PieKind.ALL, width: (Directio
     val colors = MaterialTheme.colorScheme
     // Move: one colour per axis; swipes and held directions: one per direction.
     val pieColors = if (kind == PieKind.MOVE) listOf(colors.tertiary, colors.primary, colors.tertiary, colors.primary)
-    else listOf(colors.primary, colors.tertiary, colors.secondary, colors.error)
+    else listOf(colors.primary, colors.tertiary, colors.primary, colors.tertiary)
     var touch by remember { mutableStateOf<Offset?>(null) }
     val at = touch
     val widths = Direction.entries.map { width(it).coerceIn(TouchpadSettings.MIN_PIE_DEG, TouchpadSettings.MAX_PIE_DEG) }
@@ -811,11 +811,16 @@ private fun PiePicture(kind: PieKind, shown: Int = PieKind.ALL, width: (Directio
             val r = size.minDimension / 2f
             val c = Offset(size.width / 2f, size.height / 2f)
             drawCircle(colors.outline, r, c, style = Stroke(1.dp.toPx()))
+            for (i in 0 until 24) {
+                val a = Math.toRadians(i * 15.0)
+                val way = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat())
+                drawLine(colors.outline, c + way * r, c + way * (r - (if (i % 6 == 0) 8 else 4).dp.toPx()), 1.dp.toPx())
+            }
             for (d in Direction.entries) {
                 if (shown and (1 shl d.ordinal) == 0) continue
                 val w = widths[d.ordinal]
                 drawArc(
-                    pieColors[d.ordinal].copy(alpha = 0.35f),
+                    pieColors[d.ordinal].copy(alpha = 0.22f),
                     startAngle = d.deg - 90f - w / 2f, sweepAngle = w, useCenter = true,
                     topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
                 )
@@ -833,7 +838,7 @@ private fun PiePicture(kind: PieKind, shown: Int = PieKind.ALL, width: (Directio
             } else Direction.entries.filter { shown and (1 shl it.ordinal) != 0 }.map { it.label to it }
             for ((label, d) in legend) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.size(12.dp)) { drawCircle(pieColors[d.ordinal].copy(alpha = 0.6f)) }
+                    GpTick(pieColors[d.ordinal], 12.dp)
                     Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }

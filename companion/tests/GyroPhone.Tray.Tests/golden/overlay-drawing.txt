@@ -44,3 +44,8 @@ shape-axon 5F9F6CC45F62E841
 shape-cube A4AAB1C25F407AC6
 shape-gimbal 83C8943A99803A31
 shape-waiting 6DFC29BAD5A215B7
+phone-looks 7292DA3B847BDFC6
+phone-looks-turned 8E65D466A40B5CEC
+phone-looks-held 265DCF6E04AF3883
+phone-looks-recoloured 36784EB9FC19228D
+phone-sliders E726EB1D2C17A867

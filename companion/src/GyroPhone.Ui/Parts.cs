@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -18,10 +19,55 @@ internal static class Parts
     public static TextBlock Text(string text, string? style = null, double? size = null)
     {
         var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        if (style is "Caps" or "PageTitle")
+        {
+            t.Text = Spaced(text);
+            AutomationProperties.SetName(t, text); // a screen reader would spell the spaced letters out
+        }
         if (style != null) t.Style = Style(style);
         else t.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         if (size is { } s) t.FontSize = s;
         return t;
+    }
+
+    /// <summary>Capitals with a hair space after each letter: WPF has no letter spacing.</summary>
+    private static string Spaced(string text)
+    {
+        const char hair = '\u200A';
+        return string.Join(hair, text.ToUpperInvariant().ToCharArray()).Replace($"{hair} {hair}", $" {hair} ", StringComparison.Ordinal);
+    }
+
+    /// <summary>Shows <paramref name="text"/> in a tag made with the style Caps.</summary>
+    public static void SetTag(TextBlock tag, string text)
+    {
+        var spaced = Spaced(text);
+        if (tag.Text == spaced) return;
+        tag.Text = spaced;
+        AutomationProperties.SetName(tag, text);
+    }
+
+    /// <summary>A page's name with a hairline to the edge.</summary>
+    public static Grid PageTitle(string name) => Heading(Text(name, "PageTitle"), 14, new Thickness(0, 0, 0, 18));
+
+    /// <summary>An accent tick, <paramref name="text"/>, and a hairline to the end.</summary>
+    private static Grid Heading(TextBlock text, double tickHeight, Thickness margin)
+    {
+        var g = new Grid { Margin = margin };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var tick = new Border { Width = 2, Height = tickHeight, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        tick.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
+        g.Children.Add(tick);
+        text.Margin = new Thickness(0, 0, 10, 0);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(text, 1);
+        g.Children.Add(text);
+        var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center };
+        line.SetResourceReference(Border.BackgroundProperty, "LineBrush");
+        Grid.SetColumn(line, 2);
+        g.Children.Add(line);
+        return g;
     }
 
     public static TextBlock Glyph(string glyph, string brush = "TextBrush", double size = 16)
@@ -31,12 +77,17 @@ internal static class Parts
         return t;
     }
 
-    /// <summary>A card with an optional small-caps title; returns the card and the panel its rows go into.</summary>
+    /// <summary>A card with an optional title in spaced capitals; returns the card and the panel its rows go into.</summary>
     public static (Border Card, StackPanel Body) Card(string? title = null)
     {
         var body = new StackPanel();
-        if (title != null) body.Children.Add(Text(title, "Caps"));
-        var card = new Border { Style = Style("Card"), Child = body };
+        if (title != null)
+        {
+            var name = Text(title, "Caps");
+            name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
+            body.Children.Add(Heading(name, 10, new Thickness(0, 0, 0, 10)));
+        }
+        var card = new HudPanel { Style = Style("Card"), Child = body };
         return (card, body);
     }
 
@@ -137,7 +188,7 @@ internal sealed class Seg<T> where T : notnull
     public Seg(Action<T> pick, bool chips, params (string Label, T Value)[] options)
     {
         string group = Guid.NewGuid().ToString("N");
-        Panel panel = chips ? new WrapPanel() : new StackPanel { Orientation = Orientation.Horizontal };
+        Panel panel = new WrapPanel(); // segments too: cut off, a choice in a narrow window couldn't be picked
         foreach (var (label, value) in options)
         {
             var b = new RadioButton { Content = label, GroupName = group, Style = Parts.Style(chips ? "Chip" : "Seg") };
@@ -190,7 +241,7 @@ internal sealed class SliderRow
             IsSnapToTickEnabled = true,
             Value = min,
         };
-        _value = Parts.Text(format(min), "Sub");
+        _value = Parts.Text(format(min), "Value");
         _value.Margin = new Thickness(12, 0, 0, 0);
         _value.VerticalAlignment = VerticalAlignment.Center;
         _slider.ValueChanged += (_, e) =>
@@ -254,6 +305,10 @@ internal sealed class Sparkline : FrameworkElement
     private const int Points = 120;
     private readonly double[] _p50 = new double[Points], _p99 = new double[Points];
     private int _count, _head;
+    // A property, so another accent colour redraws the graph also while nothing is added to it.
+    private static readonly DependencyProperty LineProperty = Hud.Brush<Sparkline>("Line");
+
+    public Sparkline() => SetResourceReference(LineProperty, "AccentBrush");
 
     public void Add(double p50Ms, double p99Ms)
     {
@@ -284,7 +339,7 @@ internal sealed class Sparkline : FrameworkElement
         for (int i = 0; i < _count; i++) max = Math.Max(max, _p99[i]);
         max *= 1.15;
         Draw(dc, _p99, (Brush)FindResource("FaintBrush"), 1, w, h, max);
-        Draw(dc, _p50, (Brush)FindResource("AccentBrush"), 1.6, w, h, max);
+        Draw(dc, _p50, (Brush)GetValue(LineProperty), 1.4, w, h, max);
     }
 
     private void Draw(DrawingContext dc, double[] data, Brush brush, double thickness, double w, double h, double max)

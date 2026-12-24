@@ -956,6 +956,15 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         _dc.FillEllipse(e, _ball);
     }
 
+    public void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb)
+    {
+        if (points.Length < 3 || ca.A == 0 && cb.A == 0) return;
+        using var stops = _dc.CreateGradientStopCollection([new GradientStop(0f, C4(ca)), new GradientStop(1f, C4(cb))]);
+        using var brush = _dc.CreateLinearGradientBrush(new LinearGradientBrushProperties(V(a), V(b)), stops);
+        using var geo = Path(points, true);
+        _dc.FillGeometry(geo, brush);
+    }
+
     private sealed class Picture { public ID2D1Bitmap1? Bitmap; public long Stamp = long.MinValue; }
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<int[], Picture> _pictures = new();
 
