@@ -1984,6 +1984,7 @@ class GamepadRuntime(context: Context) {
     private fun updateGyro() {
         // Motion for emulators follows the workspace; the PC's server keeps running when it turns off.
         wifi.motion.emulators = workspaceGyro().emulatorMotion
+        wifi.motion.controls = workspaceGyro().emulatorControls
         updateMotion()
         // The PC's phone overlay shows the phone turning even where the gyro moves nothing.
         // An acceleration graph on screen reads the gyro too (its live line), moving nothing while input isn't allowed.

@@ -178,6 +178,10 @@ public sealed partial class HostEngine
     private bool _dsuLoggedFailure;
     private readonly Ds4MotionFeed _dsuFeed = new();
     private readonly Ds4Motion[] _dsuOut = new Ds4Motion[MotionFrame.MaxSamples];
+    // The newest STATE's workspace sends its buttons and sticks to that server: the virtual pad rests, gyro too.
+    private bool _localPad;
+    private Ds4Frame _dsuControls = Ds4Frame.Neutral;
+    private readonly StateFrame _padRest = new();
     private readonly Func<long, uint> _pcHeldAt;
     private readonly uint[] _pcPresses = new uint[PadGyroConfig.Places];
     private bool _pcReading;

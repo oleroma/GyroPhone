@@ -333,6 +333,9 @@ object StateFlags {
 
     /** A Link test packet: fake input the PC counts but never injects. */
     const val LINK_TEST = 8
+
+    /** Controls for games: the PC hands the buttons and sticks to its cemuhook server and keeps its pad at rest. */
+    const val LOCAL_PAD = 16
 }
 
 /** LINK_INFO flags. */

@@ -95,7 +95,9 @@ impl Inner {
     /// such as another DSU server on the port), and its feed comes to rest on a lost stop as the pad's does.
     pub(super) fn step_emulators(&mut self, now_us: i64) {
         if self.dsu_wanted && self.dsu.is_none() && now_us >= self.dsu_retry_us {
-            self.dsu = Some(DsuServer::start(self.dsu_port));
+            let server = DsuServer::start(self.dsu_port);
+            server.set_controls(self.dsu_controls, self.local_pad);
+            self.dsu = Some(server);
             self.dsu_state = DsuState::Starting;
         }
         let Some(server) = &self.dsu else { return };

@@ -191,6 +191,71 @@ object BuiltinProfiles {
         pads = listOf(anyPad(kbmPadMappings())),
     )
 
+    // Peak
+
+    /**
+     * Everything the game Peak uses, named by what it does there. Fire, Aim and Ratchet lie at the top
+     * edge for the index fingers, with a second Fire at the right thumb, so none needs a new grip.
+     */
+    private val peakControls: List<TouchControl> = run {
+        val b = TouchKind.BUTTON
+        val sq = TouchShape.SQUARE
+        listOf(
+            control("move", TouchKind.STICK, "Move", p(0.13f, 0.54f, 0.36f), p(0.25f, 0.70f, 0.40f)),
+            control("sprint", b, "Sprint", p(0.27f, 0.42f, 0.14f), p(0.10f, 0.56f, 0.12f)),
+            control("aim", b, "Aim", p(0.16f, 0.15f, 0.21f), p(0.36f, 0.13f, 0.22f), sq),
+            control("ratchet", b, "Ratchet", p(0.28f, 0.15f, 0.21f), p(0.12f, 0.13f, 0.22f), sq),
+            control("fire", b, "Fire", p(0.82f, 0.15f, 0.24f), p(0.84f, 0.13f, 0.26f), sq),
+            control("fire2", b, "Fire", p(0.70f, 0.74f, 0.24f), p(0.70f, 0.90f, 0.24f)),
+            control("jump", b, "Jump", p(0.87f, 0.76f, 0.15f), p(0.76f, 0.775f, 0.14f)),
+            control("crouch", b, "Crouch", p(0.945f, 0.60f, 0.15f), p(0.91f, 0.70f, 0.14f)),
+            control("reload", b, "Reload", p(0.795f, 0.60f, 0.15f), p(0.61f, 0.70f, 0.14f)),
+            control("next", b, "Next", p(0.87f, 0.44f, 0.15f), p(0.76f, 0.625f, 0.14f)),
+            control("wound", b, "Wound", p(0.30f, 0.675f, 0.12f), p(0.22f, 0.845f, 0.11f), sq),
+            control("lean", b, "Lean", p(0.30f, 0.925f, 0.12f), p(0.22f, 0.955f, 0.11f), sq),
+            control("slower", b, "Sens −", p(0.2375f, 0.80f, 0.12f), p(0.10f, 0.90f, 0.11f), sq),
+            control("faster", b, "Sens +", p(0.3625f, 0.80f, 0.12f), p(0.34f, 0.90f, 0.11f), sq),
+            control("settings", b, "Menu", p(0.42f, 0.13f, 0.12f), p(0.30f, 0.54f, 0.13f), sq),
+            control("gyro", b, "Gyro", p(0.50f, 0.13f, 0.12f), p(0.48f, 0.54f, 0.13f), sq),
+            control("recentre", b, "Centre", p(0.58f, 0.13f, 0.12f), p(0.66f, 0.54f, 0.13f), sq),
+        )
+    }
+
+    private fun peakMappings(): List<Mapping> {
+        fun pad(id: String, button: GamepadButton) = touch(id, OutputTarget.Pad(button))
+        // Peak alone turns the view: the PC's mouse stays still, whatever the Defaults' touchpad does.
+        val noTouchpad = Bindings.defaultTouchpadMappings(TouchpadSettings()).map { it.source }.distinct().map { Mapping(it, OutputTarget.NoOutput) }
+        return listOf(
+            Mapping(InputSource.TouchStick("move", StickAxis.X), OutputTarget.PadAxis(GamepadAxis.LX)),
+            Mapping(InputSource.TouchStick("move", StickAxis.Y), OutputTarget.PadAxis(GamepadAxis.LY)),
+            pad("sprint", GamepadButton.LS),
+            touch("aim", OutputTarget.PadAxis(GamepadAxis.LT)),
+            touch("fire", OutputTarget.PadAxis(GamepadAxis.RT)), touch("fire2", OutputTarget.PadAxis(GamepadAxis.RT)),
+            // Peak does the ratchet itself, so this is a plain L1: the phone's motion never pauses.
+            pad("ratchet", GamepadButton.LB),
+            pad("jump", GamepadButton.A), pad("crouch", GamepadButton.B),
+            pad("reload", GamepadButton.X), pad("next", GamepadButton.Y),
+            pad("wound", GamepadButton.DPAD_UP), pad("lean", GamepadButton.DPAD_DOWN),
+            pad("slower", GamepadButton.DPAD_LEFT), pad("faster", GamepadButton.DPAD_RIGHT),
+            pad("settings", GamepadButton.BACK), pad("recentre", GamepadButton.START),
+            pad("gyro", GamepadButton.SHARE), // a DualShock's touchpad click
+        ) + noTouchpad
+    }
+
+    /**
+     * For the game Peak, which reads the phone's motion, buttons and sticks from the companion's local
+     * server: no virtual controller, no gyro mouse. An attached controller works too. Offered by "Add
+     * workspace" only, not in new profiles.
+     */
+    val peakWorkspace = Workspace(
+        id = "peak",
+        name = "Peak",
+        touchControls = peakControls,
+        mappings = peakMappings(),
+        gyro = gyro(GyroMode.SENSOR_OFF).copy(emulatorMotion = true, emulatorControls = true),
+        pads = listOf(anyPad(KnownLayouts.standardControllerMappings())),
+    )
+
     // Keyboard
 
     /** One key of the Keyboard preset: control id, label and HID usage. */

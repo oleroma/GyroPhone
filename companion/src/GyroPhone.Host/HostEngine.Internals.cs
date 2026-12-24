@@ -163,6 +163,7 @@ public sealed partial class HostEngine
         _padHoldHat = StateFrame.HatCenter;
         _padHoldUntilUs = long.MinValue;
         _padHeld = false;
+        SetLocalPad(false, Ds4Frame.Neutral);
         _lastPendingButtons = 0;
         _lastPendingHat = StateFrame.HatCenter;
         Array.Fill(_padPressUs, long.MinValue);

@@ -1,10 +1,14 @@
 package com.oleroma.gyrophone.core
 
 import com.oleroma.gyrophone.core.engine.MappingEngine
+import com.oleroma.gyrophone.core.hid.GamepadState
 import com.oleroma.gyrophone.core.hid.HidUsage
 import com.oleroma.gyrophone.core.model.AndroidKey
+import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.BuiltinProfiles
+import com.oleroma.gyrophone.core.model.GamepadButton
 import com.oleroma.gyrophone.core.model.GyroMode
+import com.oleroma.gyrophone.core.model.Inheritance
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.NavCorners
 import com.oleroma.gyrophone.core.model.OutputTarget
@@ -12,6 +16,10 @@ import com.oleroma.gyrophone.core.model.ProfileJson
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
 import com.oleroma.gyrophone.core.model.TouchShape
+import com.oleroma.gyrophone.core.model.TouchpadSettings
+import com.oleroma.gyrophone.core.model.Workspace
+import com.oleroma.gyrophone.core.model.WorkspaceDefaults
+import com.oleroma.gyrophone.core.model.nothing
 import com.oleroma.gyrophone.core.model.placeSize
 import com.oleroma.gyrophone.core.model.placeX
 import com.oleroma.gyrophone.core.model.placeY
@@ -26,6 +34,9 @@ import org.junit.Test
 
 class PresetsTest {
     private val presets = BuiltinProfiles.presets
+
+    /** All that "Add workspace" offers with controls. */
+    private val offered = presets + BuiltinProfiles.peakWorkspace
 
     /** Pad areas (px): landscape phones of common aspect ratios, portrait ones. */
     private val landscape = listOf(2400f to 1080f, 2340f to 1080f, 2200f to 1080f, 2000f to 1000f, 1920f to 1080f)
@@ -58,7 +69,7 @@ class PresetsTest {
     }
 
     @Test fun controlsStayInsideThePad() {
-        for (w in presets) for (inPortrait in listOf(false, true)) for ((pw, ph) in sizes(inPortrait)) {
+        for (w in offered) for (inPortrait in listOf(false, true)) for ((pw, ph) in sizes(inPortrait)) {
             for (c in w.touchControls) {
                 val b = box(c, pw, ph, inPortrait)
                 assertTrue("${w.name}/${c.id} outside ${pw}x$ph (portrait=$inPortrait)",
@@ -69,7 +80,7 @@ class PresetsTest {
 
     @Test fun controlsDoNotOverlapEachOtherOrTheCorners() {
         val corners = NavCorners.defaults()
-        for (w in presets) for (inPortrait in listOf(false, true)) for ((pw, ph) in sizes(inPortrait)) {
+        for (w in offered) for (inPortrait in listOf(false, true)) for ((pw, ph) in sizes(inPortrait)) {
             val boxes = w.touchControls.map { box(it, pw, ph, inPortrait) }
             for (i in boxes.indices) for (j in i + 1 until boxes.size) {
                 assertFalse("${w.name}: ${boxes[i].c.id} overlaps ${boxes[j].c.id} in ${pw}x$ph",
@@ -82,7 +93,7 @@ class PresetsTest {
     }
 
     @Test fun everyControlIsMappedAndIdsAreUnique() {
-        for (w in presets) {
+        for (w in offered) {
             val ids = w.touchControls.map { it.id }
             assertEquals("${w.name} ids", ids.size, ids.toSet().size)
             assertTrue(ids.none { it == NavCorners.PREV || it == NavCorners.NEXT || it == NavCorners.GYRO })
@@ -170,8 +181,42 @@ class PresetsTest {
         }
     }
 
+    @Test fun peakSendsPlainPadControlsAndRawMotionOnly() {
+        val defaults = Workspace("d", "d", mappings = Bindings.defaultTouchpadMappings(TouchpadSettings()) + Bindings.gyroMouseMappings())
+        val w = WorkspaceDefaults.apply(BuiltinProfiles.peakWorkspace, defaults)
+        assertTrue(w.gyro.emulatorMotion && w.gyro.emulatorControls)
+        assertEquals(GyroMode.SENSOR_OFF, w.gyro.mode)
+        // The touchpad moves nothing on the PC, even where the Defaults map it.
+        assertTrue(Inheritance.workspace(w, defaults).none { it.source is InputSource.Surface && !it.target.nothing })
+        // Nothing pauses the motion, and every output is a gamepad's.
+        assertTrue(w.mappings.filter { !it.source.isWorkspaceInput }.all { it.target is OutputTarget.Pad || it.target is OutputTarget.PadAxis })
+        val e = MappingEngine(single(BuiltinProfiles.peakWorkspace))
+        val bits = mapOf(
+            "ratchet" to GamepadButton.LB, "sprint" to GamepadButton.LS, "jump" to GamepadButton.A, "crouch" to GamepadButton.B,
+            "reload" to GamepadButton.X, "next" to GamepadButton.Y, "settings" to GamepadButton.BACK,
+            "recentre" to GamepadButton.START, "gyro" to GamepadButton.SHARE,
+        )
+        for ((id, button) in bits) {
+            e.setTouch(id, true)
+            assertEquals(id, 1 shl button.bit, e.snapshot().gamepad.buttons)
+            e.setTouch(id, false)
+        }
+        for ((id, hat) in mapOf("wound" to 0, "faster" to 2, "lean" to 4, "slower" to 6)) {
+            e.setTouch(id, true)
+            assertEquals(id, hat, e.snapshot().gamepad.hat)
+            e.setTouch(id, false)
+        }
+        e.setTouch("fire", true)
+        e.setTouch("aim", true)
+        e.setTouchStick("move", 1f, -1f)
+        val g = e.snapshot().gamepad
+        assertEquals(GamepadState.TRIGGER_MAX, g.rt)
+        assertEquals(GamepadState.TRIGGER_MAX, g.lt)
+        assertTrue(g.lx > 0 && g.ly < 0)
+    }
+
     @Test fun presetsRoundTripAsJson() {
-        for (w in presets) {
+        for (w in offered) {
             val p = single(w)
             assertEquals(p, ProfileJson.decode(ProfileJson.encode(p)))
         }

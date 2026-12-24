@@ -304,6 +304,8 @@ pub mod state_flags {
     pub const KEEPALIVE: u16 = 1 << 2;
     /// A Link test packet: fake input to count, never to inject.
     pub const LINK_TEST: u16 = 1 << 3;
+    /// The workspace sends its buttons and sticks to the cemuhook server (`dsu`); the virtual pad rests.
+    pub const LOCAL_PAD: u16 = 1 << 4;
 }
 
 pub mod link_info_flags {

@@ -61,7 +61,7 @@ public class DsuServerTests
     {
         var r = DsuServer.Reading.FromPad(new Ds4Motion(0, 160, -320, 16, 0, 8192, -4096), 123_456);
         var o = new byte[DsuServer.DataSize];
-        DsuServer.WriteData(o, 7, 42, r);
+        DsuServer.WriteData(o, 7, 42, Ds4Frame.Neutral, r);
         Assert.Equal("DSUS"u8.ToArray(), o[..4]);
         Assert.Equal(DsuServer.DataSize - DsuServer.HeaderSize, BinaryPrimitives.ReadUInt16LittleEndian(o.AsSpan(6)));
         Assert.Equal(DsuServer.MsgData, BinaryPrimitives.ReadUInt32LittleEndian(o.AsSpan(16)));
@@ -157,5 +157,59 @@ public class DsuServerTests
         Assert.Equal(1f, F(buf, 88));
         // The Xbox pad got no motion.
         Assert.Empty(h.Pad.Ds4);
+    }
+
+    /// <summary>The same packet as dsu.rs's CONTROLS_"44535553e9035400927be58d44332211020010000002020147500000000105012b0000003a460001a0ff80010000ffff00ff000000ff80000000000000000000000000007bf2052a01000000000080be000080bf0000003f000020410000a041000080bf"TOR and the C++ decoder's test.</summary>
+    [Fact]
+    public void ControlsMatchTheSharedVector()
+    {
+        var m = new Ds4Motion(0, 160, -320, 16, 2048, 8192, -4096);
+        var c = new Ds4Frame(Ds4Buttons.Options | Ds4Buttons.ThumbLeft | Ds4Buttons.Cross | Ds4Buttons.ShoulderLeft | Ds4Buttons.TriggerRight,
+            Ds4Special.Touchpad, 1, 160, 0, 128, 255, 0, 128);
+        var o = new byte[DsuServer.DataSize];
+        DsuServer.WriteData(o, 0x11223344, 43, c, DsuServer.Reading.FromPad(m, 5_000_000_123));
+        Assert.Equal("44535553e9035400927be58d44332211020010000002020147500000000105012b0000003a460001a0ff80010000ffff00ff000000ff80000000000000000000000000007bf2052a01000000000080be000080bf0000003f000020410000a041000080bf", Convert.ToHexString(o), ignoreCase: true);
+    }
+
+    [Fact]
+    public void ControlsForGamesGoToTheServerAndThePadRests()
+    {
+        using var h = new Harness(mode: OutputMode.DualShock4);
+        h.Engine.SetEmulatorMotionPort(0);
+        var phone = h.NewPhone();
+        h.Connect(phone);
+        h.Send(phone, phone.State(f => f.Buttons = 1 | 1 << 4)); // A (Cross) and L1
+        Assert.NotEqual(0, h.Pad.Ds4[^1].Buttons);
+        h.Send(phone, phone.State(f => f.Flags = StateFlags.LocalPad));
+        Assert.Equal(Ds4Frame.Neutral, h.Pad.Ds4[^1]);
+        int port = 0;
+        for (int i = 0; i < 200 && port == 0; i++)
+        {
+            h.Tick(Wire.WatchdogTickMs);
+            port = h.Engine.EmulatorMotionPort;
+            if (port == 0) Thread.Sleep(5);
+        }
+        Assert.NotEqual(0, port);
+        using var game = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { ReceiveTimeout = 5000 };
+        game.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        game.SendTo(ClientPacket(DsuServer.MsgData, new byte[8]), new IPEndPoint(IPAddress.Loopback, port));
+        var buf = new byte[200];
+        void Until(byte first, byte second)
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                Assert.Equal(DsuServer.DataSize, game.Receive(buf));
+                if (buf[36] == first && buf[37] == second) return;
+            }
+            Assert.Fail("the controls never came");
+        }
+        Until(0, 0x44);
+        h.Send(phone, phone.State(f => { f.Flags = StateFlags.LocalPad; f.Buttons = 0; f.Ly = -32767; f.Rt = 1023; }));
+        h.Tick(Wire.WatchdogTickMs * 4);
+        Until(0, 0x02);
+        Assert.Equal(new byte[] { 128, 255, 128, 128 }, buf[40..44]);
+        Assert.Equal(new byte[] { 255, 0 }, buf[54..56]);
+        h.Engine.SetPaused(true);
+        Until(0, 0);
     }
 }

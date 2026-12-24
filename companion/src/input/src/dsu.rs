@@ -13,8 +13,13 @@
 //! protocol version 1001, u16 length after the header, u32 CRC-32 of the whole packet with this field zeroed, u32
 //! sender id), then the u32 message type and its payload. Slot 0 is GP's phone, slots 1 to 3 are empty. Motion
 //! goes out in the DualShock 4 convention DS4Windows uses: accelerometer in g, gyro (pitch, yaw, roll) in deg/s.
+//!
+//! Buttons, sticks and triggers go along only while the phone's workspace sends them here (`state_flags::LOCAL_PAD`,
+//! `set_controls`); otherwise they read as at rest. A change goes out at once in a packet of its own, which repeats
+//! the last reading with its time, so a client adding up the turn counts nothing twice.
 
 use crate::le;
+use crate::mapping::{ds4_buttons, ds4_special, Ds4Frame};
 use crate::motion;
 use crate::reports::Ds4Motion;
 use crate::sys::{self, BindError, Priority};
@@ -46,12 +51,13 @@ pub const MAX_CLIENTS: usize = 8;
 const QUEUE: usize = 64;
 /// gp-dsu-rx's receive timeout, so a stop is seen.
 const RX_WAIT: Duration = Duration::from_millis(500);
+/// While controls are sent, the state is repeated after this long without a packet, so a lost change arrives.
+const KEEPALIVE: Duration = Duration::from_millis(50);
 
 const STATE_CONNECTED: u8 = 2;
 const MODEL_FULL_GYRO: u8 = 2;
 const CONNECTION_USB: u8 = 1;
 const BATTERY_FULL: u8 = 5;
-const STICK_CENTRE: u8 = 128;
 
 const DATA_BY_SLOT: u8 = 1;
 const DATA_BY_MAC: u8 = 2;
@@ -196,14 +202,51 @@ impl Reading {
     }
 }
 
-/// Writes a controller-data packet for slot 0: sticks centred, nothing pressed, and `r`'s motion.
-pub fn write_data(out: &mut [u8; DATA_SIZE], server_id: u32, packet: u32, r: &Reading) {
+/// A DualShock 4 stick byte (down = +) as the protocol's (up = +), 128 still the centre.
+#[inline]
+fn up(v: u8) -> u8 {
+    if v == 0 { 255 } else { (256 - v as u16) as u8 }
+}
+
+/// The 32 bytes of buttons, sticks and analog buttons (`c`), at `out[0]`; touches stay 0.
+fn write_controls(out: &mut [u8], c: &Ds4Frame) {
+    let hat = |ways: [u8; 3]| ways.contains(&c.hat);
+    let on = |b: u16| c.buttons & b != 0;
+    // In the order of the analog bytes; the two masks take them from their high bits down.
+    let dpad = [hat([5, 6, 7]), hat([3, 4, 5]), hat([1, 2, 3]), hat([7, 0, 1])]; // left, down, right, up
+    let first = [on(ds4_buttons::OPTIONS), on(ds4_buttons::THUMB_RIGHT), on(ds4_buttons::THUMB_LEFT), on(ds4_buttons::SHARE)];
+    let face = [
+        on(ds4_buttons::SQUARE),
+        on(ds4_buttons::CROSS),
+        on(ds4_buttons::CIRCLE),
+        on(ds4_buttons::TRIANGLE),
+        on(ds4_buttons::SHOULDER_RIGHT),
+        on(ds4_buttons::SHOULDER_LEFT),
+        on(ds4_buttons::TRIGGER_RIGHT),
+        on(ds4_buttons::TRIGGER_LEFT),
+    ];
+    for i in 0..4 {
+        out[0] |= (dpad[i] as u8) << (7 - i) | (first[i] as u8) << (3 - i);
+        out[8 + i] = if dpad[i] { 255 } else { 0 };
+    }
+    for i in 0..8 {
+        out[1] |= (face[i] as u8) << (7 - i);
+        out[12 + i] = if face[i] { 255 } else { 0 };
+    }
+    (out[18], out[19]) = (c.rt, c.lt);
+    out[2] = (c.special & ds4_special::PS != 0) as u8;
+    out[3] = (c.special & ds4_special::TOUCHPAD != 0) as u8;
+    out[4..8].copy_from_slice(&[c.lx, up(c.ly), c.rx, up(c.ry)]);
+}
+
+/// Writes a controller-data packet for slot 0: the controls `c` and `r`'s motion.
+pub fn write_data(out: &mut [u8; DATA_SIZE], server_id: u32, packet: u32, c: &Ds4Frame, r: &Reading) {
     out.fill(0);
     let p = HEADER_SIZE + 4;
     slot_header(out, p, 0);
     out[p + 11] = 1; // connected
     le::put_u32(out, p + 12, packet);
-    out[p + 20..p + 24].fill(STICK_CENTRE);
+    write_controls(&mut out[p + 16..p + 48], c);
     out[p + 48..p + 56].copy_from_slice(&r.time_us.to_le_bytes());
     for i in 0..3 {
         out[p + 56 + i * 4..p + 60 + i * 4].copy_from_slice(&r.accel[i].to_le_bytes());
@@ -245,10 +288,34 @@ impl DsuState {
     }
 }
 
+/// What gp-dsu-tx sends next: a new reading (`motion`) or only a change of the controls, with the controls of then.
+#[derive(Clone, Copy)]
+struct Item {
+    motion: Option<Ds4Motion>,
+    controls: Ds4Frame,
+}
+
+const NO_ITEM: Item = Item { motion: None, controls: Ds4Frame::NEUTRAL };
+
 struct Queue {
-    items: [Ds4Motion; QUEUE],
+    items: [Item; QUEUE],
     head: usize,
     len: usize,
+    /// The newest controls: every item carries them, so dropping an old one never loses a press or release for good.
+    controls: Ds4Frame,
+    /// Controls are being sent: the state is repeated every `KEEPALIVE`.
+    live: bool,
+}
+
+impl Queue {
+    fn put(&mut self, motion: Option<Ds4Motion>) {
+        if self.len == QUEUE {
+            self.head = (self.head + 1) % QUEUE;
+            self.len -= 1;
+        }
+        self.items[(self.head + self.len) % QUEUE] = Item { motion, controls: self.controls };
+        self.len += 1;
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -262,6 +329,8 @@ struct Subscribers {
     clients: [Option<Client>; MAX_CLIENTS],
     /// The last reading sent, in the protocol's form, for a client that just subscribed.
     current: Reading,
+    /// The controls sent with it.
+    controls: Ds4Frame,
     /// The pad clock (1/3 µs, wrapping) of the last reading, extended into `current.time_us`.
     last_clock: Option<u32>,
 }
@@ -287,11 +356,12 @@ impl DsuServer {
         let mut id = [0u8; 4];
         let _ = getrandom::getrandom(&mut id);
         let shared = Arc::new(Shared {
-            queue: Mutex::new(Queue { items: [Ds4Motion::NEUTRAL; QUEUE], head: 0, len: 0 }),
+            queue: Mutex::new(Queue { items: [NO_ITEM; QUEUE], head: 0, len: 0, controls: Ds4Frame::NEUTRAL, live: false }),
             wake: Condvar::new(),
             subs: Mutex::new(Subscribers {
                 clients: [None; MAX_CLIENTS],
                 current: Reading::from_pad(&Ds4Motion::NEUTRAL, 0),
+                controls: Ds4Frame::NEUTRAL,
                 last_clock: None,
             }),
             state: AtomicU8::new(DsuState::Starting.to_u8()),
@@ -323,14 +393,23 @@ impl DsuServer {
         {
             let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
             for &m in readings {
-                if q.len == QUEUE {
-                    q.head = (q.head + 1) % QUEUE;
-                    q.len -= 1;
-                }
-                let at = (q.head + q.len) % QUEUE;
-                q.items[at] = m;
-                q.len += 1;
+                q.put(Some(m));
             }
+        }
+        self.shared.wake.notify_one();
+    }
+
+    /// The controls from now on (called on gp-rx, as cheap as `push`): a packet of their own goes out when they
+    /// changed. `live`: the phone's workspace sends them here, so they are repeated while nothing else goes out.
+    pub fn set_controls(&self, c: Ds4Frame, live: bool) {
+        {
+            let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+            if q.controls == c && q.live == live {
+                return;
+            }
+            q.controls = c;
+            q.live = live;
+            q.put(None);
         }
         self.shared.wake.notify_one();
     }
@@ -399,10 +478,10 @@ fn answer(shared: &Shared, socket: &UdpSocket, from: SocketAddr, r: Request) {
             // A new emulator: it gets the reading of now at once, so it knows the controller is there.
             let slot = subs.clients.iter().position(|c| c.is_none_or(|c| now.duration_since(c.seen) >= CLIENT_TIMEOUT));
             let Some(slot) = slot else { return };
-            let current = subs.current;
+            let (current, controls) = (subs.current, subs.controls);
             let mut c = Client { addr: from, seen: now, packet: 0 };
             let mut out = [0u8; DATA_SIZE];
-            write_data(&mut out, shared.server_id, c.packet, &current);
+            write_data(&mut out, shared.server_id, c.packet, &controls, &current);
             let _ = socket.send_to(&out, from);
             c.packet = c.packet.wrapping_add(1);
             subs.clients[slot] = Some(c);
@@ -412,13 +491,21 @@ fn answer(shared: &Shared, socket: &UdpSocket, from: SocketAddr, r: Request) {
 
 fn tx_main(shared: Arc<Shared>, socket: UdpSocket) {
     sys::set_thread_priority(Priority::AboveNormal);
-    let mut batch = [Ds4Motion::NEUTRAL; QUEUE];
+    let mut batch = [NO_ITEM; QUEUE];
     let mut out = [0u8; DATA_SIZE];
     loop {
         let n = {
             let mut q = shared.queue.lock().unwrap_or_else(|e| e.into_inner());
             while q.len == 0 {
-                q = shared.wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                if !q.live {
+                    q = shared.wake.wait(q).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+                let (woken, waited) = shared.wake.wait_timeout(q, KEEPALIVE).unwrap_or_else(|e| e.into_inner());
+                q = woken;
+                if q.len == 0 && q.live && waited.timed_out() {
+                    q.put(None);
+                }
             }
             let n = q.len;
             for (i, slot) in batch.iter_mut().enumerate().take(n) {
@@ -435,16 +522,19 @@ fn tx_main(shared: Arc<Shared>, socket: UdpSocket) {
                 *c = None;
             }
         }
-        for m in &batch[..n] {
-            let time_us = match subs.last_clock {
-                Some(last) => subs.current.time_us + (m.clock.wrapping_sub(last) / 3) as u64,
-                None => 0,
-            };
-            subs.last_clock = Some(m.clock);
-            subs.current = Reading::from_pad(m, time_us);
-            let current = subs.current;
+        for item in &batch[..n] {
+            if let Some(m) = &item.motion {
+                let time_us = match subs.last_clock {
+                    Some(last) => subs.current.time_us + (m.clock.wrapping_sub(last) / 3) as u64,
+                    None => 0,
+                };
+                subs.last_clock = Some(m.clock);
+                subs.current = Reading::from_pad(m, time_us);
+            }
+            subs.controls = item.controls;
+            let (current, controls) = (subs.current, subs.controls);
             for c in subs.clients.iter_mut().flatten() {
-                write_data(&mut out, shared.server_id, c.packet, &current);
+                write_data(&mut out, shared.server_id, c.packet, &controls, &current);
                 let _ = socket.send_to(&out, c.addr);
                 c.packet = c.packet.wrapping_add(1);
             }
@@ -460,7 +550,26 @@ mod tests {
         "44535553e90354002b99887244332211020010000002020147500000000105012a0000000000000080808080000000000000",
         "0000000000000000000000000000000000007bf2052a01000000000080be000080bf0000003f000020410000a041000080bf"
     );
+    const CONTROLS_VECTOR: &str = concat!(
+        "44535553e9035400927be58d44332211020010000002020147500000000105012b0000003a460001a0ff80010000ffff00ff",
+        "000000ff80000000000000000000000000007bf2052a01000000000080be000080bf0000003f000020410000a041000080bf"
+    );
     const SUBSCRIBE_VECTOR: &str = "44535543e9030c00af2066dc4b414550020010000000000000000000";
+
+    /// D-pad up and right, Options, L3, Cross, L1, R2 half pulled, the touchpad's click; left stick up and a bit right.
+    fn pressed() -> Ds4Frame {
+        Ds4Frame {
+            buttons: ds4_buttons::OPTIONS | ds4_buttons::THUMB_LEFT | ds4_buttons::CROSS | ds4_buttons::SHOULDER_LEFT | ds4_buttons::TRIGGER_RIGHT,
+            special: ds4_special::TOUCHPAD,
+            hat: 1,
+            lx: 160,
+            ly: 0,
+            rx: 128,
+            ry: 255,
+            lt: 0,
+            rt: 128,
+        }
+    }
 
     fn client_packet(msg: u32, payload: &[u8]) -> Vec<u8> {
         let len = HEADER_SIZE + 4 + payload.len();
@@ -519,7 +628,7 @@ mod tests {
         let m = Ds4Motion { clock: 0, gx: 160, gy: -320, gz: 16, ax: 0, ay: 8192, az: -4096 };
         let r = Reading::from_pad(&m, 123_456);
         let mut out = [0u8; DATA_SIZE];
-        write_data(&mut out, 7, 42, &r);
+        write_data(&mut out, 7, 42, &Ds4Frame::NEUTRAL, &r);
         assert_eq!(&out[0..4], b"DSUS");
         assert_eq!(le::u16(&out, 4), PROTOCOL_VERSION);
         assert_eq!(le::u16(&out, 6) as usize, DATA_SIZE - HEADER_SIZE);
@@ -547,8 +656,10 @@ mod tests {
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         let m = Ds4Motion { clock: 0, gx: 160, gy: -320, gz: 16, ax: 2048, ay: 8192, az: -4096 };
         let mut out = [0u8; DATA_SIZE];
-        write_data(&mut out, 0x1122_3344, 42, &Reading::from_pad(&m, 5_000_000_123));
+        write_data(&mut out, 0x1122_3344, 42, &Ds4Frame::NEUTRAL, &Reading::from_pad(&m, 5_000_000_123));
         assert_eq!(hex(&out), DATA_VECTOR);
+        write_data(&mut out, 0x1122_3344, 43, &pressed(), &Reading::from_pad(&m, 5_000_000_123));
+        assert_eq!(hex(&out), CONTROLS_VECTOR);
         let ask: Vec<u8> = (0..SUBSCRIBE_VECTOR.len() / 2)
             .map(|i| u8::from_str_radix(&SUBSCRIBE_VECTOR[i * 2..i * 2 + 2], 16).unwrap())
             .collect();

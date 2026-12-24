@@ -807,10 +807,20 @@ impl Inner {
                 self.pad_held = true;
             }
         }
+        // Buttons and sticks for a game on the local server go there, and the virtual pad rests.
+        let local = self.pending.flags & state_flags::LOCAL_PAD != 0;
+        let controls = if local { pad_mapper::to_ds4(if merged { &self.pad_merged } else { &self.pending }) } else { Ds4Frame::NEUTRAL };
+        self.set_local_pad(local, controls);
         if !self.pad_frame_valid && now_us < self.pad_retry_after_us {
             return;
         }
-        let s = if merged { &self.pad_merged } else { &self.pending };
+        let s = if local {
+            &self.pad_rest
+        } else if merged {
+            &self.pad_merged
+        } else {
+            &self.pending
+        };
         let presses = PadPresses::of(s);
         let changed = !self.pad_frame_valid || self.pad_owed != PadOwed::Nothing;
         let submit = match self.pad_out() {
@@ -904,7 +914,8 @@ impl Inner {
         if self.motion_frame.for_emulators() && !blocked {
             self.feed_emulators(now_us);
         }
-        if !self.pad_takes_motion() || blocked {
+        // With the buttons on the local server the virtual pad's gyro rests too, or a game reading both turns twice.
+        if !self.pad_takes_motion() || blocked || self.local_pad {
             return;
         }
         let n = self.ds4_motion.take(&self.motion_frame, &mut self.motion_out, now_us);
@@ -924,6 +935,21 @@ impl Inner {
         let n = self.dsu_feed.take(&self.motion_frame, &mut self.dsu_out, now_us);
         if let Some(s) = &self.dsu {
             s.push(&self.dsu_out[..n]);
+        }
+    }
+
+    /// The controls for the cemuhook server, handed over when they changed: a copy and a wake, as for a reading.
+    pub(super) fn set_local_pad(&mut self, local: bool, controls: Ds4Frame) {
+        if local {
+            self.dsu_wanted = true;
+        }
+        if self.local_pad == local && self.dsu_controls == controls {
+            return;
+        }
+        self.local_pad = local;
+        self.dsu_controls = controls;
+        if let Some(s) = &self.dsu {
+            s.set_controls(controls, local);
         }
     }
 

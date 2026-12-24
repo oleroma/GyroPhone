@@ -22,6 +22,11 @@ namespace GyroPhone.Host;
 /// u16 protocol version 1001, u16 length after the header, u32 CRC-32 of the whole packet with this field zeroed,
 /// u32 sender id), then the u32 message type and its payload. Slot 0 is GP's phone, slots 1 to 3 are empty. Motion
 /// goes out in the DualShock 4 convention DS4Windows uses: accelerometer in g, gyro (pitch, yaw, roll) in deg/s.
+///
+/// Buttons, sticks and triggers go along only while the phone's workspace sends them here
+/// (<see cref="StateFlags.LocalPad"/>, <see cref="SetControls"/>); otherwise they read as at rest. A change goes out at
+/// once in a packet of its own, which repeats the last reading with its time, so a client adding up the turn counts
+/// nothing twice.
 /// The Rust input program's <c>dsu.rs</c> does the same.
 /// </summary>
 public sealed class DsuServer
@@ -42,12 +47,13 @@ public sealed class DsuServer
     public static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(5);
     public const int MaxClients = 8;
     private const int QueueSize = 64;
+    /// <summary>While controls are sent, the state is repeated after this long without a packet, so a lost change arrives.</summary>
+    private const int KeepaliveMs = 50;
 
     private const byte StateConnected = 2;
     private const byte ModelFullGyro = 2;
     private const byte ConnectionUsb = 1;
     private const byte BatteryFull = 5;
-    private const byte StickCentre = 128;
     private const byte DataBySlot = 1;
     private const byte DataByMac = 2;
     private const int SioUdpConnReset = unchecked((int)0x9800000C);
@@ -167,15 +173,48 @@ public sealed class DsuServer
             m.Gx / MotionFrame.GyroScale, -m.Gy / MotionFrame.GyroScale, -m.Gz / MotionFrame.GyroScale);
     }
 
-    /// <summary>Writes a controller-data packet for slot 0: sticks centred, nothing pressed, and <paramref name="r"/>'s motion.</summary>
-    public static void WriteData(Span<byte> o, uint serverId, uint packet, in Reading r)
+    /// <summary>A DualShock 4 stick byte (down = +) as the protocol's (up = +), 128 still the centre.</summary>
+    private static byte Up(byte v) => v == 0 ? (byte)255 : (byte)(256 - v);
+
+    /// <summary>The 32 bytes of buttons, sticks and analog buttons; touches stay 0.</summary>
+    private static void WriteControls(Span<byte> o, in Ds4Frame c)
+    {
+        ushort buttons = c.Buttons;
+        bool On(ushort b) => (buttons & b) != 0;
+        // In the order of the analog bytes; the two masks take them from their high bits down.
+        ReadOnlySpan<bool> dpad = [c.Hat is 5 or 6 or 7, c.Hat is 3 or 4 or 5, c.Hat is 1 or 2 or 3, c.Hat is 7 or 0 or 1]; // left, down, right, up
+        ReadOnlySpan<bool> first = [On(Ds4Buttons.Options), On(Ds4Buttons.ThumbRight), On(Ds4Buttons.ThumbLeft), On(Ds4Buttons.Share)];
+        ReadOnlySpan<bool> face =
+        [
+            On(Ds4Buttons.Square), On(Ds4Buttons.Cross), On(Ds4Buttons.Circle), On(Ds4Buttons.Triangle),
+            On(Ds4Buttons.ShoulderRight), On(Ds4Buttons.ShoulderLeft), On(Ds4Buttons.TriggerRight), On(Ds4Buttons.TriggerLeft),
+        ];
+        for (int i = 0; i < 4; i++)
+        {
+            if (dpad[i]) { o[0] |= (byte)(0x80 >> i); o[8 + i] = 255; }
+            if (first[i]) o[0] |= (byte)(0x08 >> i);
+        }
+        for (int i = 0; i < 8; i++)
+            if (face[i]) { o[1] |= (byte)(0x80 >> i); o[12 + i] = 255; }
+        o[18] = c.Rt;
+        o[19] = c.Lt;
+        o[2] = (byte)((c.Special & Ds4Special.Ps) != 0 ? 1 : 0);
+        o[3] = (byte)((c.Special & Ds4Special.Touchpad) != 0 ? 1 : 0);
+        o[4] = c.Lx;
+        o[5] = Up(c.Ly);
+        o[6] = c.Rx;
+        o[7] = Up(c.Ry);
+    }
+
+    /// <summary>Writes a controller-data packet for slot 0: the controls <paramref name="c"/> and <paramref name="r"/>'s motion.</summary>
+    public static void WriteData(Span<byte> o, uint serverId, uint packet, in Ds4Frame c, in Reading r)
     {
         o[..DataSize].Clear();
         var p = o[(HeaderSize + 4)..];
         SlotHeader(p, 0);
         p[11] = 1; // connected
         BinaryPrimitives.WriteUInt32LittleEndian(p[12..], packet);
-        p.Slice(20, 4).Fill(StickCentre);
+        WriteControls(p.Slice(16, 32), c);
         BinaryPrimitives.WriteUInt64LittleEndian(p[48..], r.TimeUs);
         BinaryPrimitives.WriteSingleLittleEndian(p[56..], r.Ax);
         BinaryPrimitives.WriteSingleLittleEndian(p[60..], r.Ay);
@@ -197,13 +236,21 @@ public sealed class DsuServer
         public uint Packet;
     }
 
+    /// <summary>What gp-dsu-tx sends next: a new reading or only a change of the controls, with the controls of then.</summary>
+    private readonly record struct Item(Ds4Motion Motion, bool HasMotion, Ds4Frame Controls);
+
     private readonly object _queueLock = new();
-    private readonly Ds4Motion[] _queue = new Ds4Motion[QueueSize];
+    private readonly Item[] _queue = new Item[QueueSize];
     private int _head, _len;
+    // The newest controls: every item carries them, so dropping an old one never loses a press or release for good.
+    private Ds4Frame _controls = Ds4Frame.Neutral;
+    // Controls are being sent: the state is repeated every KeepaliveMs.
+    private bool _live;
     private readonly SemaphoreSlim _wake = new(0, int.MaxValue);
     private readonly object _subsLock = new();
     private readonly Client?[] _clients = new Client?[MaxClients];
     private Reading _current = Reading.FromPad(Ds4Motion.Neutral, 0);
+    private Ds4Frame _currentControls = Ds4Frame.Neutral;
     private uint? _lastClock;
     private readonly uint _serverId = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
     private volatile DsuState _state = DsuState.Starting;
@@ -234,14 +281,33 @@ public sealed class DsuServer
         if (readings.IsEmpty) return;
         lock (_queueLock)
         {
-            foreach (var m in readings)
-            {
-                if (_len == QueueSize) { _head = (_head + 1) % QueueSize; _len--; }
-                _queue[(_head + _len) % QueueSize] = m;
-                _len++;
-            }
+            foreach (var m in readings) Put(m, true);
         }
         _wake.Release();
+    }
+
+    /// <summary>
+    /// The controls from now on (called on gp-rx, as cheap as <see cref="Push"/>): a packet of their own goes out when
+    /// they changed. <paramref name="live"/>: the phone's workspace sends them here, so they are repeated while nothing
+    /// else goes out.
+    /// </summary>
+    public void SetControls(in Ds4Frame c, bool live)
+    {
+        lock (_queueLock)
+        {
+            if (_controls == c && _live == live) return;
+            _controls = c;
+            _live = live;
+            Put(default, false);
+        }
+        _wake.Release();
+    }
+
+    private void Put(in Ds4Motion m, bool hasMotion)
+    {
+        if (_len == QueueSize) { _head = (_head + 1) % QueueSize; _len--; }
+        _queue[(_head + _len) % QueueSize] = new Item(m, hasMotion, _controls);
+        _len++;
     }
 
     private void RxMain(int port)
@@ -323,7 +389,7 @@ public sealed class DsuServer
             if (slot < 0) return;
             var k = new Client { Addr = from, SeenTicks = now };
             var o = new byte[DataSize];
-            WriteData(o, _serverId, k.Packet++, _current);
+            WriteData(o, _serverId, k.Packet++, _currentControls, _current);
             Send(socket, o, from);
             _clients[slot] = k;
         }
@@ -339,14 +405,17 @@ public sealed class DsuServer
 
     private void TxMain(Socket socket)
     {
-        var batch = new Ds4Motion[QueueSize];
+        var batch = new Item[QueueSize];
         var o = new byte[DataSize];
+        bool live = false;
         while (true)
         {
-            _wake.Wait();
+            bool woken = _wake.Wait(live ? KeepaliveMs : Timeout.Infinite);
             int n;
             lock (_queueLock)
             {
+                live = _live;
+                if (!woken && live && _len == 0) Put(default, false);
                 n = _len;
                 for (int i = 0; i < n; i++) batch[i] = _queue[(_head + i) % QueueSize];
                 _head = (_head + n) % QueueSize;
@@ -360,14 +429,19 @@ public sealed class DsuServer
                     if (_clients[i] is { } c && Expired(c, now)) _clients[i] = null;
                 for (int i = 0; i < n; i++)
                 {
-                    ref readonly var m = ref batch[i];
-                    ulong time = _lastClock is { } last ? _current.TimeUs + unchecked(m.Clock - last) / 3 : 0;
-                    _lastClock = m.Clock;
-                    _current = Reading.FromPad(m, time);
+                    ref readonly var item = ref batch[i];
+                    if (item.HasMotion)
+                    {
+                        var m = item.Motion;
+                        ulong time = _lastClock is { } last ? _current.TimeUs + unchecked(m.Clock - last) / 3 : 0;
+                        _lastClock = m.Clock;
+                        _current = Reading.FromPad(m, time);
+                    }
+                    _currentControls = item.Controls;
                     foreach (var c in _clients)
                     {
                         if (c == null) continue;
-                        WriteData(o, _serverId, c.Packet++, _current);
+                        WriteData(o, _serverId, c.Packet++, _currentControls, _current);
                         Send(socket, o, c.Addr);
                     }
                 }

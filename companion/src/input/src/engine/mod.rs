@@ -542,6 +542,11 @@ struct Inner {
     dsu_logged_failure: bool,
     dsu_feed: Ds4MotionFeed,
     dsu_out: [Ds4Motion; motion::MAX_SAMPLES],
+    /// The newest STATE's workspace sends its buttons and sticks to that server: the virtual pad rests, gyro too.
+    local_pad: bool,
+    dsu_controls: Ds4Frame,
+    /// A STATE with nothing pressed, for the virtual pad meanwhile.
+    pad_rest: StateFrame,
     pc_presses: [u32; PC_PAD_PLACES],
     pc_reading: bool,
     pending: StateFrame,

@@ -250,6 +250,8 @@ public static class StateFlags
     public const ushort Keepalive = 1 << 2;
     /// <summary>A Link test packet: fake input to count, never to inject.</summary>
     public const ushort LinkTest = 1 << 3;
+    /// <summary>The workspace sends its buttons and sticks to the cemuhook server (DsuServer); the virtual pad rests.</summary>
+    public const ushort LocalPad = 1 << 4;
 }
 
 /// <summary>LINK_INFO flags.</summary>

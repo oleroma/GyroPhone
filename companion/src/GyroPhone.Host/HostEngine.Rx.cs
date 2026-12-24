@@ -796,6 +796,10 @@ public sealed partial class HostEngine
                 _padHeld = true;
             }
         }
+        // Buttons and sticks for a game on the local server go there, and the virtual pad rests.
+        bool local = (s.Flags & StateFlags.LocalPad) != 0;
+        SetLocalPad(local, local ? PadMapper.ToDs4(s) : Ds4Frame.Neutral);
+        if (local) s = _padRest;
         if (!_padFrameValid && nowUs < _padRetryAfterUs) return;
         switch (PadOut)
         {
@@ -869,7 +873,8 @@ public sealed partial class HostEngine
         _motionFrame.Decode(plain);
         bool blocked = _paused || _locked || _releasedForSilence;
         if (_motionFrame.ForEmulators && !blocked) FeedEmulators(nowUs);
-        if (!PadTakesMotion || blocked) return;
+        // With the buttons on the local server the virtual pad's gyro rests too, or a game reading both turns twice.
+        if (!PadTakesMotion || blocked || _localPad) return;
         int n = _ds4Motion.Take(_motionFrame, _motionOut, nowUs);
         // Each reading is a driver call: inject the STATE this burst holds first, so its keys, mouse and
         // pad frame do not wait for them, and the readings carry its buttons.
@@ -890,6 +895,16 @@ public sealed partial class HostEngine
         _dsuWanted = true;
         int n = _dsuFeed.Take(_motionFrame, _dsuOut, nowUs);
         _dsu?.Push(_dsuOut.AsSpan(0, n));
+    }
+
+    /// <summary>The controls for the cemuhook server, handed over when they changed: a copy and a wake, as for a reading.</summary>
+    private void SetLocalPad(bool local, in Ds4Frame controls)
+    {
+        if (local) _dsuWanted = true;
+        if (_localPad == local && _dsuControls == controls) return;
+        _localPad = local;
+        _dsuControls = controls;
+        _dsu?.SetControls(controls, local);
     }
 
     /// <summary>Sends the first <paramref name="n"/> readings of <see cref="_motionOut"/> with the pad's current frame.</summary>

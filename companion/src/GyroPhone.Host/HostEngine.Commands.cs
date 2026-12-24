@@ -81,6 +81,7 @@ public sealed partial class HostEngine
         if (_dsuWanted && _dsu == null && nowUs >= _dsuRetryUs)
         {
             _dsu = DsuServer.Start(_dsuPort);
+            _dsu.SetControls(_dsuControls, _localPad);
             _dsuState = DsuServer.DsuState.Starting;
         }
         if (_dsu is not { } server) return;

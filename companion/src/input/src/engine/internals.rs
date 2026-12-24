@@ -167,6 +167,7 @@ impl Inner {
         self.pad_hold = PadPresses::NONE;
         self.pad_hold_until_us = i64::MIN;
         self.pad_held = false;
+        self.set_local_pad(false, Ds4Frame::NEUTRAL);
         self.last_pending = PadPresses::NONE;
         self.pad_press_us = [i64::MIN; 16];
         self.hat_press_us = i64::MIN;

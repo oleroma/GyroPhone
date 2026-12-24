@@ -8,6 +8,7 @@ use std::sync::Arc;
 use common::fakes::{FakeKeyListener, FakePcPad};
 use common::harness::Harness;
 use common::phone::FakePhone;
+use gp_input::mapping::Ds4Frame;
 use gp_input::codec::{self, pc_press, LinkInfo, PcPress, PressTime};
 use gp_input::motion::{self, MotionFrame};
 use gp_input::reports::Ds4MotionFeed;
@@ -276,4 +277,80 @@ fn measure_buttons_asks_the_phone_and_times_its_presses() {
     assert_eq!(packet::TEST_MODE, t);
     assert_eq!(0, tm[0]);
     assert!(h.engine.press_latency_now().is_none());
+}
+
+/// A client on the local server, and the packets it gets.
+struct Game(std::net::UdpSocket);
+
+impl Game {
+    fn join(h: &Harness) -> Game {
+        use gp_input::dsu;
+        let mut port = 0;
+        for _ in 0..200 {
+            h.tick(wire::WATCHDOG_TICK_MS);
+            port = h.engine.emulator_motion_port();
+            if port != 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_ne!(0, port);
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut ask = vec![0u8; 28];
+        ask[0..4].copy_from_slice(b"DSUC");
+        ask[4..6].copy_from_slice(&dsu::PROTOCOL_VERSION.to_le_bytes());
+        ask[6..8].copy_from_slice(&12u16.to_le_bytes());
+        ask[16..20].copy_from_slice(&dsu::MSG_DATA.to_le_bytes());
+        let crc = dsu::crc32(&ask);
+        ask[8..12].copy_from_slice(&crc.to_le_bytes());
+        socket.send_to(&ask, ("127.0.0.1", port)).unwrap();
+        Game(socket)
+    }
+
+    /// The first packet whose two button masks are `want` (others may come before it); its whole bytes.
+    fn until(&self, want: [u8; 2]) -> [u8; 100] {
+        let mut b = [0u8; 100];
+        for _ in 0..100 {
+            assert_eq!(100, self.0.recv(&mut b).unwrap());
+            if b[36..38] == want {
+                return b;
+            }
+        }
+        panic!("no packet with {want:?}");
+    }
+}
+
+#[test]
+fn controls_for_games_go_to_the_local_server_and_the_pad_rests() {
+    let h = Harness::mode(output_mode::DUALSHOCK4);
+    h.engine.set_emulator_motion_port(0);
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    let local = wire::state_flags::LOCAL_PAD;
+    // A (Cross) and L1 held while the pad still gets them, then the workspace sends them to the game instead.
+    state(&h, &mut phone, |f| f.buttons = 1 | 1 << 4);
+    assert_ne!(0, h.pad.ds4().last().unwrap().buttons);
+    state(&h, &mut phone, |f| f.flags = local);
+    assert_eq!(Ds4Frame::NEUTRAL, *h.pad.ds4().last().unwrap());
+    let game = Game::join(&h);
+    game.until([0, 0x44]);
+    // Stick up, R2 pulled.
+    state(&h, &mut phone, |f| {
+        f.flags = local;
+        f.buttons = 0;
+        f.ly = -32767;
+        f.rt = 1023;
+    });
+    h.tick(wire::WATCHDOG_TICK_MS * 4);
+    let b = game.until([0, 0x02]);
+    assert_eq!([128, 255, 128, 128], b[40..44]);
+    assert_eq!([255, 0], b[54..56]);
+    // Motion does not reach the pad either.
+    h.sealed(&mut phone, packet::MOTION, &vector_frame());
+    assert_eq!(Ds4Frame::NEUTRAL, *h.pad.ds4().last().unwrap());
+    assert!(h.pad.ds4_motion().iter().all(|m| m.gz == 0));
+    // Paused: everything is let go.
+    h.engine.set_paused(true);
+    game.until([0, 0]);
 }

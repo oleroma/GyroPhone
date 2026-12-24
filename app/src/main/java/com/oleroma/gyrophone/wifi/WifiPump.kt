@@ -326,6 +326,7 @@ class WifiPump(private val engine: MappingEngine) {
             } else {
                 frame.fill(s, totals, engine.gyroActive, hires)
                 frame.gyroExt = hires && gyroSnapshot
+                if (motion?.controls == true) frame.flags = frame.flags or StateFlags.LOCAL_PAD
             }
             val discrete = !frame.discreteEquals(lastSent)
             val dirty = discrete || !frame.totalsEqual(lastSent)

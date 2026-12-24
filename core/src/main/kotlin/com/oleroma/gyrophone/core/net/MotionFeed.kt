@@ -34,6 +34,12 @@ class MotionFeed {
     @Volatile var emulators = false
         set(v) { if (field != v) { field = v; changed() } }
 
+    /**
+     * The workspace has Controls for games on ([GyroSettings.emulatorControls]). The controls never travel in
+     * MOTION: the send loop flags each STATE [StateFlags.LOCAL_PAD].
+     */
+    @Volatile var controls = false
+
     /** MOTION should go out: the runtime keeps the gyro and accelerometer running. */
     val wanted: Boolean get() = hostTakes && (padTakesMotion || emulators)
 

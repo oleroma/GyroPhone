@@ -1348,6 +1348,11 @@ data class GyroSettings(
      * pad axes above. The workspace's (and Defaults') only.
      */
     val emulatorMotion: Boolean = false,
+    /**
+     * Controls for games: the workspace's gamepad buttons, sticks and triggers go to the same server, for games
+     * that read GP directly, and the PC's virtual pad stays at rest. The workspace's (and Defaults') only.
+     */
+    val emulatorControls: Boolean = false,
 ) {
     /** Axis [a]'s own acceleration, null when it follows [accel]. */
     fun ownAccel(a: MotionAxis): GyroCurve? = when (a) {

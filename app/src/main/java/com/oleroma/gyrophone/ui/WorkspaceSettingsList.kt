@@ -294,6 +294,15 @@ internal fun WorkspaceSettings(
                     ws.gyro.emulatorMotion, own(g("emulatorMotion")), reset(g("emulatorMotion")), children = kids(g("emulatorMotion")),
                 ) { v -> editWs { it.copy(gyro = it.gyro.copy(emulatorMotion = v)) } }
             }
+            if (level.shows(g("emulatorControls"))) {
+                OverrideSwitch(
+                    "Controls for games",
+                    "For games that read GP directly, such as Peak: buttons, sticks and triggers go to the same local server " +
+                        "as Motion for emulators, and GP's virtual controller on the PC stays at rest. Leave it off for emulators " +
+                        "and every other game, or their buttons do nothing.",
+                    ws.gyro.emulatorControls, own(g("emulatorControls")), reset(g("emulatorControls")), children = kids(g("emulatorControls")),
+                ) { v -> editWs { it.copy(gyro = it.gyro.copy(emulatorControls = v)) } }
+            }
             if (level.shows(g("padYaw"))) {
                 // The PC's DualShock 4 or DualSense gyro: which phone axis each pad axis follows, and Invert.
                 val g0 = ws.gyro
