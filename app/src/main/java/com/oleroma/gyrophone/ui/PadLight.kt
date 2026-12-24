@@ -103,7 +103,7 @@ internal class PadLights {
                 // Each a little fainter than the one ahead of it.
                 var by = 1f
                 // Broad ones overlap: many of them share the light one would have.
-                if (s.look.backlight == Backlight.SHAPE) by /= 1 + 0.3f * (s.count - 1) * (s.look.waveSoft ?: 0f)
+                by /= 1 + 0.3f * (s.count - 1) * max(s.look.waveSoft ?: 0f, (s.look.waveWidth ?: 0f) / ButtonLook.MAX_WAVE_WIDTH)
                 for (i in 0 until s.count) { send(Wave(s, dp, i * ECHO_MS, by)); by *= ECHO_ALPHA }
             }
         }
@@ -190,14 +190,7 @@ internal class PadLights {
         }
         for (w in waves) if (w.on(now)) {
             val t = w.run(now)
-            if (w.outline != null) {
-                w.outline.draw(this, w.tone, w.front(t), w.amount * w.strength(t), w.soft, dp)
-                continue
-            }
-            val r = w.front(t)
-            translate(w.center.x, w.center.y) {
-                scale(r / UNIT, r / UNIT, Offset.Zero) { drawCircle(w.ring, UNIT, Offset.Zero, alpha = w.amount * WAVE_ALPHA * w.strength(t)) }
-            }
+            w.outline.draw(this, w.tone, w.front(t), w.amount * w.strength(t), w.wide, w.soft, dp)
         }
         for (f in fingers.values) if (f.on == null) {
             val r = TOUCH_DP * dp
@@ -332,16 +325,21 @@ internal class GrowingOutline(path: Path) {
     }
     private val shades = IntArray(ACROSS.size)
 
-    /** Light in [c] along the outline [by] px further out: [soft] 0 a fine line, 1 broad and blurred. */
-    fun draw(scope: DrawScope, c: Color, by: Float, a: Float, soft: Float, dp: Float) {
+    /**
+     * Light in [c] along the outline [by] px further out: a band [wide] dp wide,
+     * with sharp sides at [soft] 0 and only blur at 1.
+     */
+    fun draw(scope: DrawScope, c: Color, by: Float, a: Float, wide: Float, soft: Float, dp: Float) {
         if (a <= SEEN) return
-        val wide = (2.5f + 30 * soft) * dp
-        val peak = a * (0.7f - 0.35f * soft)
+        val flat = wide / 2 * (1 - soft) * dp
+        val blur = (1 + soft * (26 + wide / 2)) * dp
+        // The more of it there is, the fainter: a wide band must not glare.
+        val peak = a * (0.75f - 0.4f * soft) / (1 + wide / ButtonLook.MAX_WAVE_WIDTH)
         for (j in ACROSS.indices) shades[j] = c.copy(alpha = (peak * LIT[j]).coerceIn(0f, 1f)).toArgb()
         var v = 0
         for (i in points.indices step 4) for (j in ACROSS.indices) {
             // Never back over the control's own edge: a new wave comes out from under it.
-            val d = max(0f, by + ACROSS[j] * wide)
+            val d = max(0f, by + (if (j < ACROSS.size / 2) -flat else flat) + ACROSS[j] * blur)
             xy[v * 2] = points[i] + points[i + 2] * d
             xy[v * 2 + 1] = points[i + 1] + points[i + 3] * d
             colors[v++] = shades[j]
@@ -367,9 +365,9 @@ internal class GrowingOutline(path: Path) {
         /** Points at a corner are at most this far apart in direction (radians). */
         const val FAN = 0.12f
 
-        /** Across the light: where the mesh's corners are (of its half width) and how lit. */
-        val ACROSS = floatArrayOf(-1f, -0.62f, -0.36f, -0.14f, 0f, 0.14f, 0.36f, 0.62f, 1f)
-        val LIT = floatArrayOf(0f, 0.12f, 0.45f, 0.88f, 1f, 0.88f, 0.45f, 0.12f, 0f)
+        /** Across the light: where the mesh's corners are (of its blur, from each side of its even middle) and how lit. */
+        val ACROSS = floatArrayOf(-1f, -0.62f, -0.36f, -0.14f, 0f, 0f, 0.14f, 0.36f, 0.62f, 1f)
+        val LIT = floatArrayOf(0f, 0.12f, 0.45f, 0.88f, 1f, 1f, 0.88f, 0.45f, 0.12f, 0f)
         val MESH_PAINT by lazy(LazyThreadSafetyMode.NONE) { android.graphics.Paint() }
 
         /** The convex outline round [all], clockwise on the screen. */
@@ -394,33 +392,23 @@ internal class GrowingOutline(path: Path) {
     }
 }
 
-/** A ring of light on its way out over the pad, or an outline of its control's shape ([outline]). [late] ms after the press, [by] as bright. */
+/** An outline of light on its way out over the pad: a circle, or its control's shape. [late] ms after the press, [by] as bright. */
 private class Wave(s: LightSpot, dp: Float, private val late: Float = 0f, by: Float = 1f) {
     val id = s.id
     val center = s.rect.center
-    val outline = if (s.look.backlight == Backlight.SHAPE) s.outline else null
-    private val rect = s.rect
+    val outline = s.outline
+    private val start = s.sends
     val tone = s.color
     val color = SolidColor(tone)
     val amount = s.amount * by
     val near = s.look.lightNear ?: 0f
     var dim = 1f
     private var at = SOON
-    private val from = if (outline != null) 0f else min(s.rect.width, s.rect.height) / 2
     private val reach = (s.look.waveReach ?: 1).coerceIn(1, ButtonLook.MAX_WAVE_REACH).toFloat()
-    private val far = from + reach * dp
+    private val far = reach * dp
     private val lasts = reach / (WAVE_DP_S * (s.look.waveSpeed ?: 1f).coerceAtLeast(ButtonLook.MIN_WAVE_SPEED)) * 1000
     val soft = (s.look.waveSoft ?: 0f).coerceIn(0f, 1f)
-    val ring: Brush by lazy(LazyThreadSafetyMode.NONE) {
-        val out = 0.03f + 0.5f * soft
-        val peak = 1 - out
-        val inside = peak - min(peak, 0.06f + 0.9f * soft)
-        fun at(k: Float) = s.color.copy(alpha = k)
-        Brush.radialGradient(
-            inside to at(0f), (inside + 2 * peak) / 3 to at(0.18f), peak to at(0.8f - 0.35f * soft), peak + out * 0.45f to at(0.28f), 1f to at(0f),
-            center = Offset.Zero, radius = UNIT,
-        )
-    }
+    val wide = (s.look.waveWidth ?: 1f).coerceIn(ButtonLook.MIN_WAVE_WIDTH, ButtonLook.MAX_WAVE_WIDTH)
 
     fun start(now: Long) {
         if (at < 0) at = now + (late * 1e6f).toLong()
@@ -431,9 +419,8 @@ private class Wave(s: LightSpot, dp: Float, private val late: Float = 0f, by: Fl
     fun run(now: Long): Float = if (at < 0) 0f else ms(at, now) / lasts
 
     /** How far [p] is from where it started, as [front] counts it. */
-    fun away(p: Offset): Float = if (outline == null) (p - center).getDistance()
-    else Offset(max(0f, abs(p.x - center.x) - rect.width / 2), max(0f, abs(p.y - center.y) - rect.height / 2)).getDistance()
-    fun front(t: Float): Float = from + (far - from) * (1 - (1 - t) * (1 - t))
+    fun away(p: Offset): Float = Offset(max(0f, abs(p.x - center.x) - start.width / 2), max(0f, abs(p.y - center.y) - start.height / 2)).getDistance()
+    fun front(t: Float): Float = far * (1 - (1 - t) * (1 - t))
     fun strength(t: Float): Float = fall(t) * dim
 }
 
@@ -458,7 +445,9 @@ private class LightSpot(place: LitPlace, private val dp: Float) {
 
     /** It sends light out over the pad. */
     val waves = lights && (look.backlight == Backlight.WAVE || look.backlight == Backlight.SHAPE)
-    val outline: GrowingOutline by lazy(LazyThreadSafetyMode.NONE) { GrowingOutline(controlPath(shape, turn, look.rounding ?: 0f, rect)) }
+    /** What its waves leave from: itself, or the circle in its middle. */
+    val sends: Rect = if (look.backlight != Backlight.WAVE) rect else Rect(rect.center, min(rect.width, rect.height) / 2)
+    val outline: GrowingOutline by lazy(LazyThreadSafetyMode.NONE) { GrowingOutline(controlPath(if (sends == rect) shape else TouchShape.CIRCLE, turn, look.rounding ?: 0f, sends)) }
     val count = (look.waveCount ?: 1).coerceIn(1, ButtonLook.MAX_WAVES)
     private val more = waves && look.waveHold != false
     private var sent = 0
@@ -737,7 +726,6 @@ private const val TAIL = 4
 private const val START_STEPS = 72
 private const val STICK_REST = 0.35f
 private const val WAVE_WIDE_DP = 42f
-private const val WAVE_ALPHA = 0.4f
 /** A wave's usual speed, dp a second (quick at first, slower as it fades). */
 private const val WAVE_DP_S = 220f
 

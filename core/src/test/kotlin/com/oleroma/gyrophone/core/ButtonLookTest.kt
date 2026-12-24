@@ -52,7 +52,7 @@ class ButtonLookTest {
 
     @Test
     fun aLightPresetChangesOnlyTheLight() {
-        val own = ButtonLook(fill = LookFill.HATCH, lightColor = 5, waveCount = 4, waveSoft = 1f, waveSpeed = 2f, waveReach = 300, waveHold = false)
+        val own = ButtonLook(fill = LookFill.HATCH, lightColor = 5, waveCount = 4, waveWidth = 20f, waveSoft = 1f, waveSpeed = 2f, waveReach = 300, waveHold = false)
         for (p in LightPreset.entries) {
             val set = p.over(own)
             assertTrue("$p", p.matches(set.over(ButtonLook.BUILT_IN)))

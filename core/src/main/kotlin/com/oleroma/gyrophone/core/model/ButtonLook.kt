@@ -204,7 +204,9 @@ data class ButtonLook(
     val lightColor: Long? = null,
     /** How many [Backlight.WAVE]s or [Backlight.SHAPE] outlines a press sends, one behind the other. */
     val waveCount: Int? = null,
-    /** 0..1: from fine lines to broad, blurred light. */
+    /** dp: how wide the band of light is, without its blur. */
+    val waveWidth: Float? = null,
+    /** 0..1: how far a wave's light fades out on both sides, from sharp to all blur. */
     val waveSoft: Float? = null,
     /** Times the usual speed. */
     val waveSpeed: Float? = null,
@@ -232,6 +234,8 @@ data class ButtonLook(
         const val MIN_PRESS_MS = 100
         const val MAX_PRESS_MS = 1500
         const val MAX_WAVES = 6
+        const val MIN_WAVE_WIDTH = 1f
+        const val MAX_WAVE_WIDTH = 60f
         const val MIN_WAVE_SPEED = 0.4f
         const val MAX_WAVE_SPEED = 3f
         const val MIN_WAVE_REACH = 40
@@ -253,7 +257,7 @@ data class ButtonLook(
             labelScale = 1f, labelBold = false, labelStyle = LabelStyle.PLAIN,
             slider = SliderFill.GAUGE, sliderHandle = SliderHandle.LINE, sliderTicks = true,
             edgeLight = EdgeLight.RUN, backlight = Backlight.PULSE, lightAmount = 0.6f, lightMs = 450, lightNear = 0.5f, touchLight = 0.35f,
-            waveCount = 2, waveSoft = 0.35f, waveSpeed = 1f, waveReach = 160, waveHold = true,
+            waveCount = 2, waveWidth = 3f, waveSoft = 0.35f, waveSpeed = 1f, waveReach = 160, waveHold = true,
         )
     }
 }
@@ -298,6 +302,7 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
     LIGHT_NEAR({ it.lightNear }, { t, f -> t.copy(lightNear = f.lightNear) }),
     LIGHT_COLOR({ it.lightColor }, { t, f -> t.copy(lightColor = f.lightColor) }),
     WAVE_COUNT({ it.waveCount }, { t, f -> t.copy(waveCount = f.waveCount) }),
+    WAVE_WIDTH({ it.waveWidth }, { t, f -> t.copy(waveWidth = f.waveWidth) }),
     WAVE_SOFT({ it.waveSoft }, { t, f -> t.copy(waveSoft = f.waveSoft) }),
     WAVE_SPEED({ it.waveSpeed }, { t, f -> t.copy(waveSpeed = f.waveSpeed) }),
     WAVE_REACH({ it.waveReach }, { t, f -> t.copy(waveReach = f.waveReach) }),
@@ -317,7 +322,7 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
         val LIGHT = listOf(EDGE_LIGHT, BACKLIGHT, LIGHT_AMOUNT, LIGHT_MS, LIGHT_NEAR, TOUCH_LIGHT)
 
         /** All of the light, which a [LookTheme] leaves alone: a preset leaves its colour and how its waves are. */
-        val ALL_LIGHT = LIGHT + listOf(LIGHT_COLOR, WAVE_COUNT, WAVE_SOFT, WAVE_SPEED, WAVE_REACH, WAVE_HOLD)
+        val ALL_LIGHT = LIGHT + listOf(LIGHT_COLOR, WAVE_COUNT, WAVE_WIDTH, WAVE_SOFT, WAVE_SPEED, WAVE_REACH, WAVE_HOLD)
     }
 }
 

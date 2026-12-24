@@ -397,6 +397,9 @@ private class LookRows(private val level: LookLevel, private val live: (ButtonLo
         Choice("Backlight", Backlight.entries, eff.backlight, LookField.BACKLIGHT, { it.label }) { b -> set { it.copy(backlight = b) } }
         if (eff.backlight == Backlight.WAVE || eff.backlight == Backlight.SHAPE) {
             Amount("Waves per press: %.0f", eff.waveCount?.toFloat(), 1f..ButtonLook.MAX_WAVES.toFloat(), 1f, LookField.WAVE_COUNT) { l, v -> l.copy(waveCount = v.roundToInt()) }
+            Amount(
+                "Width of the waves %.0f dp", eff.waveWidth, ButtonLook.MIN_WAVE_WIDTH..ButtonLook.MAX_WAVE_WIDTH, 1f, LookField.WAVE_WIDTH,
+            ) { l, v -> l.copy(waveWidth = v) }
             Percent("Softness of the waves", eff.waveSoft, LookField.WAVE_SOFT) { l, v -> l.copy(waveSoft = v) }
             Percent("Speed of the waves", eff.waveSpeed, LookField.WAVE_SPEED, ButtonLook.MIN_WAVE_SPEED * 100..ButtonLook.MAX_WAVE_SPEED * 100, 10f) { l, v -> l.copy(waveSpeed = v) }
             Amount(
