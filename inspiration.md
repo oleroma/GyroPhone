@@ -24,6 +24,8 @@ GyroPhone was written with the help of AI (Claude). No screenshots, images or co
 
 - **ViGEmBus** (Nefarius): named as the separately installed driver the companion talks to for a virtual Xbox 360 / DualShock 4 pad.
 - **Material Icons** (Google, Apache 2.0): named as the source of the edit menu's icon paths, which are copied from it.
+- **Compose Multiplatform** (JetBrains): its desktop version is named in the agent docs as what the app's screens are type-checked and drawn with in the cloud. It is not in the app.
+- **Robolectric**: named in the agent docs for its Android class files, used by the same checks. It is not in the app.
 
 ## History
 

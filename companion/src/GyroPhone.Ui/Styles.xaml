@@ -1,7 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ui="clr-namespace:GyroPhone.Ui">
-    <!-- The companion's look, the phone app's (docs/spec/phone-design.md): hairlines, cut corners, one accent.
+    <!-- The companion's look, the phone app's (docs/spec/phone-design.md): dark glass with cut corners, lit by one accent.
          Colours come from Theme.cs as DynamicResource brushes (dark or light, and the accent picked on App). -->
 
     <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI</FontFamily>
@@ -9,10 +9,21 @@
     <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
     <CornerRadius x:Key="CardRadius">2</CornerRadius>
 
+    <!-- Where the keyboard is (WPF shows it only after a key, not after a click): a bright line just inside the control. -->
+    <Style x:Key="FocusRing">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <ui:CutBorder Margin="3" Cut="4" BorderBrush="{DynamicResource TextBrush}" IsHitTestVisible="False" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Text -->
     <Style x:Key="H1" TargetType="TextBlock">
         <Setter Property="FontSize" Value="20" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Margin" Value="0,0,0,14" />
     </Style>
@@ -30,7 +41,8 @@
         <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
     <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource Caps}">
-        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontSize" Value="21" />
+        <Setter Property="FontWeight" Value="Light" />
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Margin" Value="0" />
     </Style>
@@ -63,12 +75,11 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- A card: the box every group of settings or stats sits in. -->
+    <!-- A card (HudPanel draws it): the panel every group of settings or stats sits in. -->
     <Style x:Key="Card" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource CardBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="Background" Value="{DynamicResource PanelGlassBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource CardRadius}" />
         <Setter Property="Padding" Value="16,12,16,14" />
         <Setter Property="Margin" Value="0,0,0,12" />
     </Style>
@@ -83,17 +94,17 @@
         <Setter Property="Margin" Value="0,0,0,10" />
     </Style>
 
-    <!-- Buttons: two opposite corners cut. The colours under the mouse are the styles' own, so Accent keeps its text readable. -->
+    <!-- Buttons: panes of glass, two opposite corners cut; Accent, the one to press, is lit. The colours under the mouse are the styles' own. -->
     <Style TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
+        <Setter Property="Background" Value="{DynamicResource GlassRestBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassEdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="14,6" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="HorizontalAlignment" Value="Left" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -119,18 +130,43 @@
         </Setter>
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource CardPressBrush}" />
+                <Setter Property="Background" Value="{DynamicResource GlassHoverBrush}" />
             </Trigger>
         </Style.Triggers>
     </Style>
     <Style x:Key="Accent" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource AccentFillBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource GlassLitBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassLitEdgeBrush}" />
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <ui:CutBorder x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                  Arc="{DynamicResource AccentBrush}"
+                                  Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True" />
+                    </ui:CutBorder>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Box" Property="Opacity" Value="0.75" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassBrush}" />
+                            <Setter TargetName="Box" Property="Arc" Value="{x:Null}" />
+                            <Setter TargetName="Box" Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource AccentFillHoverBrush}" />
+                <Setter Property="Background" Value="{DynamicResource GlassLitHoverBrush}" />
             </Trigger>
         </Style.Triggers>
     </Style>
@@ -147,9 +183,15 @@
     </Style>
     <!-- A flat icon-and-text button, for small actions inside cards. -->
     <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Padding" Value="8,4" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AccentHoverBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
     <!-- A whole block that can be clicked (Home's signal path). -->
     <Style x:Key="Block" TargetType="Button" BasedOn="{StaticResource Quiet}">
@@ -162,7 +204,7 @@
     <Style x:Key="Swatch" TargetType="RadioButton">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Margin" Value="0,0,4,4" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
@@ -185,13 +227,13 @@
         </Setter>
     </Style>
 
-    <!-- A check box drawn as a switch: the text on the left, the switch on the right, one setting per row. -->
+    <!-- A check box drawn as a switch of glass, a hub at its lit end: the text on the left, the switch on the right, one setting per row. -->
     <Style TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Margin" Value="0,5" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
@@ -207,21 +249,22 @@
                                 </Style>
                             </ContentPresenter.Resources>
                         </ContentPresenter>
-                        <Border x:Name="Track" Grid.Column="1" Width="36" Height="18" CornerRadius="1" VerticalAlignment="Center"
-                                Background="Transparent" BorderBrush="{DynamicResource EdgeBrush}" BorderThickness="1">
-                            <Rectangle x:Name="Knob" Width="12" Height="10" Margin="3,0" HorizontalAlignment="Left"
-                                       Fill="{DynamicResource DimBrush}" />
-                        </Border>
+                        <ui:CutBorder x:Name="Track" Grid.Column="1" Width="38" Height="18" VerticalAlignment="Center"
+                                      Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource EdgeBrush}">
+                            <ui:Hub x:Name="Knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left"
+                                    Ring="{DynamicResource DimBrush}" />
+                        </ui:CutBorder>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentFillBrush}" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource SwitchOnBrush}" />
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
-                            <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Knob" Property="Ring" Value="{DynamicResource TextBrush}" />
+                            <Setter TargetName="Knob" Property="Core" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
@@ -235,67 +278,34 @@
         </Setter>
     </Style>
 
-    <!-- Segmented choice: radio buttons inside a SegBox, one picked. -->
+    <!-- Segmented choice: panes side by side inside a SegBox, the picked one lit. -->
     <Style x:Key="SegBox" TargetType="Border">
-        <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="{StaticResource CardRadius}" />
-        <Setter Property="Padding" Value="1" />
         <Setter Property="HorizontalAlignment" Value="Left" />
-        <Setter Property="Margin" Value="0,2,0,6" />
+        <!-- Room above for the picked pane's line. -->
+        <Setter Property="Margin" Value="0,6,0,2" />
     </Style>
     <Style x:Key="Seg" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource DimBrush}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Margin" Value="0,0,2,6" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Grid x:Name="Box" Background="Transparent">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,5" />
-                        <Rectangle x:Name="Bar" Height="2" VerticalAlignment="Bottom" Fill="Transparent" />
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource CardPressBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentFillBrush}" />
-                            <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource AccentBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bar" Property="Fill" Value="{DynamicResource AccentHoverBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.45" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-    <!-- A chip: a choice that wraps onto more lines (shapes). -->
-    <Style x:Key="Chip" TargetType="RadioButton" BasedOn="{StaticResource Seg}">
-        <Setter Property="Margin" Value="0,0,6,6" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Box" Background="Transparent" BorderBrush="{DynamicResource EdgeBrush}"
-                            BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="11,4">
+                    <ui:CutBorder x:Name="Box" Background="{DynamicResource GlassRestBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" Padding="13,5">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    </ui:CutBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource CardPressBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassHoverBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentFillBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassLitBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource GlassLitEdgeBrush}" />
+                            <Setter TargetName="Box" Property="Arc" Value="{DynamicResource AccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
@@ -308,40 +318,40 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- A chip: a choice that wraps onto more lines (shapes). -->
+    <Style x:Key="Chip" TargetType="RadioButton" BasedOn="{StaticResource Seg}">
+        <Setter Property="Margin" Value="0,0,6,8" />
+    </Style>
 
-    <!-- Sidebar page: Tag holds the icon glyph. -->
+    <!-- Sidebar page: Tag holds the icon glyph. The page shown is a lit pane. -->
     <Style x:Key="Nav" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource DimBrush}" />
         <Setter Property="FontSize" Value="13.5" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Margin" Value="0,1" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Margin" Value="8,2" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Box" Background="Transparent" Padding="14,9">
-                        <Grid>
-                            <Border x:Name="Bar" Width="2" Height="18" HorizontalAlignment="Left" Margin="-14,0,0,0"
-                                    Background="{DynamicResource AccentBrush}" Visibility="Collapsed" />
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="Glyph" Text="{TemplateBinding Tag}" Style="{StaticResource Icon}" Width="20" Margin="0,0,12,0" />
-                                <ContentPresenter VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
+                    <ui:CutBorder x:Name="Box" Background="Transparent" Padding="10,8">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="Glyph" Text="{TemplateBinding Tag}" Style="{StaticResource Icon}" Width="20" Margin="0,0,12,0" />
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:CutBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource CardBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassHoverBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource CardHoverBrush}" />
-                            <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
-                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassLitBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource GlassLitEdgeBrush}" />
+                            <Setter TargetName="Box" Property="Arc" Value="{DynamicResource AccentBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource CardBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -349,18 +359,18 @@
         </Setter>
     </Style>
 
-    <!-- A tab in a page (Overlays: Window / Look / Turning). -->
+    <!-- A tab in a page (Overlays: Window / Look / Turning): light rises from the line under the one shown. -->
     <Style x:Key="Tab" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource DimBrush}" />
         <Setter Property="FontSize" Value="13.5" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Margin" Value="0,0,22,0" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Grid Background="Transparent">
-                        <ContentPresenter Margin="0,6,0,9" />
+                    <Grid x:Name="Box" Background="Transparent">
+                        <ContentPresenter Margin="11,6,11,9" />
                         <Border x:Name="Bar" Height="2" VerticalAlignment="Bottom"
                                 Background="{DynamicResource AccentBrush}" Visibility="Collapsed" />
                     </Grid>
@@ -370,6 +380,7 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Bar" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource TabLitBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
@@ -381,27 +392,27 @@
         </Setter>
     </Style>
 
-    <!-- A picked-from list row (overlay windows): a card that lights up when picked. -->
+    <!-- A picked-from list row (overlay windows): a pane, picked with its line and edge lit but its glass only a little, for the small text on it. -->
     <Style x:Key="ListRow" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Margin" Value="0,0,0,6" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Box" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource LineBrush}"
-                            BorderThickness="1" CornerRadius="{StaticResource CardRadius}" Padding="12,8">
+                    <ui:CutBorder x:Name="Box" Background="{DynamicResource GlassRestBrush}" BorderBrush="{DynamicResource GlassEdgeBrush}" Padding="12,8">
                         <ContentPresenter HorizontalAlignment="Stretch" />
-                    </Border>
+                    </ui:CutBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource CardHoverBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassHoverBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentFillBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource GlassLitEdgeBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassHoverBrush}" />
+                            <Setter TargetName="Box" Property="Arc" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
@@ -415,7 +426,7 @@
     <!-- Text fields -->
     <Style TargetType="TextBox">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-        <Setter Property="Background" Value="{DynamicResource BgBrush}" />
+        <Setter Property="Background" Value="{DynamicResource GlassBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
         <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
         <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
@@ -425,10 +436,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{StaticResource CardRadius}">
+                    <ui:CutBorder x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}">
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" Focusable="False" />
-                    </Border>
+                    </ui:CutBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource DimBrush}" />
@@ -436,13 +446,17 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
+                        <!-- Text to select that isn't a field (Details on Home). -->
+                        <Trigger Property="BorderThickness" Value="0">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="Transparent" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <!-- Sliders: a thin track over tick marks at each tenth, the filled part in the accent, an upright handle. -->
+    <!-- Sliders: a thin track over tick marks at each tenth, the filled part glowing in the accent, a hub as the handle. -->
     <Style x:Key="SliderEnd" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -456,14 +470,26 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="SliderLit" TargetType="RepeatButton" BasedOn="{StaticResource SliderEnd}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Grid Background="Transparent">
+                        <Border Height="12" Background="{DynamicResource TrackGlowBrush}" />
+                        <Border Height="2" Background="{TemplateBinding Background}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style x:Key="SliderHandle" TargetType="Thumb">
         <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <!-- Wider to grab than it looks. -->
-                    <Border Width="14" Height="22" Background="Transparent">
-                        <Rectangle Width="4" Height="18" Fill="{TemplateBinding Background}" />
+                    <!-- Higher to grab than it looks. -->
+                    <Border Width="16" Height="22" Background="Transparent">
+                        <ui:Hub Width="16" Height="16" Ring="{TemplateBinding Background}" Core="{DynamicResource TextBrush}" />
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
@@ -476,17 +502,17 @@
     </Style>
     <Style TargetType="Slider">
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="IsMoveToPointEnabled" Value="True" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Slider">
                     <Grid Height="22">
-                        <ui:TickMarks x:Name="Ticks" Height="10" VerticalAlignment="Center" Inset="7" Brush="{DynamicResource EdgeBrush}" />
+                        <ui:TickMarks x:Name="Ticks" Height="10" VerticalAlignment="Center" Inset="8" Brush="{DynamicResource EdgeBrush}" />
                         <Track x:Name="PART_Track">
                             <Track.DecreaseRepeatButton>
-                                <RepeatButton Style="{StaticResource SliderEnd}" Background="{DynamicResource AccentBrush}" Command="Slider.DecreaseLarge" />
+                                <RepeatButton Style="{StaticResource SliderLit}" Background="{DynamicResource AccentBrush}" Command="Slider.DecreaseLarge" />
                             </Track.DecreaseRepeatButton>
                             <Track.IncreaseRepeatButton>
                                 <RepeatButton Style="{StaticResource SliderEnd}" Background="{DynamicResource EdgeBrush}" Command="Slider.IncreaseLarge" />
@@ -548,7 +574,7 @@
         <Setter Property="Foreground" Value="{DynamicResource DimBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="HorizontalAlignment" Value="Left" />
         <Setter Property="Template">
             <Setter.Value>
@@ -622,7 +648,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentFillBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource GlassHoverBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

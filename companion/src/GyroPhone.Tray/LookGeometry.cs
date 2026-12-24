@@ -14,7 +14,7 @@ internal sealed class LookGeometry
     private const int Chunks = 6;
     /// <summary>A circle's point on the diagonal, of its radius along each side.</summary>
     private const float Diagonal = 0.7071f;
-    private const int CirclePoints = 64, CornerSteps = 5;
+    private const int CirclePoints = 64, CornerSteps = 5, HollowSteps = 12;
     /// <summary>More than any real pad has: a broken layout (huge controls, a tiny dp) must not hang the drawing.</summary>
     private const int MaxDots = 1500, MaxDashes = 500, MaxLines = 400, MaxDotsAcross = 200;
 
@@ -32,9 +32,16 @@ internal sealed class LookGeometry
     /// <summary>A dotted outline's dots.</summary>
     public readonly PointF[] DotsAt = [];
 
-    /// <summary>The length of the rim up to each of its points, and all of it.</summary>
-    private readonly float[] _upTo;
-    public readonly float Length;
+    /// <summary>The Dial outline's scale and the Arc effect's bow, just off the edge; null when the look has neither.</summary>
+    public readonly DialParts? Dial;
+    /// <summary>Which way the control's far side is: where a turned shape points, up for the others.</summary>
+    public readonly PointF Facing;
+
+    private readonly Track _rim;
+    /// <summary>The rim's length.</summary>
+    public float Length => _rim.Length;
+    /// <summary>The edge curves inward somewhere (a segment's inner edge).</summary>
+    private readonly bool _hollow;
 
     public LookGeometry(TouchShape shape, int turn, OverlayLook look, float w, float h, float dp)
     {
@@ -51,9 +58,10 @@ internal sealed class LookGeometry
             float deeper = Math.Min(width * 2.2f + inset, Short / 3f);
             Inner = Shape(shape, turn, look.Rounding, w - 2 * deeper, h - 2 * deeper);
         }
-        _upTo = new float[Rim.Length + 1];
-        for (int i = 0; i < Rim.Length; i++) _upTo[i + 1] = _upTo[i] + Distance(Rim[i], Rim[(i + 1) % Rim.Length]);
-        Length = Math.Max(_upTo[^1], 0.001f);
+        _rim = new Track(Rim);
+        _hollow = shape == TouchShape.Segment;
+        Facing = (ShapeOutline.Turns(shape) ? turn & 3 : 0) switch { 1 => new(1, 0), 2 => new(0, 1), 3 => new(-1, 0), _ => new(0, -1) };
+        if (look.Outline == LookOutline.Dial || look.Press == PressEffect.Arc) Dial = new DialParts(this, shape, turn, look.Rounding);
 
         var brackets = look.Outline is LookOutline.Brackets or LookOutline.Frame || look.Press == PressEffect.LockOn
             ? Brackets(shape, turn, w - 2 * inset, h - 2 * inset) : [];
@@ -78,6 +86,109 @@ internal sealed class LookGeometry
             case LookFill.Hatch: Lines(6 * dp, level: false); break;
             case LookFill.Dots: Dots(6 * dp, 1.3f * dp); break;
         }
+    }
+
+    private (PointF P, PointF Along) At(float d) => _rim.At(d);
+
+    /// <summary>The rim from <paramref name="from"/> to <paramref name="to"/> px along it (<see cref="Track.Piece"/>).</summary>
+    public PointF[] Piece(float from, float to) => _rim.Piece(from, to);
+
+    /// <summary>A closed outline measured along its length.</summary>
+    private sealed class Track
+    {
+        private readonly PointF[] _points;
+        /// <summary>The length up to each point, and all of it.</summary>
+        private readonly float[] _upTo;
+        public readonly float Length;
+
+        public Track(PointF[] points)
+        {
+            _points = points;
+            _upTo = new float[points.Length + 1];
+            for (int i = 0; i < points.Length; i++) _upTo[i + 1] = _upTo[i] + Distance(points[i], points[(i + 1) % points.Length]);
+            Length = Math.Max(_upTo[^1], 0.001f);
+        }
+
+        /// <summary>The point <paramref name="d"/> px along it, and its direction there.</summary>
+        public (PointF P, PointF Along) At(float d)
+        {
+            d = Wrap(d);
+            int i = Array.BinarySearch(_upTo, d);
+            i = Math.Clamp(i < 0 ? ~i - 1 : i, 0, _points.Length - 1);
+            var (a, b) = (_points[i], _points[(i + 1) % _points.Length]);
+            float l = _upTo[i + 1] - _upTo[i];
+            if (l <= 0f) return (a, new PointF(1, 0));
+            float t = (d - _upTo[i]) / l;
+            return (new PointF(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t), new PointF((b.X - a.X) / l, (b.Y - a.Y) / l));
+        }
+
+        private float Wrap(float d) => (d % Length + Length) % Length;
+
+        /// <summary>The part from <paramref name="from"/> to <paramref name="to"/> px along it (past its end it goes on from the start; at most once round).</summary>
+        public PointF[] Piece(float from, float to)
+        {
+            float a = Wrap(from), end = a + Math.Clamp(to - from, 0f, Length);
+            var o = new List<PointF> { At(a).P };
+            for (int k = 0; k < 2 * _points.Length; k++)
+            {
+                float d = _upTo[k % _points.Length] + (k < _points.Length ? 0f : Length);
+                if (d > a && d < end) o.Add(_points[k % _points.Length]);
+            }
+            o.Add(At(end).P);
+            return [.. o];
+        }
+    }
+
+    /// <summary>
+    /// What stands just off the edge (the phone's DialParts): a scale, all round a circle and along the far side of the
+    /// others, and the far side's bow.
+    /// </summary>
+    internal sealed class DialParts
+    {
+        /// <summary>How far off the edge the bow is (dp); the scale starts just outside it. A smaller control than the other (dp) has no second hairline.</summary>
+        private const float OffDp = 4.5f, InnerFromDp = 44f;
+        private const int Samples = 240, MaxTicks = 400;
+
+        private readonly Track _off;
+        /// <summary>The far side's middle along the outline, and how far the bow reaches each way.</summary>
+        private readonly float _far, _reach;
+
+        /// <summary>Quads of the scale's marks: the short ones, and every fourth.</summary>
+        public readonly List<PointF> Fine = [], Coarse = [];
+        /// <summary>The whole bow.</summary>
+        public readonly PointF[] Arc;
+        /// <summary>The second hairline inside the edge.</summary>
+        public readonly PointF[]? Inner;
+
+        public DialParts(LookGeometry geo, TouchShape shape, int turn, float rounding)
+        {
+            float dp = geo.Dp, w = geo.W, h = geo.H;
+            _off = new Track(Shape(shape, turn, rounding, w + 2 * OffDp * dp, h + 2 * OffDp * dp));
+            if (geo.Short >= InnerFromDp * dp) Inner = Shape(shape, turn, rounding, w - 8 * dp, h - 8 * dp);
+            var to = new PointF(geo.Facing.X * w, geo.Facing.Y * h);
+            float best = float.MaxValue;
+            for (int i = 0; i < Samples; i++)
+            {
+                float d = _off.Length * i / Samples, away = Distance(_off.At(d).P, to);
+                if (away < best) (best, _far) = (away, d);
+            }
+            _reach = (geo.Facing.X == 0f ? w : h) * (shape == TouchShape.Segment ? 0.44f : 0.36f);
+            Arc = Opened(1f);
+            bool round = shape == TouchShape.Circle;
+            float span = round ? _off.Length : 2 * _reach;
+            // Five dp apart, a whole number of fours.
+            int n = Math.Clamp((int)Math.Min(span / (5 * dp) / 4, MaxTicks / 4), 2, MaxTicks / 4) * 4;
+            for (int i = 0; i < (round ? n : n + 1); i++)
+            {
+                var (p, t) = _off.At(_far - (round ? 0f : _reach) + span * i / n);
+                float from = 1.5f * dp, end = from + (i % 4 == 0 ? 4f : 2f) * dp;
+                // The outline runs clockwise (y down): outward is to its left.
+                AddLine(i % 4 == 0 ? Coarse : Fine, new PointF(p.X + t.Y * from, p.Y - t.X * from), new PointF(p.X + t.Y * end, p.Y - t.X * end), dp);
+            }
+        }
+
+        /// <summary>The bow opened by <paramref name="k"/> (0..1).</summary>
+        public PointF[] Opened(float k) => k >= 1f && Arc != null ? Arc : _off.Piece(_far - _reach * k, _far + _reach * k);
     }
 
     private static float Distance(PointF a, PointF b) => MathF.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
@@ -117,13 +228,25 @@ internal sealed class LookGeometry
         }
         var o = new List<PointF>();
         int n = corners.Length;
+        bool hollow = shape == TouchShape.Segment;
         for (int i = 0; i < n; i++)
         {
             var p = new PointF(corners[i].X, corners[i].Y);
+            if (hollow && i >= n - 2)
+            {
+                // A segment's last two corners are its inner edge's ends, a curve toward its middle between them.
+                if (i == n - 2) continue;
+                var p0 = corners[i - 1];
+                const float pull = (1 - ShapeOutline.SegmentHollow) / 2;
+                AddCurve(o, new PointF(p0.X, p0.Y), new PointF((p0.X + p.X) * pull, (p0.Y + p.Y) * pull), p, HollowSteps);
+                continue;
+            }
             var (before, after) = (corners[(i + n - 1) % n], corners[(i + 1) % n]);
             float la = Distance(p, new PointF(before.X, before.Y)), lb = Distance(p, new PointF(after.X, after.Y));
             // Each corner is cut back along both sides, at most to their middles, and bridged by a curve.
-            float cut = Math.Min(shortSide / 2 * rounding, Math.Min(la, lb) / 2);
+            // Between a segment's ends its corners only stand for a curve.
+            bool curve = hollow && i >= 2 && i <= n - 5;
+            float cut = Math.Min(curve ? shortSide : shortSide / 2 * rounding, Math.Min(la, lb) / 2);
             if (cut <= 0f || la <= 0f || lb <= 0f)
             {
                 o.Add(p);
@@ -131,42 +254,18 @@ internal sealed class LookGeometry
             }
             var from = new PointF(p.X + (before.X - p.X) / la * cut, p.Y + (before.Y - p.Y) / la * cut);
             var to = new PointF(p.X + (after.X - p.X) / lb * cut, p.Y + (after.Y - p.Y) / lb * cut);
-            for (int s = 0; s <= CornerSteps; s++)
-            {
-                float t = s / (float)CornerSteps, u = 1 - t;
-                o.Add(new PointF(u * u * from.X + 2 * u * t * p.X + t * t * to.X, u * u * from.Y + 2 * u * t * p.Y + t * t * to.Y));
-            }
+            AddCurve(o, from, p, to, CornerSteps);
         }
         return [.. o];
     }
 
-    /// <summary>The rim's point <paramref name="d"/> px along it, and its direction there.</summary>
-    private (PointF P, PointF Along) At(float d)
+    private static void AddCurve(List<PointF> into, PointF from, PointF bend, PointF to, int steps)
     {
-        d = Wrap(d);
-        int i = Array.BinarySearch(_upTo, d);
-        i = Math.Clamp(i < 0 ? ~i - 1 : i, 0, Rim.Length - 1);
-        var (a, b) = (Rim[i], Rim[(i + 1) % Rim.Length]);
-        float l = _upTo[i + 1] - _upTo[i];
-        if (l <= 0f) return (a, new PointF(1, 0));
-        float t = (d - _upTo[i]) / l;
-        return (new PointF(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t), new PointF((b.X - a.X) / l, (b.Y - a.Y) / l));
-    }
-
-    private float Wrap(float d) => (d % Length + Length) % Length;
-
-    /// <summary>The rim from <paramref name="from"/> to <paramref name="to"/> px along it (past its end it goes on from the start; at most once round).</summary>
-    public PointF[] Piece(float from, float to)
-    {
-        float a = Wrap(from), end = a + Math.Clamp(to - from, 0f, Length);
-        var o = new List<PointF> { At(a).P };
-        for (int k = 0; k < 2 * Rim.Length; k++)
+        for (int s = 0; s <= steps; s++)
         {
-            float d = _upTo[k % Rim.Length] + (k < Rim.Length ? 0f : Length);
-            if (d > a && d < end) o.Add(Rim[k % Rim.Length]);
+            float t = s / (float)steps, u = 1 - t;
+            into.Add(new PointF(u * u * from.X + 2 * u * t * bend.X + t * t * to.X, u * u * from.Y + 2 * u * t * bend.Y + t * t * to.Y));
         }
-        o.Add(At(end).P);
-        return [.. o];
     }
 
     /// <summary>Pieces of the rim round each corner, or at four points on the diagonals of a shape that has none.</summary>
@@ -250,7 +349,7 @@ internal sealed class LookGeometry
         {
             var a = level ? new PointF(-W / 2, y - H / 2) : new PointF(y - W / 2, -H / 2);
             var b = level ? new PointF(W / 2, y - H / 2) : new PointF(y - H - W / 2, H / 2);
-            if (CutToEdge(ref a, ref b)) AddLine(Pattern, a, b, Dp);
+            AddWithin(a, b, Dp);
         }
     }
 
@@ -262,8 +361,35 @@ internal sealed class LookGeometry
             for (int x = -nx; x <= nx; x++)
             {
                 var (a, b) = (new PointF(x * gap - size / 2, y * gap), new PointF(x * gap + size / 2, y * gap));
-                if (CutToEdge(ref a, ref b)) AddLine(Pattern, a, b, size);
+                AddWithin(a, b, size);
             }
+    }
+
+    /// <summary>Adds what lies inside the edge of the line to the pattern.</summary>
+    private void AddWithin(PointF a, PointF b, float width)
+    {
+        if (!_hollow)
+        {
+            if (CutToEdge(ref a, ref b)) AddLine(Pattern, a, b, width);
+            return;
+        }
+        // A hollow edge can cut it in two: in and out by turns, from each crossing to the next.
+        float dx = b.X - a.X, dy = b.Y - a.Y;
+        var at = new List<float>();
+        for (int i = 0; i < Edge.Length; i++)
+        {
+            var (p, q) = (Edge[i], Edge[(i + 1) % Edge.Length]);
+            float sp = dx * (p.Y - a.Y) - dy * (p.X - a.X), sq = dx * (q.Y - a.Y) - dy * (q.X - a.X);
+            if (sp >= 0f == sq >= 0f) continue;
+            float k = sp / (sp - sq), x = p.X + (q.X - p.X) * k - a.X, y = p.Y + (q.Y - p.Y) * k - a.Y;
+            at.Add((x * dx + y * dy) / (dx * dx + dy * dy));
+        }
+        at.Sort();
+        for (int i = 0; i + 1 < at.Count; i += 2)
+        {
+            float t0 = Math.Max(at[i], 0f), t1 = Math.Min(at[i + 1], 1f);
+            if (t1 > t0) AddLine(Pattern, new PointF(a.X + dx * t0, a.Y + dy * t0), new PointF(a.X + dx * t1, a.Y + dy * t1), width);
+        }
     }
 
     /// <summary>Cuts the line to what lies inside the (convex, clockwise) edge; false when nothing does.</summary>

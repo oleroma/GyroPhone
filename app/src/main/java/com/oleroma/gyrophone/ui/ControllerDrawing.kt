@@ -60,11 +60,7 @@ internal object ControllerDrawing {
 
     private fun circle(x: Float, y: Float, r: Float) = Path().apply { addOval(Rect(Offset(x, y), r)) }
 
-    private fun polygon(vararg p: Float) = Path().apply {
-        moveTo(p[0], p[1])
-        for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1])
-        close()
-    }
+    private fun polygon(vararg p: Float) = roundPolygon(p, 6f)
 
     /** One way of the stick at [at]: a piece of the ring round its cap, towards ([x], [y]). */
     private fun push(at: Pair<Float, Float>, x: Float, y: Float): Path {

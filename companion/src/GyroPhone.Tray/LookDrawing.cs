@@ -11,11 +11,15 @@ namespace GyroPhone.Tray;
 internal static class LookDrawing
 {
     /// <summary>An outline in the control's own colour is a little quieter than its corners, and a frame's line between them quieter still.</summary>
-    private const float RestAlpha = 0.75f, Faint = 0.45f;
+    private const float RestAlpha = 0.75f, DialAlpha = 0.5f, Faint = 0.45f;
     /// <summary>The even wash under a pattern, of the pattern's own strength.</summary>
     private const float UnderPattern = 0.25f;
     /// <summary>Controls up to this wide (dp) light up fully when pressed.</summary>
     private const float WashDp = 72f;
+    /// <summary>Controls up to this wide (dp) take the full light of a Deep fill.</summary>
+    private const float PourDp = 110f;
+    /// <summary>The glass of a Deep fill, and its label's colour at rest.</summary>
+    internal static readonly Color DeepDark = Color.FromArgb(0x07, 0x0B, 0x11), DeepLabel = Color.FromArgb(0xC6, 0xD2, 0xE0);
     private const float GlowDp = 14f, EdgeDp = 16f, LockDp = 5f, LockFromDp = 16f, RingDp = 7f, PulseDp = 22f;
     private const int Halo = 7, Charges = 20, RingPieces = 3;
     /// <summary>A sink of 1 makes a pressed control this much smaller.</summary>
@@ -37,6 +41,8 @@ internal static class LookDrawing
     internal readonly struct Colors
     {
         public readonly Color Main, Second, Line, Press;
+        /// <summary>The main colour, or the app's accent when it has none: a Deep stick's hub.</summary>
+        public readonly Color Hub;
         /// <summary>It has a colour or a body of its own: a stick gets a cap, a latched control its press colour.</summary>
         public readonly bool Styled;
 
@@ -44,8 +50,9 @@ internal static class LookDrawing
         {
             Color? tint = k.Main is { } m ? Color.FromArgb(m) : k.OwnTint ? null : Color.FromArgb(accent);
             Main = tint ?? Color.White;
+            Hub = tint ?? Color.FromArgb(accent);
             Second = k.Second is { } s ? Color.FromArgb(s) : Shade(Main, -0.45f);
-            Line = k.OutlineColor is { } l ? Color.FromArgb(l) : tint is { } t ? Alpha(t, RestAlpha) : RestLine;
+            Line = k.OutlineColor is { } l ? Color.FromArgb(l) : tint is { } t ? Alpha(t, k.Outline == LookOutline.Dial ? DialAlpha : RestAlpha) : RestLine;
             Press = k.PressColor is { } p ? Color.FromArgb(p)
                 : k.OwnTint && k.OutlineColor != null ? Color.FromArgb(accent)
                 : tint != null ? Shade(Main, 0.3f) : Pressed;
@@ -126,11 +133,18 @@ internal static class LookDrawing
         }
         Depth(at, geo, edge, k, k1);
 
-        if (light > 0f) Wash(at, geo, edge, k, lit, light, held && run < 1f, eased, k1);
+        if (light > 0f) Wash(at, geo, edge, k, c, lit, light, held && run < 1f, eased, k1);
         Inside(at, geo, edge, k.Press, lit, run, eased, held, k1);
 
         Outline(at, geo, rim, k, c, light > 0f ? Mix(c.Line, lit, light) : null, held, Lines);
         if (geo.Inner is { } inner) g.DrawPolygon(at.C(Alpha(light > 0f ? Mix(c.Line, lit, light) : c.Line, 0.6f)), Math.Max(dp, width * 0.5f) * s, To(inner));
+        if (k.Outline == LookOutline.Dial && geo.Dial is { } dial)
+        {
+            var color = light > 0f ? Mix(c.Main, lit, light) : c.Main;
+            if (dial.Inner is { } hair) g.DrawPolygon(at.C(Alpha(color, 0.16f + 0.14f * light)), dp * s, To(hair));
+            g.FillQuads(at.C(Alpha(color, 0.26f + 0.2f * light)), [.. To(dial.Fine)]);
+            g.FillQuads(at.C(Alpha(color, 0.55f + 0.35f * light)), [.. To(dial.Coarse)]);
+        }
         Over(at, geo, rim, k, lit, light, held, run, k1);
     }
 
@@ -158,6 +172,10 @@ internal static class LookDrawing
                 float away = LockFromDp - (LockFromDp - LockDp) * eased, seen = held ? Math.Min(1f, run * 3) : light;
                 foreach (var p in geo.Lock) g.DrawLines(at.C(Alpha(lit, seen)), 2 * dp * s, Out(p, away * dp), flat: true);
                 break;
+            case PressEffect.Arc when geo.Dial is { } dial:
+                // Half open at once, so a press's first picture already shows it.
+                g.DrawLines(at.C(Alpha(lit, held ? 1f : light)), 2 * dp * s, To(dial.Opened(held ? 1f - 0.5f * (1 - run) * (1 - run) : 1f)), flat: true);
+                break;
             case PressEffect.Charge:
                 float lead = run * (Charges + 4);
                 for (int i = 0; i < Charges && lead > i; i++)
@@ -182,16 +200,25 @@ internal static class LookDrawing
     private static float Eased(float run) => 1 - (1 - run) * (1 - run) * (1 - run);
 
     /// <summary>The body in the light of a press; Fill up brings its own, as high as it has come.</summary>
-    private static void Wash(in Place at, LookGeometry geo, PointF[] edge, OverlayLook k, Color lit, float light, bool running, float eased, float sunk)
+    private static void Wash(in Place at, LookGeometry geo, PointF[] edge, OverlayLook k, in Colors c, Color lit, float light, bool running, float eased, float sunk)
     {
         // A large control lights up less, so a stick held for minutes doesn't glare.
         float area = Math.Min(1f, WashDp * at.Dp / geo.Short);
         bool faint = k.Press == PressEffect.FillUp || k.Press == PressEffect.Ripple && running;
         float wash = area * (faint ? 0.10f : 0.25f) + (k.Fill is LookFill.None or LookFill.Edge ? 0f : 0.12f * area);
-        at.G.FillPolygon(at.C(Alpha(lit, light * wash)), edge);
+        if (k.Fill == LookFill.Deep) Pour(at, geo, edge, k.PressColor == null && lit == c.Press ? Shade(c.Main, 0.1f) : lit, light * Math.Min(1f, PourDp * at.Dp / geo.Short));
+        else at.G.FillPolygon(at.C(Alpha(lit, light * wash)), edge);
         float level = eased * light;
         if (k.Press == PressEffect.FillUp && geo.Band(geo.H / 2 - geo.H * level, geo.H / 2) is { Length: > 0 } band)
             at.G.FillGradient(at.To(band, sunk, sunk), at.Q(0, geo.H / 2 - geo.H * level), at.Q(0, geo.H / 2), at.C(With(lit, 0.75f)), at.C(With(lit, 0.25f)));
+    }
+
+    /// <summary>A Deep fill lit: light from the far side, dark at the near one, as on a wheel's slot.</summary>
+    private static void Pour(in Place at, LookGeometry geo, PointF[] edge, Color lit, float light)
+    {
+        float along = geo.Facing.X == 0f ? geo.H : geo.W;
+        at.G.FillRadial(edge, at.Q(-geo.Facing.X * along * 0.62f, -geo.Facing.Y * along * 0.62f), along * 1.14f * at.Scale,
+            at.C(With(lit, 0.10f * light)), at.C(With(lit, 0.34f * light)), at.C(With(lit, 0.80f * light)), 0.30f, 0.62f);
     }
 
     /// <summary>The effects within the edge, under the outline: they run on after a short tap.</summary>
@@ -300,6 +327,10 @@ internal static class LookDrawing
                 g.Pop();
                 break;
             }
+            case LookFill.Deep:
+                g.FillRadial(edge, at.Q(-geo.Facing.X * geo.Short * 0.12f, -geo.Facing.Y * geo.Short * 0.12f), Math.Max(geo.W, geo.H) * 0.6f * at.Scale,
+                    at.C(With(DeepDark, a)), at.C(With(Mix(DeepDark, c.Main, 0.05f), a)), at.C(With(Mix(DeepDark, c.Main, 0.19f), a)), 0f, 0.6f);
+                break;
             case LookFill.Scanlines or LookFill.Hatch or LookFill.Dots:
                 g.FillPolygon(at.C(With(c.Main, a * UnderPattern)), edge);
                 g.FillQuads(at.C(With(c.Main, a)), [.. at.To(geo.Pattern, sunk, sunk)]);
@@ -401,6 +432,78 @@ internal static class LookDrawing
             at.G.DrawLines(at.C(With(lit, push)), w * at.Scale, arc);
         }
         Body(at.Moved(x * 0.6f * size / 2, y * 0.6f * size / 2), cap, Cap(k), c, lit, 0f, false);
+    }
+
+    /// <summary>
+    /// A Deep stick's shapes, pushed straight up (pad pixels from the stick's middle, or the hub's): a hub with a small
+    /// reticle and a pointer, and the slot of the ring that lights up on the side it is pushed to.
+    /// </summary>
+    internal sealed class DeepStick
+    {
+        /// <summary>The hub's radius of the stick's, and the degrees of ring a push lights.</summary>
+        private const float HubSize = 0.4f, SlotDegrees = 62f;
+        private const int ArcSteps = 10, HubPoints = 48;
+
+        public readonly float R, Hub;
+        public readonly PointF[] Rim, Ring, Slot, Pointer;
+        /// <summary>The reticle's four marks, as quads.</summary>
+        public readonly PointF[] Marks = new PointF[16];
+
+        public DeepStick(float size, float dp)
+        {
+            R = Math.Max(size, 0.01f) / 2;
+            Hub = R * HubSize;
+            Rim = LookGeometry.Shape(TouchShape.Circle, 0, 0f, 2 * Hub, 2 * Hub);
+            Ring = LookGeometry.Shape(TouchShape.Circle, 0, 0f, 2 * (Hub - 4 * dp), 2 * (Hub - 4 * dp));
+            Pointer = [new(0, -Hub - 1.5f * dp), new(4 * dp, -Hub + 5 * dp), new(-4 * dp, -Hub + 5 * dp)];
+            for (int i = 0; i < 4; i++)
+            {
+                var (sin, cos) = i switch { 0 => (0f, 1f), 1 => (1f, 0f), 2 => (0f, -1f), _ => (-1f, 0f) };
+                ReadOnlySpan<(float X, float Y)> mark = [(-dp / 2, -Hub + 4 * dp), (dp / 2, -Hub + 4 * dp), (dp / 2, -Hub + 9 * dp), (-dp / 2, -Hub + 9 * dp)];
+                for (int j = 0; j < 4; j++) Marks[4 * i + j] = new PointF(mark[j].X * cos - mark[j].Y * sin, mark[j].X * sin + mark[j].Y * cos);
+            }
+
+            // The slot at the top of the ring (the phone's WheelPainter.segmentPath): even gaps beside it, its outer corners cut.
+            float inner = Hub + 6 * dp, outer = Math.Max(R - 7 * dp, inner + 0.01f), gap = 4 * dp, corner = Math.Min(5 * dp, (outer - inner) / 2);
+            float Half(float r) => Math.Max(0f, SlotDegrees * MathF.PI / 360 - MathF.Asin(Math.Min(1f, gap / 2 / r)));
+            static PointF At(float r, float a) => new(r * MathF.Sin(a), -r * MathF.Cos(a));
+            float top = Math.Max(0f, Half(outer) - corner / outer), side = Half(outer - corner), into = Half(inner);
+            var slot = new List<PointF> { At(outer - corner, -side) };
+            for (int i = 0; i <= ArcSteps; i++) slot.Add(At(outer, top * (2f * i / ArcSteps - 1)));
+            slot.Add(At(outer - corner, side));
+            for (int i = 0; i <= ArcSteps; i++) slot.Add(At(inner, into * (1 - 2f * i / ArcSteps)));
+            Slot = [.. slot];
+        }
+    }
+
+    /// <summary>A Deep stick's hub where the thumb holds it (<paramref name="x"/>, <paramref name="y"/> -1..1), and the lit slot behind it (the phone's DeepKnob).</summary>
+    public static void DeepKnob(in Place at, DeepStick stick, in Colors c, float x, float y)
+    {
+        float length = MathF.Sqrt(x * x + y * y), push = Math.Min(1f, length);
+        bool pushed = push > 0.04f;
+        // From straight up to the way it is pushed.
+        var (sin, cos) = pushed ? (x / length, -y / length) : (0f, 1f);
+        static PointF[] Turned(in Place p, PointF[] pts, float sin, float cos)
+        {
+            var o = new PointF[pts.Length];
+            for (int i = 0; i < o.Length; i++) o[i] = p.Q(pts[i].X * cos - pts[i].Y * sin, pts[i].X * sin + pts[i].Y * cos);
+            return o;
+        }
+        var (g, dp, s) = (at.G, at.Dp, at.Scale);
+        var bright = Shade(c.Hub, 0.35f);
+        if (pushed)
+        {
+            var slot = Turned(at, stick.Slot, sin, cos);
+            g.FillRadial(slot, at.Q(0, 0), stick.R * s, at.C(With(c.Hub, 0.06f * push)), at.C(With(c.Hub, 0.34f * push)), at.C(With(c.Hub, 0.62f * push)), 0.4f, 0.7f);
+            g.DrawPolygon(at.C(With(bright, push)), 1.5f * dp * s, slot);
+        }
+        var hub = at.Moved(x * 0.6f * stick.R, y * 0.6f * stick.R);
+        var rim = hub.To(stick.Rim);
+        g.FillRadial(rim, hub.Q(0, 0), stick.Hub * s, at.C(DeepDark), at.C(Mix(DeepDark, With(c.Hub, 1f), 0.08f)), at.C(Mix(DeepDark, With(c.Hub, 1f), 0.3f)), 0f, 0.7f);
+        g.DrawPolygon(at.C(pushed ? bright : Alpha(c.Hub, 0.7f)), 1.25f * dp * s, rim);
+        g.DrawPolygon(at.C(Alpha(c.Hub, 0.22f)), dp * s, hub.To(stick.Ring));
+        g.FillQuads(at.C(Alpha(c.Hub, 0.6f)), [.. hub.To(stick.Marks)]);
+        if (pushed) g.FillPolygon(at.C(bright), Turned(hub, stick.Pointer, sin, cos));
     }
 
     /// <summary>How far from its sides a control's label stays (the phone's labelInset), pad pixels.</summary>

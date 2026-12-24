@@ -217,8 +217,8 @@ internal class ControlPainter(
         val coarse = Path()
         val arc = Path()
 
-        /** A second hairline inside the edge; none on a small control. */
-        val inner: Path? = if (short < 44 * dp) null else controlPath(shape, turn, look.rounding ?: 0f, full.deflate(4 * dp))
+        /** Only a large round control has its scale: on every button it would be noise. */
+        val scaled = shape == TouchShape.CIRCLE && short >= SCALE_FROM_DP * dp
 
         init {
             val to = Offset(middle.x + facing.x * size.width, middle.y + facing.y * size.height)
@@ -351,7 +351,7 @@ internal class ControlPainter(
             LookFill.NONE, LookFill.EDGE -> null
             LookFill.SCANLINES, LookFill.HATCH, LookFill.DOTS -> SolidColor(main.copy(alpha = a * UNDER_PATTERN))
             LookFill.DEEP -> Brush.radialGradient(
-                0f to DEEP_DARK.copy(alpha = a), 0.6f to lerp(DEEP_DARK, main, 0.05f).copy(alpha = a), 1f to lerp(DEEP_DARK, main, 0.19f).copy(alpha = a),
+                0f to DEEP_DARK.copy(alpha = a), 0.6f to lerp(DEEP_DARK, main, 0.015f).copy(alpha = a), 1f to lerp(DEEP_DARK, main, 0.06f).copy(alpha = a),
                 center = middle - facing * (short * 0.12f), radius = max(size.width, size.height) * 0.6f,
             )
             LookFill.SOLID -> SolidColor(main.copy(alpha = a))
@@ -411,7 +411,7 @@ internal class ControlPainter(
     private fun pourBrush(c: Color): Brush = pour?.takeIf { pourColor == c } ?: run {
         val along = if (facing.x == 0f) size.height else size.width
         Brush.radialGradient(
-            0.30f to c.copy(alpha = 0.10f), 0.62f to c.copy(alpha = 0.34f), 1f to c.copy(alpha = 0.80f),
+            0.30f to c.copy(alpha = 0.16f), 0.65f to c.copy(alpha = 0.32f), 1f to c.copy(alpha = 0.56f),
             center = middle - facing * (along * 0.62f), radius = along * 1.14f,
         )
     }.also { pour = it; pourColor = c }
@@ -530,11 +530,10 @@ internal class ControlPainter(
                     solid != null -> drawPath(rim, solid, style = if (outline == LookOutline.NONE) Stroke(2 * dp) else rimStroke)
                     else -> drawPath(rim, rimBrush, style = rimStroke)
                 }
-                if (outline == LookOutline.DIAL && dial != null) {
+                if (outline == LookOutline.DIAL && dial != null && dial.scaled) {
                     val c = state.rim ?: if (light > 0f) lerp(main, lit, light) else main
-                    dial.inner?.let { drawPath(it, c.copy(alpha = c.alpha * (0.16f + 0.14f * light)), style = Stroke(dp)) }
-                    drawPath(dial.fine, c.copy(alpha = c.alpha * (0.26f + 0.2f * light)), style = Stroke(dp))
-                    drawPath(dial.coarse, c.copy(alpha = c.alpha * (0.55f + 0.35f * light)), style = Stroke(dp))
+                    drawPath(dial.fine, c.copy(alpha = c.alpha * (0.12f + 0.1f * light)), style = Stroke(dp))
+                    drawPath(dial.coarse, c.copy(alpha = c.alpha * (0.30f + 0.2f * light)), style = Stroke(dp))
                 }
                 inner?.let { drawPath(it, solid ?: line, alpha = 0.6f, style = Stroke(max(dp, width * 0.5f))) }
             }
@@ -634,7 +633,8 @@ internal class ControlPainter(
                     drawPath(lockPieces, c.copy(alpha = c.alpha * a), style = Stroke(2 * dp, join = StrokeJoin.Miter))
                 }
             }
-            PressEffect.ARC -> if (dial != null) {
+            // Past a round control or a slot, where a thumb doesn't cover it; light alone does on the rest.
+            PressEffect.ARC -> if (dial != null && (shape == TouchShape.CIRCLE || shape == TouchShape.SEGMENT)) {
                 val a = if (held) 1f else light
                 // Half open at once, so the first frame of a press already shows it.
                 if (a > 0.01f) drawPath(dial.opened(if (held) 0.5f + 0.5f * (1 - (1 - at) * (1 - at)) else 1f), c.copy(alpha = c.alpha * a), style = Stroke(2 * dp))
@@ -699,11 +699,14 @@ internal class ControlPainter(
         val REST_LINE = Color(0x66FFFFFF)
         val PRESSED = Color(0xFF7CC4FF)
         /** The glass of [LookFill.DEEP]. */
-        val DEEP_DARK = Color(0xFF070B11)
+        val DEEP_DARK = Color(0xFF14181C)
 
         /** How far off the edge a dial's arc is; its scale stands just outside that. */
         private const val DIAL_DP = 4.5f
-        private const val DIAL_ALPHA = 0.5f
+        private const val DIAL_ALPHA = 0.34f
+
+        /** From this size a round control, a stick, has a scale round it. */
+        private const val SCALE_FROM_DP = 96f
 
         /** Controls up to this wide take the full light of [LookFill.DEEP]. */
         private const val POUR_DP = 110f

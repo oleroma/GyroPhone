@@ -298,10 +298,9 @@ private fun DeepKnob(shown: ShownLook, knob: () -> Offset, radiusPx: Float, widt
             val dp = density
             val c = ControlPainter.tintOf(shown.look, shown.action, shown.accent) ?: shown.accent
             val slot = WheelPainter.segmentPath(hub + 6 * dp, r - 7 * dp, DEEP_SLOT, 4 * dp, 5 * dp)
-            val slotFill = Brush.radialGradient(0.4f to c.copy(alpha = 0.06f), 1f to c.copy(alpha = 0.62f), center = Offset.Zero, radius = r)
+            val slotFill = Brush.radialGradient(0.4f to c.copy(alpha = 0.06f), 1f to c.copy(alpha = 0.42f), center = Offset.Zero, radius = r)
             val bright = lerp(c, Color.White, 0.35f)
-            val cap = Brush.radialGradient(0f to ControlPainter.DEEP_DARK, 0.7f to lerp(ControlPainter.DEEP_DARK, c, 0.08f), 1f to lerp(ControlPainter.DEEP_DARK, c, 0.3f), center = Offset.Zero, radius = hub)
-            val hair = Stroke(dp)
+            val cap = Brush.radialGradient(0f to ControlPainter.DEEP_DARK, 1f to lerp(ControlPainter.DEEP_DARK, c, 0.14f), center = Offset.Zero, radius = hub)
             val pointer = androidx.compose.ui.graphics.Path().apply { moveTo(0f, -hub - 1.5f * dp); lineTo(-4f * dp, -hub + 5 * dp); lineTo(4f * dp, -hub + 5 * dp); close() }
             onDrawBehind {
                 val k = knob()
@@ -310,13 +309,10 @@ private fun DeepKnob(shown: ShownLook, knob: () -> Offset, radiusPx: Float, widt
                     val turn = atan2(k.y, k.x) * 180 / PI.toFloat() + 90f
                     if (push > 0.04f) rotate(turn, Offset.Zero) {
                         drawPath(slot, slotFill, alpha = push)
-                        drawPath(slot, bright.copy(alpha = push), style = Stroke(1.5f * dp))
                     }
                     translate(k.x * radiusPx, k.y * radiusPx) {
                         drawCircle(cap, hub, Offset.Zero)
-                        drawCircle(if (push > 0.04f) bright else c.copy(alpha = 0.7f), hub, Offset.Zero, style = Stroke(1.25f * dp))
-                        drawCircle(c.copy(alpha = 0.22f), hub - 4 * dp, Offset.Zero, style = hair)
-                        for (i in 0 until 4) rotate(90f * i, Offset.Zero) { drawLine(c.copy(alpha = 0.6f), Offset(0f, -hub + 4 * dp), Offset(0f, -hub + 9 * dp), dp) }
+                        drawCircle(if (push > 0.04f) bright else c.copy(alpha = 0.5f), hub, Offset.Zero, style = Stroke(1.25f * dp))
                         if (push > 0.04f) rotate(turn, Offset.Zero) { drawPath(pointer, bright) }
                     }
                 }
@@ -328,7 +324,7 @@ private fun DeepKnob(shown: ShownLook, knob: () -> Offset, radiusPx: Float, widt
 /** The hub's radius of the stick's, and the degrees of ring a push lights. */
 private const val DEEP_HUB = 0.4f
 private const val DEEP_SLOT = 62f
-private val DEEP_LABEL = Color(0xFFC6D2E0)
+private val DEEP_LABEL = Color(0xFFC3C9CF)
 
 private val AT_REST = ControlState(null)
 

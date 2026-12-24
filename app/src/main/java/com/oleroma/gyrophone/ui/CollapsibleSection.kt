@@ -85,7 +85,6 @@ internal fun CollapsibleSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            GpTick(if (expanded) GpColor.accent else GpColor.edge)
             Column(Modifier.weight(1f)) {
                 GpTag(title, color = GpColor.text)
                 if (subtitle != null) {

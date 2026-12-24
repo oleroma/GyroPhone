@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
@@ -2384,7 +2385,7 @@ internal fun ControlMappingScreen(
                 Box(
                     Modifier.fillMaxSize().background(
                         if (overLibrary) colors.errorContainer.copy(alpha = 0.92f) else colors.surfaceContainerLow.copy(alpha = 0.85f),
-                    ).drawBehind { brackets(if (overLibrary) GpColor.error else GpColor.edge, 18.dp, inset = 10.dp) },
+                    ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -3183,8 +3184,7 @@ private fun CardPill(label: String, on: Boolean, icon: ImageVector? = null, onCl
             Modifier
                 .height(26.dp)
                 .clip(CHIP_SHAPE)
-                .background(if (on) GpColor.accentFill else Color.Transparent)
-                .border(GpDim.hairline, if (on) GpColor.accent else GpColor.edge, CHIP_SHAPE)
+                .background(if (on) GpColor.accentFill else GpColor.surface2)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -3569,7 +3569,7 @@ private fun ChipRow(line: CardLine, ctx: ChipContext) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (setId != MappingSet.BASE) SetNumber(setId, Modifier.padding(start = 6.dp))
-                    ActionMark(t, modifier = Modifier.padding(start = if (setId == MappingSet.BASE) 9.dp else 6.dp))
+                    Spacer(Modifier.width(if (setId == MappingSet.BASE) 9.dp else 6.dp))
                     Text(
                         chipText(line.badge(item.trigger, item.where), t, line.optionsOf(item), line.rangeOf(item), marks = false),
                         style = MaterialTheme.typography.labelLarge,
@@ -3684,7 +3684,7 @@ private val SET_COLORS = listOf(
 @Composable
 private fun SetNumber(id: Int, modifier: Modifier = Modifier) {
     val c = setColor(id)
-    Box(modifier.size(18.dp).cutBox(c.copy(alpha = 0.22f), c, 4.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.size(18.dp).paneBox(c.copy(alpha = 0.22f), Color.Transparent, 5.dp), contentAlignment = Alignment.Center) {
         Text(id.toString(), style = MaterialTheme.typography.labelSmall.copy(fontFamily = GP_MONO, letterSpacing = 0.sp), color = c, fontWeight = FontWeight.Bold)
     }
 }
@@ -3698,8 +3698,7 @@ private fun SetChip(label: String, id: Int, selected: Boolean, onClick: () -> Un
         Modifier
             .padding(horizontal = 2.dp)
             .clip(CHIP_SHAPE)
-            .background(if (selected) line.copy(alpha = 0.16f) else Color.Transparent)
-            .border(GpDim.hairline, if (selected) line else GpColor.edge, CHIP_SHAPE)
+            .background(if (selected) lerp(GpColor.surface2, line, 0.24f) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = 32.dp)
             .padding(horizontal = 10.dp),
@@ -3735,7 +3734,7 @@ private fun LibraryChip(
         Modifier
             .alpha(if (enabled || dragging) 1f else 0.38f)
             .dragSource(dragKey, coords) { start(it) }
-            .gpGlass(CHIP_SHAPE, lit, arc = dragging)
+            .gpGlass(CHIP_SHAPE, lit)
             .clip(CHIP_SHAPE)
             .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 36.dp)
@@ -3747,7 +3746,6 @@ private fun LibraryChip(
         when {
             mapped -> GpIcon(GpIcons.Check, size = 14.dp, tint = mark, label = "Mapped")
             level != null -> PresetIcon(level, mark, Modifier.size(14.dp))
-            target != null -> ActionMark(target, mark)
         }
         Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
     }
@@ -3765,7 +3763,7 @@ internal fun PresetIcon(level: PresetLevel, color: Color, modifier: Modifier = M
         val stroke = Stroke(width = w * 0.09f)
         fun box(x: Float, y: Float, bw: Float, bh: Float) = drawRect(color, Offset(w * x, h * y), Size(w * bw, h * bh))
         fun frame(x: Float, y: Float, bw: Float, bh: Float) =
-            drawPath(cutPath(Offset(w * x, h * y), Size(w * bw, h * bh), w * 0.16f), color, style = stroke)
+            drawPath(panePath(Offset(w * x, h * y), Size(w * bw, h * bh), w * 0.16f), color, style = stroke)
         when (level) {
             PresetLevel.CHIP -> { frame(0.08f, 0.27f, 0.84f, 0.46f); box(0.3f, 0.45f, 0.4f, 0.1f) }
             PresetLevel.CARD -> { frame(0.06f, 0.12f, 0.88f, 0.76f); box(0.24f, 0.29f, 0.3f, 0.08f); box(0.24f, 0.5f, 0.52f, 0.2f) }

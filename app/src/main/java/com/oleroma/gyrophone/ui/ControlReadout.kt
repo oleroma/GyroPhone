@@ -141,13 +141,7 @@ internal fun ControlReadout(
     val colors = MaterialTheme.colorScheme
     var open by remember { mutableStateOf(false) }
     Column(
-        modifier.fillMaxWidth().drawBehind {
-            // A line down its left with a short foot: a readout, not another card.
-            val w = 1.5.dp.toPx()
-            drawLine(colors.primary.copy(alpha = 0.7f), Offset(w / 2, 0f), Offset(w / 2, size.height), w)
-            drawLine(colors.primary.copy(alpha = 0.7f), Offset(0f, w / 2), Offset(8.dp.toPx(), w / 2), w)
-            drawLine(colors.primary.copy(alpha = 0.7f), Offset(0f, size.height - w / 2), Offset(8.dp.toPx(), size.height - w / 2), w)
-        }.padding(start = 12.dp, top = 5.dp, bottom = 5.dp),
+        modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (summary.isNotEmpty()) Text(
@@ -193,7 +187,7 @@ private fun CheckRow(check: MappingCheck, onClick: () -> Unit, onFix: () -> Unit
                 color = colors.primary,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier
-                    .drawBehind { cutBox(colors.primary.copy(alpha = 0.10f), colors.primary.copy(alpha = 0.6f), 5.dp) }
+                    .drawBehind { paneBox(colors.primary.copy(alpha = 0.10f), colors.primary.copy(alpha = 0.6f), 5.dp) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }

@@ -3868,7 +3868,7 @@ private fun fadeAlpha(c: TouchControl, ws: Workspace, touched: () -> Boolean): S
 }
 
 /** The pad's background (the gyro displays' layer paints it too: [GyroDisplaysLayer]). */
-val PAD_BACKGROUND = Color(0xFF090C11)
+val PAD_BACKGROUND = Color(0xFF0D0F12)
 
 /**
  * The first-start card of a new install: the three steps to play, the Connection page one tap

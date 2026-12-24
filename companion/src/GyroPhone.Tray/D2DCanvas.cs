@@ -965,6 +965,37 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         _dc.FillGeometry(geo, brush);
     }
 
+    // FillRadial's brushes by their stops (their place and size are set each time): a pad in one look needs a handful, each picture of a fade its own.
+    private const int MaxRadials = 24;
+    private readonly Dictionary<(int A, int B, int C, float From, float Mid), ID2D1RadialGradientBrush> _radials = [];
+
+    public void FillRadial(PointF[] points, PointF middle, float r, Color ca, Color cb, Color cc, float from, float mid)
+    {
+        if (points.Length < 3 || ca.A == 0 && cb.A == 0 && cc.A == 0) return;
+        r = Math.Max(r, 0.01f);
+        var key = (ca.ToArgb(), cb.ToArgb(), cc.ToArgb(), from, mid);
+        if (!_radials.TryGetValue(key, out var brush))
+        {
+            if (_radials.Count >= MaxRadials) ForgetRadials();
+            using var stops = _dc.CreateGradientStopCollection([new GradientStop(from, C4(ca)), new GradientStop(mid, C4(cb)), new GradientStop(1f, C4(cc))]);
+            _radials[key] = brush = _dc.CreateRadialGradientBrush(new RadialGradientBrushProperties(V(middle), Vector2.Zero, r, r), stops);
+        }
+        else
+        {
+            brush.Center = V(middle);
+            brush.RadiusX = r;
+            brush.RadiusY = r;
+        }
+        using var geo = Path(points, true);
+        _dc.FillGeometry(geo, brush);
+    }
+
+    private void ForgetRadials()
+    {
+        foreach (var b in _radials.Values) b.Dispose();
+        _radials.Clear();
+    }
+
     private sealed class Picture { public ID2D1Bitmap1? Bitmap; public long Stamp = long.MinValue; }
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<int[], Picture> _pictures = new();
 
@@ -1148,6 +1179,7 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         ForgetLast();
         ForgetLineSets();
         _ball?.Dispose();
+        ForgetRadials();
         foreach (var scene in _scenes) scene.Dispose();
         _scenes.Clear();
         _textBrush.Dispose();

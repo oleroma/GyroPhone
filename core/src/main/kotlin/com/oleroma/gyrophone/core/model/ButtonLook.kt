@@ -181,9 +181,9 @@ data class ButtonLook(
         /** The Defaults' parent. */
         val BUILT_IN = ButtonLook(
             tint = LookTint.ACCENT, fill = LookFill.DEEP, fillAlpha = 1f, fillAngle = 90,
-            outline = LookOutline.DIAL, outlineWidth = 1f, rounding = 0.12f,
+            outline = LookOutline.DIAL, outlineWidth = 1f, rounding = 0.3f,
             depth = LookDepth.FLAT, depthAmount = 0.5f, glow = 0f,
-            press = PressEffect.ARC, pressMs = 200, pressGlow = 0.35f, sink = 0f, hold = HoldEffect.STEADY,
+            press = PressEffect.ARC, pressMs = 200, pressGlow = 0.1f, sink = 0f, hold = HoldEffect.STEADY,
             labelScale = 1f, labelBold = false, labelStyle = LabelStyle.PLAIN,
             slider = SliderFill.GAUGE, sliderHandle = SliderHandle.LINE, sliderTicks = true,
         )

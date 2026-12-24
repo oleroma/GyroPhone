@@ -335,7 +335,6 @@ private fun LayerPicker(ws: Workspace, shown: Int, onSet: (Int) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(GpDim.gap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GpTick()
         GpTag("Layers", Modifier.padding(end = GpDim.gapS))
         FilterChip(shown == MappingSet.BASE, onClick = { onSet(MappingSet.BASE) }, label = { Text("Base") })
         ws.sets.forEach { st -> FilterChip(shown == st.id, onClick = { onSet(st.id) }, label = { Text(st.label) }) }

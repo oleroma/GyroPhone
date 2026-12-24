@@ -368,7 +368,6 @@ internal fun ContextCard(title: String, onDismiss: () -> Unit, content: @Composa
         ) {
             Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GpTick(height = 14.dp)
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
                 }
                 Column(Modifier.weight(1f, fill = false).padding(top = 12.dp, end = 8.dp).verticalScroll(rememberScrollState()), content = content)

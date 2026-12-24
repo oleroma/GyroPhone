@@ -139,18 +139,19 @@ internal sealed class DrawBuffers
     /// <summary>What each control with a look is drawn from, made with <see cref="Cuts"/>; null for the others.</summary>
     public LookParts?[] Looks = [];
 
-    /// <summary>A control's look as drawn (a stick's: its base's), its colours and shapes, and a styled stick's cap.</summary>
-    public sealed record LookParts(OverlayLook Look, LookDrawing.Colors Colors, LookGeometry Body, LookGeometry? Cap);
+    /// <summary>A control's look as drawn (a stick's: its base's), its colours and shapes, and a styled stick's cap or a Deep one's hub.</summary>
+    public sealed record LookParts(OverlayLook Look, LookDrawing.Colors Colors, LookGeometry Body, LookGeometry? Cap, LookDrawing.DeepStick? Deep);
 
     private static LookParts LookOf(OverlayLayout layout, OverlayControl c, float pxW, float pxH)
     {
         var skin = c.Skin!;
         var colors = new LookDrawing.Colors(skin.Look, layout.Accent);
         float w = c.W * pxW, h = c.H * pxH;
-        bool stick = c.Kind == OverlayControlKind.Stick;
+        bool stick = c.Kind == OverlayControlKind.Stick, deep = skin.Look.Fill == LookFill.Deep;
         var look = stick ? LookDrawing.Well(skin.Look, colors.Styled) : skin.Look;
         return new LookParts(look, colors, new LookGeometry(skin.Shape, skin.Turn, look, w, h, layout.Dp),
-            stick && colors.Styled ? LookDrawing.CapGeometry(skin.Look, Math.Min(w, h), layout.Dp) : null);
+            stick && colors.Styled && !deep ? LookDrawing.CapGeometry(skin.Look, Math.Min(w, h), layout.Dp) : null,
+            stick && deep ? new LookDrawing.DeepStick(Math.Min(w, h), layout.Dp) : null);
     }
 
     /// <summary>Each control's outline in <paramref name="layout"/> cut to <paramref name="clip"/>: made again only when the layout or the screen's outline changes.</summary>

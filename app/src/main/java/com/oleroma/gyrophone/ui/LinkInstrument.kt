@@ -65,7 +65,6 @@ internal fun LinkReadout(name: String, detail: String, transport: TransportKind,
     val delay = LinkReading.delayOf(s)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GpTick(height = 34.dp)
             Column(Modifier.weight(1f)) {
                 GpTag("Connected · " + wayOf(transport, s), color = GpColor.accent)
                 Text(name, style = MaterialTheme.typography.titleMedium, color = GpColor.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -103,7 +103,7 @@ internal fun workspaceLevel(ws: Workspace, defaults: Workspace, update: ((Worksp
         isOwn = { it in own },
         edit = update,
         reset = { k -> update { WorkspaceDefaults.reset(it, k, defaults) } },
-        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults).copy(accent = null, backdrop = null) } },
+        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults).copy(accent = null, backdrop = null, look = ButtonLook.NOTHING) } },
         children = { k -> kids.ofWorkspace(k) },
         resetChildren = { k -> update { OverridingChildren.resetWorkspace(it, k) } },
         lookAbove = defaults.look,
@@ -159,7 +159,7 @@ internal fun defaultsLevel(runtime: GamepadRuntime, profile: Profile): Workspace
         isOwn = { it in own },
         edit = { change -> runtime.editActiveProfile { it.copy(defaults = change(it.defaults)) } },
         reset = { k -> runtime.editActiveProfile { it.copy(defaults = WorkspaceDefaults.take(k, it.defaults, builtin)) } },
-        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }.copy(accent = null, backdrop = null)) } },
+        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }.copy(accent = null, backdrop = null, look = ButtonLook.NOTHING)) } },
         children = { k -> OverridingChildren.ofDefaults(kids, k) },
         resetChildren = { k -> runtime.editActiveProfile { OverridingChildren.resetDefaults(it, k) } },
         isRoot = true,
@@ -210,7 +210,7 @@ internal fun WorkspaceSettings(
     NotSearching {
         // The jitter cutoff and smoothing are no longer shown or used here, so an old own value of theirs does not light the button.
         val retired = setOf(g("tighteningThreshold"), g("smoothingThreshold"))
-        val anyOwn = WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) } || (!layer && ws.accent != null)
+        val anyOwn = WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) } || (!layer && (ws.accent != null || ws.backdrop != null || ws.look != ButtonLook.NOTHING))
         if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { if (hint != null) Hint(hint) }

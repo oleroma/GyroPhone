@@ -1,11 +1,11 @@
 namespace GyroPhone.Protocol;
 
 // The phone's enums of the same names, in its order: the wire carries their ordinals (overlay-looks-v1.json pins them).
-public enum TouchShape : byte { Circle, Square, Pill, Hexagon, Octagon, Diamond, Arrow, Triangle, Shield, Slant, Chamfer }
-public enum LookFill : byte { None, Solid, Linear, Radial, Edge, Scanlines, Hatch, Dots }
-public enum LookOutline : byte { None, Solid, Brackets, Frame, Segmented, Ticks, Double, Gradient, Dashed, Dotted }
+public enum TouchShape : byte { Circle, Square, Pill, Hexagon, Octagon, Diamond, Arrow, Triangle, Shield, Slant, Chamfer, Segment }
+public enum LookFill : byte { None, Solid, Linear, Radial, Edge, Scanlines, Hatch, Dots, Deep }
+public enum LookOutline : byte { None, Solid, Brackets, Frame, Segmented, Ticks, Double, Gradient, Dashed, Dotted, Dial }
 public enum LookDepth : byte { Flat, Raised, Sunken, Glass }
-public enum PressEffect : byte { None, Ripple, Pulse, FillUp, Sweep, Sparks, Flash, Scan, LockOn, Charge }
+public enum PressEffect : byte { None, Ripple, Pulse, FillUp, Sweep, Sparks, Flash, Scan, LockOn, Charge, Arc }
 public enum HoldEffect : byte { Steady, Breathe, Orbit, Ring }
 public enum LabelStyle : byte { Plain, Tech }
 public enum SliderFill : byte { Classic, Solid, Gradient, Gauge, Track, Wave, Segments, Neon }
@@ -140,13 +140,17 @@ public static class OverlayLooks
 
 /// <summary>
 /// The corners of the shapes with straight sides (the phone's ShapeOutline; overlay-looks-v1.json checks both). All
-/// convex, clockwise from the top. Each corner is four numbers: its place in -1..1 of the shape's rectangle (x, y),
+/// convex, clockwise from the top; a segment's inner edge, its last side, is drawn hollow (<see cref="SegmentHollow"/>). Each corner is four numbers: its place in -1..1 of the shape's rectangle (x, y),
 /// then how far it is moved from there (x, y) in half short sides, so a cut corner keeps its 45° however long it is.
 /// </summary>
 public static class ShapeOutline
 {
     private const int Stride = 4;
     private const float Cut = 0.58f, Chamfer = 0.5f, Lean = 0.55f;
+
+    private const float SegmentInner = 0.42f;
+    /// <summary>How far toward the shape's middle the curve of a segment's inner edge is pulled.</summary>
+    public const float SegmentHollow = 0.7f;
 
     /// <summary>Pointing up; empty for the shapes with no corners of their own.</summary>
     private static float[] Upright(TouchShape shape) => shape switch
@@ -166,11 +170,17 @@ public static class ShapeOutline
         [
             -1, -1, Chamfer, 0, 1, -1, 0, 0, 1, 1, 0, -Chamfer, 1, 1, -Chamfer, 0, -1, 1, 0, 0, -1, -1, 0, Chamfer,
         ],
+        TouchShape.Segment =>
+        [
+            -0.94f, -0.046f, 0, 0, -0.909f, -0.334f, 0, 0, -0.598f, -0.733f, 0, 0, -0.294f, -0.938f, 0, 0, 0, -1, 0, 0,
+            0.294f, -0.938f, 0, 0, 0.598f, -0.733f, 0, 0, 0.909f, -0.334f, 0, 0, 0.94f, -0.046f, 0, 0,
+            SegmentInner, 1, 0, 0, -SegmentInner, 1, 0, 0,
+        ],
         _ => [],
     };
 
     /// <summary>The shapes that can be turned.</summary>
-    private static bool Turns(TouchShape s) => s is not (TouchShape.Circle or TouchShape.Square or TouchShape.Pill or TouchShape.Octagon or TouchShape.Diamond);
+    public static bool Turns(TouchShape s) => s is not (TouchShape.Circle or TouchShape.Square or TouchShape.Pill or TouchShape.Octagon or TouchShape.Diamond);
 
     /// <summary><paramref name="shape"/>'s corners after <paramref name="turn"/> quarter turns, from its middle, for a box of 2 <paramref name="half"/> × 2 <paramref name="halfH"/>; empty when it has none of its own.</summary>
     public static (float X, float Y)[] Corners(TouchShape shape, int turn, float half, float halfH)

@@ -57,6 +57,8 @@ The **App** capsule (gear) on the pad. Settings for the whole app, the same in e
 - **Screen rotation** (Auto): Auto, Landscape, Portrait, or forced landscape or portrait. Landscape and portrait keep separate layouts.
 - **Send input only while the pad is open** (on): nothing reaches the PC from the gyro or touch while you're in a menu or another app, and leaving the pad lets go of everything held. Under it, **Hardware devices too** (off): when on, attached controllers, keyboards and the volume buttons also stop outside the pad.
 
+**Colour**: the accent colour of the whole app and pad, wherever a workspace or the Defaults have no Colour of their own.
+
 **Workspace switching**
 
 - **Wrap around** (off): → on the last workspace goes to the first.
@@ -145,7 +147,10 @@ How the empty space of the pad (and every button that swipes) moves the mouse an
 
 ### Buttons (Base only)
 
+- **Colour**: the whole app and pad turn this colour while you're in this workspace, so you see at once which one you're in. Not set, it follows the Defaults, then **Colour** on the App page. **+** opens a picker for any colour.
+- **Backdrop** (on): soft light and rings behind the controls.
 - **Control opacity** (100 %): how see-through the workspace's buttons and sticks are.
+- **The look** of every button and stick here (Dial until you pick another). Tap a ready look, or change parts of it in the tabs below: the same as a control's [Style page](#style). Set it in the Defaults to change every workspace that has no look of its own.
 
 ### Haptics
 
@@ -194,7 +199,8 @@ Tap the capsule of the workspace you're on (**Easy to miss:** there is no Edit b
 
 **⚙ Settings** in a control's mapping editor, or **Configure** in edit mode. The tabs:
 
-- **Look**: shape (Circle or Square), layer (Auto, Front or Back), **Shares touches** (also fires when a finger lands on a control in front of it), **Own opacity**, **Fade when idle** (fades after 3 s without a touch, comes back at once) and size (width and height for a square; what is grouped or size-synced with it changes along). The label is typed in the mapping editor's title.
+- **Shape & size** (called Look in the picture): the shape (Circle, Square, Pill, Hexagon, Arrow, Wheel slot and more; **↻ Turn 90°** turns one that points somewhere), layer (Auto, Front or Back), **Shares touches** (also fires when a finger lands on a control in front of it), **Own opacity**, **Fade when idle** (fades after 3 s without a touch, comes back at once) and size (width and height, but one size for a circle; what is grouped or size-synced with it changes along). The label is typed in the mapping editor's title.
+- **Style**: how it looks, see [below](#style).
 - **Layers** (only when the workspace has layers): **Follows layers while held** (when a layer changes, a finger already on the button lets go and takes the new layer's mapping at once).
 - **Press**: **How** the button's chips work unless they set their own: **Held** (default), **Once**, **Toggle** or **Repeat**. A Toggle button also has **Initial state** (On or Off when the workspace opens) and **Also ends on** (a Let go mapping, the next input, the same keystroke, or a timer).
 - **Gyro** and **Touchpad**: the gyro's sensitivity and acceleration, and the touchpad's speed, while this button is held (for example, slower aim while scoped).
@@ -203,6 +209,20 @@ Tap the capsule of the workspace you're on (**Easy to miss:** there is no Edit b
 - **Stick**: **Flick stick** (push the stick and the camera snaps to face that way, then turns with the stick as you circle it; needs the workspace's game set, under [Gyro](#gyro)), **Deadzone** and **Directions** (4, diagonals press two; 4 zones; or 8 zones). The gyro keeps the fine aim. The **Outer ring** is set from the **Outer** separator on a direction card (see [Mapping options](#mapping-options)).
 
 On top, fixed: **Duplicate**, **Save as preset** and **Delete**.
+
+### Style
+
+The **Style** tab changes how this one button or stick looks. It never changes what it sends or how fast.
+
+- **Easy to miss:** the sample on top is live. Press it to see the press effect, and drag its slider.
+- **Ready looks**: Dial, HUD, Holo, Reactor, Tactical, Plasma, Grid, Titan, By action and Classic (the plain one). One tap changes everything; most keep a colour you picked.
+- **Colour**: from the workspace's colour (Accent), your own, or By action (A green, B red, X blue, Y yellow).
+- **Fill**, **Edge** and **Label**: what it's filled with, the line round it, and its lettering.
+- **Press**: what it does when pressed, such as an arc, a ripple, sparks or a sweep, how long that lasts, and what it does while held.
+- **Slider**: how a button that works as a slider fills up, such as Gauge, Wave or Segments.
+- **↺** sets one part back; **↺ Follow the workspace in all of it** sets back everything.
+
+**Wheel slots.** Four buttons in the **Wheel slot** shape make a round wheel. Make one, pick the shape, duplicate it three times, and turn each copy a quarter further with **↻ Turn 90°**. Then drag each to its side of the wheel, its curve facing out. **Dial controller** (the **+** on the pad) has two wheels ready-made.
 
 ## Mapping options
 
@@ -227,6 +247,9 @@ The [quick start](quick-start.md#6-choose-what-a-button-does) shows the mapping 
 
 Elsewhere in the editor:
 
+- **Pictures**: the switch above the library changes it from **List** to a **Keyboard**, **Controller** or **Mouse** you tap on. Tap to add to the picked card, tap a lit one to remove it, hold one to drag it. A filled corner means something else in this workspace sends it. **Easy to miss:** on the keyboard, tap Ctrl and then C to add Ctrl + C.
+- **Adds as**: whether what you tap next fires On touch, on a Tap, a Long press, a Double tap or on Release.
+- **Try it**: a live copy of the control with a timeline of the last 3 seconds. Nothing reaches the PC.
 - **Layers**: **+ Layer** adds one (up to 9). A **Layer** chip (Layers tab) **switches** to it, lays it **over** Base, or uses it only **while held**. **Layer back** returns to the one before. **Easy to miss:** hold a layer chip to rename or delete it.
 - **Sort ▾**: card order (Default, Mapped first, or your own; drag a card by its ⠿).
 - **↺ Reset all** follows the level above for everything (asks first). **✕ Clear all** clears everything (Undo brings it back).
@@ -579,7 +602,7 @@ Everything in GP that has no button of its own:
 
 **On the pad**
 - Tap the capsule of the workspace you're on to open edit mode.
-- Press **←** and **→** together for fullscreen.
+- Hold **←** or **→** for fullscreen.
 - Hold a capsule and drag it to reorder the top row.
 - The first tap on a black screen only wakes it.
 - A finger on a button can also aim like the touchpad: press and slide in one motion.
@@ -597,6 +620,7 @@ Everything in GP that has no button of its own:
 - Tap the name at the top to type a label.
 - Hold a chip to drag it to another card or back to the library.
 - Tap a faded chip to override or copy it.
+- Tap Ctrl, Shift or Alt on the keyboard picture, then another key, for a combo.
 - Hold a layer chip to rename or delete it.
 - Drag a swipe chip to another line to change its direction; drag past a divider for a new length zone.
 - Tap a stick's **Outer** separator for its outer ring.
@@ -604,6 +628,7 @@ Everything in GP that has no button of its own:
 
 **On settings pages**
 - Tap a slider to type its exact value.
+- Press the sample in a look's settings to see its press effect.
 - Hold a category tab and drag it to reorder.
 - Tap the pink line under a setting to see every level that sets its own.
 

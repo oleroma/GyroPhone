@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,7 +29,7 @@ internal class PopupItem(val icon: ImageVector, val label: String, val danger: B
 /** A control's long-press popup in edit mode: [items] in two columns, so all of them fit beside it in landscape. */
 @Composable
 internal fun ControlPopup(items: List<PopupItem>) {
-    val shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp)
+    val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.clip(shape).background(HUD_PANEL).border(1.dp, HUD_ACCENT.copy(alpha = 0.45f), shape).padding(4.dp),
     ) {

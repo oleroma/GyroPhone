@@ -34,8 +34,8 @@ import kotlin.math.roundToInt
 
 /** Edit mode's one accent: guides, brackets, what is picked. */
 internal val HUD_ACCENT: Color get() = GpColor.accent
-internal val HUD_PANEL = Color(0xF00C1118)
-internal val HUD_TEXT = Color(0xFFDCE9F5)
+internal val HUD_PANEL = Color(0xF014181C)
+internal val HUD_TEXT = Color(0xFFDDE1E5)
 
 /** How near (dp) a dragged edge sticks, and how far the finger pulls before it lets go. */
 private const val STICK_DP = 4f
@@ -221,7 +221,7 @@ private fun DrawScope.readout(f: EditHud.Frame, text: TextMeasurer, reach: Thumb
     val b = f.box
     val parts = listOfNotNull(
         "X ${dps(b.centerX)}  Y ${dps(b.centerY)}", "${dps(b.width)} × ${dps(b.height)}",
-        reach?.of(b.centerX, b.centerY)?.label?.uppercase(),
+        reach?.of(b.centerX, b.centerY)?.label,
     )
     val t = text.measure(parts.joinToString("   "), READOUT_STYLE)
     val padX = 9f * density

@@ -138,7 +138,7 @@ object BuiltinProfiles {
 
     /**
      * The same controller as instruments: a large left stick, ABXY and the d-pad as wheels of four slots
-     * a thumb rolls between, shoulders as slanted keys. A wheel is round only for the screen it was laid
+     * a thumb rolls between, shoulders as wide keys. A wheel is round only for the screen it was laid
      * out for, so it is given the pad's width over its height sideways ([wide]) and upright ([tall]).
      */
     fun dialWorkspace(wide: Float = 2.2f, tall: Float = 0.45f): Workspace {
@@ -159,7 +159,7 @@ object BuiltinProfiles {
             control(id, b, labels[turn], slot(land, wide), slot(port, tall), TouchShape.SEGMENT)
                 .copy(aspect = if (upright) ShapeOutline.SEGMENT_ASPECT else 1 / ShapeOutline.SEGMENT_ASPECT, turn = turn)
         }
-        fun key(id: String, label: String, land: Placement, port: Placement) = control(id, b, label, land, port, TouchShape.SLANT).copy(aspect = 0.5f)
+        fun key(id: String, label: String, land: Placement, port: Placement) = control(id, b, label, land, port, TouchShape.SQUARE).copy(aspect = 0.5f)
         val controls = listOf(
             control("ls", TouchKind.STICK, "LS", p(0.155f, 0.60f, 0.44f * landScale), p(0.26f, 0.64f, 0.42f * portScale)),
             control("rs", TouchKind.STICK, "RS", p(0.63f, 0.70f, 0.32f * landScale), p(0.72f, 0.87f, 0.30f * portScale)),

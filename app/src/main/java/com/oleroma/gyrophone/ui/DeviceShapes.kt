@@ -41,24 +41,34 @@ internal enum class Part {
     }
 }
 
+/** The closed line through [p] (x, y pairs), its corners round by [r] px, or half the shorter side at one if that is less. */
+internal fun roundPolygon(p: FloatArray, r: Float): Path = Path().apply {
+    val n = p.size / 2
+    fun at(i: Int) = Offset(p[2 * (i % n)], p[2 * (i % n) + 1])
+    for (i in 0 until n) {
+        val c = at(i)
+        val a = at(i + n - 1) - c
+        val b = at(i + 1) - c
+        val k = minOf(r, a.getDistance() / 2, b.getDistance() / 2)
+        val from = c + a * (k / a.getDistance().coerceAtLeast(1e-3f))
+        val to = c + b * (k / b.getDistance().coerceAtLeast(1e-3f))
+        if (i == 0) moveTo(from.x, from.y) else lineTo(from.x, from.y)
+        quadraticTo(c.x, c.y, to.x, to.y)
+    }
+    close()
+}
+
 /** [part]'s outline in a box of [s] px. A D-pad's arm runs on past its box to the cross's middle. */
 internal fun partOutline(part: Part, s: Size): Path {
     val w = s.width
     val h = s.height
-    fun polygon(vararg p: Float) = Path().apply {
-        moveTo(p[0] * w, p[1] * h)
-        for (i in 2 until p.size step 2) lineTo(p[i] * w, p[i + 1] * h)
-        close()
-    }
+    fun polygon(vararg p: Float) = roundPolygon(FloatArray(p.size) { p[it] * if (it % 2 == 0) w else h }, minOf(w, h) * CORNER)
     fun round(left: Float, right: Float) = Path().apply {
         addRoundRect(RoundRect(Rect(Offset.Zero, s), CornerRadius(left), CornerRadius(right), CornerRadius(right), CornerRadius(left)))
     }
     fun mouse(b: MouseButton) = ActionDrawing.mouse.spots.first { (it.target as? OutputTarget.Mouse)?.button == b }.let { MouseDrawing.outline(it, w, h) } ?: round(0f, 0f)
     return when (part) {
-        // Two opposite corners cut, as the app's panels.
-        Part.KEY -> (minOf(w, h) * KEY_CUT).let { c ->
-            Path().apply { moveTo(c, 0f); lineTo(w, 0f); lineTo(w, h - c); lineTo(w - c, h); lineTo(0f, h); lineTo(0f, c); close() }
-        }
+        Part.KEY -> (minOf(w, h) * CORNER).let { round(it, it) }
         Part.ROUND, Part.STICK, Part.MOUSE_MOVE -> Path().apply { addOval(Rect(s.center(), minOf(w, h) / 2)) }
         Part.DPAD_UP, Part.DPAD_DOWN, Part.DPAD_LEFT, Part.DPAD_RIGHT -> {
             val d = part.way ?: Offset.Zero
@@ -66,7 +76,7 @@ internal fun partOutline(part: Part, s: Size): Path {
             // Along the arm from its box's middle, and across it.
             fun at(along: Float, across: Float) = s.center() + Offset(d.x * along - d.y * across, d.y * along + d.x * across) * half
             val pts = listOf(at(-1.9f, 0f), at(-1.02f, 0.9f), at(0.72f, 0.9f), at(1f, 0.62f), at(1f, -0.62f), at(0.72f, -0.9f), at(-1.02f, -0.9f))
-            Path().apply { moveTo(pts[0].x, pts[0].y); for (p in pts.drop(1)) lineTo(p.x, p.y); close() }
+            roundPolygon(FloatArray(pts.size * 2) { if (it % 2 == 0) pts[it / 2].x else pts[it / 2].y }, half * 0.3f)
         }
         Part.TRIGGER_LEFT, Part.TRIGGER_RIGHT -> {
             // High at the inside, rolling off to the outside.
@@ -95,7 +105,8 @@ internal fun partOutline(part: Part, s: Size): Path {
 
 private fun Size.center() = Offset(width / 2, height / 2)
 
-private const val KEY_CUT = 0.16f
+/** How round a key's or a shoulder's corners are, of its shorter side. */
+private const val CORNER = 0.22f
 
 /** The lines on [part] that make it look like what it is: a stick's ring, a trigger's ribs, a wheel's notches. */
 internal fun DrawScope.partDetail(part: Part, color: Color) {

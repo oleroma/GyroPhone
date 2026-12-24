@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -66,31 +67,26 @@ import androidx.compose.ui.unit.dp
  * (as with the dialogs in AppDialogs.kt).
  */
 
-/** [text] in small spaced capitals: section names, tags, units. */
+/** [text] small and quiet: section names, tags, units. */
 @Composable
 internal fun GpTag(text: String, modifier: Modifier = Modifier, color: Color = GpColor.textDim) =
-    Text(text.uppercase(), modifier, color = color, style = GpText.tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, modifier, color = color, style = GpText.tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 /** A page's name in its title row. */
 @Composable
 internal fun GpPageTitle(text: String, modifier: Modifier = Modifier) =
-    Text(text.uppercase(), modifier, color = GpColor.text, style = GpText.page, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(text, modifier, color = GpColor.text, style = GpText.page, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
-/** A heading inside a panel: a tick, [text] in small capitals and a hairline to the end. */
+/** A heading inside a panel: [text] in [color]. */
 @Composable
-internal fun GpHeading(text: String, modifier: Modifier = Modifier, color: Color = GpColor.accent) = Row(
-    modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    GpTick(color)
-    GpTag(text, color = GpColor.text)
-    Box(Modifier.weight(1f).size(GpDim.hairline).background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.4f), Color.Transparent))))
-}
+internal fun GpHeading(text: String, modifier: Modifier = Modifier, color: Color = GpColor.accent) =
+    GpTag(text, modifier.fillMaxWidth().padding(top = 4.dp), color)
 
 /** The short upright mark before a heading. */
 @Composable
 internal fun GpTick(color: Color = GpColor.accent, height: Dp = 10.dp) = Box(Modifier.size(2.dp, height).background(color))
 
-/** A panel: glass above the page. */
+/** A panel on a page. */
 internal fun Modifier.gpPanel(line: Color? = null): Modifier = gpPanelGlass(line = line)
 
 /** [content] in a [gpPanel]. */
@@ -213,8 +209,8 @@ internal fun GpSegments(labels: List<String>, picked: Int, onPick: (Int) -> Unit
     labels.forEachIndexed { i, label ->
         val on = i == picked
         Box(
-            Modifier.weight(1f).heightIn(min = 42.dp).selectable(on, role = Role.RadioButton) { onPick(i) }
-                .gpGlass(GpShape.button, on),
+            Modifier.weight(1f).heightIn(min = GpDim.touch).selectable(on, role = Role.RadioButton) { onPick(i) }
+                .gpGlass(GpShape.button, on, touchBox = GpDim.touch),
             contentAlignment = Alignment.Center,
         ) {
             Text(label, color = if (on) GpColor.accentText else GpColor.textDim, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -231,12 +227,9 @@ internal fun GpTab(text: String, selected: Boolean, onClick: () -> Unit, modifie
         .semantics { this.selected = selected }
         .drawWithCache {
             val c = GpColor.accent
-            // Light rises from the line under the tab in use.
-            val glow = Brush.verticalGradient(0f to Color.Transparent, 1f to c.copy(alpha = 0.30f), endY = size.height)
             onDrawBehind {
                 if (!selected) return@onDrawBehind
-                drawRect(glow)
-                underline(lerp(c, Color.White, 0.25f))
+                underline(c)
             }
         }
         .padding(horizontal = 14.dp),
@@ -245,7 +238,12 @@ internal fun GpTab(text: String, selected: Boolean, onClick: () -> Unit, modifie
     Text(text, color = if (selected) GpColor.text else GpColor.textDim, style = MaterialTheme.typography.labelLarge, maxLines = 1)
 }
 
-private fun DrawScope.underline(color: Color) = drawRect(color, Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 2.dp.toPx()))
+/** A short round line under the tab's name. */
+private fun DrawScope.underline(color: Color) {
+    val side = 14.dp.toPx()
+    val y = size.height - 4.dp.toPx()
+    drawLine(color, Offset(side, y), Offset(size.width - side, y), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+}
 
 /** A slim switch; 52 x 44 dp to the finger. */
 @Composable
@@ -255,21 +253,14 @@ internal fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, mod
     val toggle = if (onCheckedChange == null) Modifier else
         Modifier.toggleable(checked, source, ripple(bounded = false, radius = 24.dp), enabled, Role.Switch, onCheckedChange)
     Canvas(modifier.then(toggle).size(52.dp, GpDim.touch)) {
-        val w = 38.dp.toPx()
-        val h = 18.dp.toPx()
-        val line = GpDim.hairline.toPx()
+        val w = 40.dp.toPx()
+        val h = 22.dp.toPx()
         val o = Offset(size.width - w - 2.dp.toPx(), (size.height - h) / 2)
-        val edge = if (!enabled) GpColor.hairline else if (checked) GpColor.accent else GpColor.edge
-        val body = Path().apply {
-            val k = h * 0.4f
-            moveTo(o.x + k, o.y); lineTo(o.x + w, o.y); lineTo(o.x + w, o.y + h - k); lineTo(o.x + w - k, o.y + h); lineTo(o.x, o.y + h); lineTo(o.x, o.y + k); close()
-        }
-        drawPath(body, GpColor.glass)
-        if (enabled && at > 0f) drawPath(body, Brush.horizontalGradient(0f to edge.copy(alpha = 0.08f), 1f to edge.copy(alpha = 0.75f), startX = o.x, endX = o.x + w), alpha = at)
-        drawPath(body, if (checked && enabled) edge else edge.copy(alpha = 0.7f), style = androidx.compose.ui.graphics.drawscope.Stroke(line))
-        val r = h / 2 - 3.dp.toPx()
-        val c = if (!enabled) GpColor.edge else if (checked) lerp(GpColor.accent, Color.White, 0.35f) else GpColor.textDim
-        hub(Offset(o.x + h / 2 + (w - h) * at, o.y + h / 2), r, c, lit = checked && enabled)
+        val body = CornerRadius(h / 2)
+        val off = if (enabled) GpColor.surface3 else GpColor.surface2
+        drawRoundRect(lerp(off, if (enabled) lerp(GpColor.surface1, GpColor.accent, 0.62f) else GpColor.surface3, at), o, Size(w, h), body)
+        val knob = if (!enabled) GpColor.edge else lerp(GpColor.textDim, Color(0xFFF4F6F8), at)
+        drawCircle(knob, h / 2 - 3.dp.toPx(), Offset(o.x + h / 2 + (w - h) * at, o.y + h / 2))
     }
 }
 

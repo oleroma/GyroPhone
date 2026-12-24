@@ -656,7 +656,7 @@ private fun TargetCell(target: OutputTarget, mapped: Boolean, onClick: () -> Uni
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .gpGlass(shape, mapped, arc = false)
+            .gpGlass(shape, mapped)
             .clip(shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),

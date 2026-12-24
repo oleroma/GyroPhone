@@ -115,7 +115,7 @@ private fun PlayMark(color: Color) {
  * ([onAdd]), or takes a lit one off again ([onRemove]); a long press drags it ([onDrag], the finger's root
  * position), as the library's chips do. On the keyboard a modifier waits in [combo] for the key tapped next, and
  * both are added in one step; tapped again it is added alone. A key something in the workspace sends already
- * ([uses]) carries a corner mark and that control's name.
+ * ([uses]) carries a dot and that control's name.
  */
 @Composable
 internal fun ActionPicture(
@@ -314,7 +314,7 @@ private fun PictureKey(
             .drawWithCache {
                 val own = MouseDrawing.outline(spot, size.width, size.height) ?: ControllerDrawing.outline(spot, size.width, size.height)
                 val glass = if (lit) litGlass(size, accent) else restGlass(size, accent, if (held) 2.4f else 1f)
-                val box = cutPath(Offset.Zero, size, KEY_CUT.toPx())
+                val box = panePath(Offset.Zero, size, KEY_CORNER.toPx())
                 onDrawBehind {
                 val line = when {
                     lit || held -> accent
@@ -323,14 +323,13 @@ private fun PictureKey(
                 }
                 if (own == null) {
                     if (enabled || lit) drawPath(box, glass)
-                    cutBox(Color.Transparent, line, KEY_CUT)
+                    paneBox(Color.Transparent, line, KEY_CORNER)
                 } else {
                     if (enabled || lit) drawPath(own, glass)
                     drawPath(own, line, style = Stroke(EDITOR_LINE.toPx()))
                 }
                 if (used && own == null) usedMark(if (enabled) accent.copy(alpha = 0.85f) else accent.copy(alpha = 0.35f))
-                if (used && own != null) drawPath(own, accent.copy(alpha = if (enabled) 0.7f else 0.25f), style = Stroke(EDITOR_LINE.toPx()))
-                if (held) brackets(accent, 7.dp, 2.dp)
+                if (used && own != null) drawPath(own, accent.copy(alpha = if (enabled) 0.45f else 0.2f), style = Stroke(EDITOR_LINE.toPx()))
                 }
             },
         contentAlignment = Alignment.Center,
@@ -360,11 +359,10 @@ private fun PictureKey(
     }
 }
 
-private val KEY_CUT = 5.dp
+private val KEY_CORNER = 7.dp
 
-/** The mark of something sent already: the top right corner filled. */
+/** The mark of something sent already: a dot at the top right. */
 private fun DrawScope.usedMark(color: Color) {
-    val s = 6.dp.toPx()
-    val o = EDITOR_LINE.toPx()
-    drawPath(Path().apply { moveTo(size.width - s - o, o); lineTo(size.width - o, o); lineTo(size.width - o, s + o); close() }, color)
+    val r = 2.dp.toPx()
+    drawCircle(color, r, Offset(size.width - 3 * r, 3 * r))
 }

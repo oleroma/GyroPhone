@@ -140,7 +140,7 @@ public sealed class PairWindow : Window
         bottom.Children.Add(_reopen);
         root.Children.Add(bottom);
 
-        Content = root;
+        Content = DialBackdrop.Behind(root);
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += (_, _) => RefreshNow();
@@ -159,7 +159,8 @@ public sealed class PairWindow : Window
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var badge = new CutBorder { Width = 22, Height = 22, Cut = 5, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
-        badge.SetResourceReference(CutBorder.BorderBrushProperty, "EdgeBrush");
+        badge.SetResourceReference(CutBorder.BorderBrushProperty, "GlassEdgeBrush");
+        badge.SetResourceReference(CutBorder.BackgroundProperty, "GlassRestBrush");
         var num = Parts.Text(n);
         num.FontSize = 12;
         num.FontWeight = FontWeights.SemiBold;

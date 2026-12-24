@@ -49,3 +49,7 @@ phone-looks-turned 8E65D466A40B5CEC
 phone-looks-held AFE281BF8B102D72
 phone-looks-recoloured E30E079DF2895C82
 phone-sliders E726EB1D2C17A867
+phone-dial 20A3178D63408CB8
+phone-dial-held 69B769D45BE2B812
+phone-dial-mixed 890D02271E7E8EF0
+phone-dial-turned 199FD77A3B213789

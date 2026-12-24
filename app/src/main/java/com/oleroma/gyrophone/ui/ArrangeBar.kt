@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,7 +69,7 @@ internal fun ArrangeBar(
     onDrag: (Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp)
+    val shape = RoundedCornerShape(14.dp)
     val drag by rememberUpdatedState(onDrag)
     Row(
         modifier
@@ -128,7 +128,7 @@ private fun BarButton(icon: ImageVector, label: String, enabled: Boolean, color:
     ) {
         Icon(icon, contentDescription = label, tint = ink, modifier = Modifier.size(20.dp))
         Box(Modifier.height(2.dp))
-        Text(label.uppercase(), style = BAR_LABEL.copy(color = ink.copy(alpha = ink.alpha * 0.8f)), maxLines = 1, softWrap = false)
+        Text(label, style = BAR_LABEL.copy(color = ink.copy(alpha = ink.alpha * 0.8f)), maxLines = 1, softWrap = false)
     }
 }
 

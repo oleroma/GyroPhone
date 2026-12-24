@@ -47,14 +47,14 @@ The first time you open GP, a welcome card sits over the pad.
 
 GP opens on the **pad**: the whole screen is your controller.
 
-1. **+** adds a workspace (a ready-made setup or a blank one).
+1. **+** adds a workspace (a ready-made setup or a blank one). Try **Dial controller**: a game pad with a big left stick, and the D-pad and ABXY as wheels your thumb rolls around.
 2. Each **workspace** has a capsule. A new install has three: **Controller** (an Xbox-style pad on screen), **WASD** (keys and mouse for shooters) and **Keyboard**. Tap one to switch.
-3. The workspace you're on shows **✎**. Tap it again to change its layout (edit mode, step 5).
+3. The workspace you're on is lit in its colour. Tap it again to change its layout (edit mode, step 5).
 4. The **devices** capsule: what a controller, keyboard or mouse attached to the phone does in this workspace.
 5. **App** (gear): settings for the whole app.
 6. **Defaults** (sliders): settings every workspace follows unless it sets its own.
 7. **Connection**: the link to the PC. A dot after its name means there are tips to make the link faster.
-8. **←** goes to the previous workspace. **Press ← and → together** for fullscreen (the top row hides); press both again, or Back, to leave it.
+8. **←** goes to the previous workspace. **Hold ← or →** for fullscreen (the top row hides); hold it again, or press Back, to leave it.
 9. **→** goes to the next workspace.
 10. Empty space is a **touchpad**: one finger moves the mouse, a tap clicks, two fingers scroll, as on a laptop.
 11. Buttons light up while they press something.
@@ -83,6 +83,8 @@ Tap the capsule of the workspace you're on to open **edit mode**. There's no Edi
 11. A selected control shows in amber. Drag it to move it, pinch with two fingers to resize. **Tap it again** to open its mapping editor; **hold it** for Duplicate, Make global and Delete.
 12. Drag the menu's corner grip sideways to make it wider; down gives the **Add +** list more rows.
 
+**Make it yours.** The sliders icon opens the workspace's settings. Under **Buttons**, pick a **Colour** (the whole app turns it while you're in this workspace) and a look, such as Dial, HUD or Holo. The sample there is live: press it. To change just one button, use its own **Style** page: [A control's settings](settings.md#a-controls-settings).
+
 ## 6. Choose what a button does
 
 ![The mapping editor](images/mapping-editor.png)
@@ -100,6 +102,8 @@ Every button, stick, the touchpad and every key of an attached controller have t
 9. Drag the divider to give the cards or the library more room.
 10. The library's tabs: Recent, Presets, Keyboard, Mouse, Gamepad, Macros (sequences, typed text, camera turns), Gyro, Sensitivity, Touch, Phone, Layers, Other.
 11. **⌨ Press a key** maps whatever you press next, on a keyboard, mouse or controller attached to the phone or to the PC. Hold several together for a combo (Ctrl + C): it's set when you let go.
+
+The switch above the library changes how you pick. **Keyboard**, **Controller** and **Mouse** show a picture: tap a key or button on it to add it to the picked card, tap it again to remove it. **Try it** gives you a live copy of the control: touch it and see what it would send. Nothing reaches the PC while you try.
 
 ## 7. Next steps
 

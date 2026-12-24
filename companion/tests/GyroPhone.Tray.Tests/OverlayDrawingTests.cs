@@ -92,6 +92,7 @@ public sealed class OverlayDrawingTests
     [InlineData(PressEffect.Scan)]
     [InlineData(PressEffect.LockOn)]
     [InlineData(PressEffect.Charge)]
+    [InlineData(PressEffect.Arc)]
     public void APressEffectRunsOnce(PressEffect effect)
     {
         var (scene, settings) = Scene.All["phone-looks"]();
@@ -159,7 +160,7 @@ internal static class Scene
     /// Scenes with thousands of round points, whose last bits differ between Linux and Windows somewhere: compared by
     /// their calls and colours alone. <see cref="GyroPhone.Protocol.ShapeOutline"/> has its corners checked elsewhere.
     /// </summary>
-    public static readonly HashSet<string> ByCalls = ["phone-looks", "phone-looks-turned", "phone-looks-held", "phone-looks-recoloured", "phone-sliders"];
+    public static readonly HashSet<string> ByCalls = ["phone-looks", "phone-looks-turned", "phone-looks-held", "phone-looks-recoloured", "phone-sliders", "phone-dial", "phone-dial-held", "phone-dial-turned", "phone-dial-mixed"];
 
     public static readonly Dictionary<string, Func<(OverlayScene, OverlaySettings)>> All = new()
     {
@@ -181,6 +182,10 @@ internal static class Scene
         ["phone-looks-held"] = () => Looks(held: true),
         ["phone-looks-recoloured"] = () => Looks(held: true, set: s => (s.Colors["lit"], s.Colors["latched"]) = (unchecked((int)0xFFFF0000), unchecked((int)0xFF0000FF))),
         ["phone-sliders"] = () => Looks(sliders: 0.62f),
+        ["phone-dial"] = () => DialPad(),
+        ["phone-dial-held"] = () => DialPad(held: true),
+        ["phone-dial-turned"] = () => DialPad(held: true, turn: Tilted),
+        ["phone-dial-mixed"] = DialMixed,
         ["shape"] = () => Pose(OverlayKind.Shape),
         ["shape-axon"] = () => Pose(OverlayKind.Shape, s => s.Axonometric = true),
         ["shape-cube"] = () => Pose(OverlayKind.Shape, s => s.Shape = OverlayShape.Cube),
@@ -331,6 +336,77 @@ internal static class Scene
         if (sliders > 0f)
             scene.Marks = new OverlayMarks(1, 9, 30f, 2.75f, unchecked((int)0xFF35E0D0),
                 [.. Enumerable.Range(0, Themes.Length).Select(i => new OverlayMark(i, false, false, false, [], [new((byte)(i < 6 ? i % 2 : i % 4), sliders, i == 2 ? 8 : 0)]))]);
+        return (scene, s);
+    }
+
+    /// <summary>The phone's built-in look (ButtonLook.BUILT_IN).</summary>
+    private static readonly OverlayLook DialLook = new()
+    {
+        Fill = LookFill.Deep, Outline = LookOutline.Dial, OutlineWidth = 1f, Rounding = 0.12f, Press = PressEffect.Arc, PressMs = 200, PressGlow = 0.35f, Slider = SliderFill.Gauge,
+    };
+
+    /// <summary>The phone's Dial controller (BuiltinProfiles.dialWorkspace) on an 860 × 390 dp pad: at rest, or LT, A, → and both sticks held.</summary>
+    private static (OverlayScene, OverlaySettings) DialPad(bool held = false, (float, float, float, float)? turn = null)
+    {
+        const float wide = 860f / 390f, aspect = 0.497f;
+        var s = new OverlaySettings { Kind = OverlayKind.Phone, FingerDots = false };
+        var scene = Live(s, turn ?? (1f, 0f, 0f, 0f));
+        var controls = new List<OverlayControl>();
+        // Sizes are shares of the height.
+        void Add(string label, float x, float y, float w, float h, TouchShape shape, int quarter = 0, OverlayControlKind kind = OverlayControlKind.Button) =>
+            controls.Add(new(kind, shape == TouchShape.Circle, x, y, w / wide, h, 1f, label) { Skin = new(shape, quarter, DialLook) });
+        void Wheel(string labels, float x, float y, float r)
+        {
+            for (int t = 0; t < 4; t++)
+            {
+                float away = r * 0.665f * (t is 0 or 3 ? -1 : 1), side = r * 1.4142f;
+                if (t % 2 == 0) Add(labels[t].ToString(), x, y + away, side, side * aspect, TouchShape.Segment, t);
+                else Add(labels[t].ToString(), x + away / wide, y, side * aspect, side, TouchShape.Segment, t);
+            }
+        }
+        Add("LS", 0.155f, 0.60f, 0.44f, 0.44f, TouchShape.Circle, kind: OverlayControlKind.Stick);
+        Add("RS", 0.63f, 0.70f, 0.32f, 0.32f, TouchShape.Circle, kind: OverlayControlKind.Stick);
+        Wheel("↑→↓←", 0.37f, 0.70f, 0.175f);
+        Wheel("YBAX", 0.855f, 0.55f, 0.25f);
+        Add("LT", 0.075f, 0.24f, 0.20f, 0.10f, TouchShape.Slant);
+        Add("LB", 0.185f, 0.24f, 0.20f, 0.10f, TouchShape.Slant);
+        Add("RB", 0.815f, 0.21f, 0.20f, 0.10f, TouchShape.Slant);
+        Add("RT", 0.925f, 0.21f, 0.20f, 0.10f, TouchShape.Slant);
+        Add("View", 0.44f, 0.13f, 0.12f, 0.12f, TouchShape.Circle);
+        Add("Menu", 0.56f, 0.13f, 0.12f, 0.12f, TouchShape.Circle);
+        Add("Gyro", 0.50f, 0.36f, 0.18f, 0.18f, TouchShape.Circle);
+        Add("L3", 0.275f, 0.36f, 0.11f, 0.11f, TouchShape.Circle);
+        Add("R3", 0.505f, 0.88f, 0.11f, 0.11f, TouchShape.Circle);
+        scene.Layout = new OverlayLayout(9, 1720, 780, "Dial controller", "", controls) { Dp = 2f, Accent = unchecked((int)0xFF63C7DC) };
+        var f = scene.Frame;
+        f.LayoutVersion = 9;
+        if (held)
+        {
+            // →, A and LT.
+            foreach (int i in (ReadOnlySpan<int>)[3, 8, 10]) f.Pressed[i / 8] |= (byte)(1 << i % 8);
+            (f.StickCount, f.StickIndex[0], f.StickIndex[1]) = (2, 0, 1);
+            (f.StickXY[0], f.StickXY[1], f.StickXY[2], f.StickXY[3]) = (0.6f, -0.6f, -0.2f, 0.1f);
+        }
+        return (scene, s);
+    }
+
+    /// <summary>The Dial's parts each with other ones: a segment under every pattern and outline, a dial on other shapes, an own colour, a changed press colour.</summary>
+    private static (OverlayScene, OverlaySettings) DialMixed()
+    {
+        var (scene, s) = Looks();
+        var controls = new List<OverlayControl>();
+        for (int i = 0; i < Themes.Length; i++)
+            controls.Add(new(OverlayControlKind.Button, false, 0.1f + i % 6 * 0.16f, i < 6 ? 0.2f : 0.52f, 0.12f, 0.16f, 1f, Themes[i].Name) { Skin = new(TouchShape.Segment, i % 4, Themes[i].Look) });
+        (TouchShape Shape, OverlayLook Look)[] dials =
+        [
+            (TouchShape.Pill, DialLook with { Fill = LookFill.None }), (TouchShape.Triangle, DialLook with { Press = PressEffect.FillUp }),
+            (TouchShape.Arrow, DialLook with { PressColor = unchecked((int)0xFFFFCC00), Outline = LookOutline.Solid }), (TouchShape.Hexagon, DialLook with { OwnTint = true, Sink = 0.5f }),
+            (TouchShape.Square, DialLook with { OwnTint = true, Main = unchecked((int)0xFFE5484D), Depth = LookDepth.Glass }),
+        ];
+        for (int i = 0; i < dials.Length; i++)
+            controls.Add(new(OverlayControlKind.Button, false, 0.1f + i * 0.16f, 0.82f, 0.1f, 0.18f, 1f, "D") { Skin = new(dials[i].Shape, i % 4, dials[i].Look) });
+        scene.Layout = scene.Layout! with { Controls = controls };
+        (scene.Frame.Pressed[0], scene.Frame.Pressed[1]) = (0xF0, 0xFF);
         return (scene, s);
     }
 

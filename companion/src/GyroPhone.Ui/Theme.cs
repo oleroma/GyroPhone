@@ -64,10 +64,9 @@ public static class Theme
 
     private static readonly (string Key, uint Dark, uint Light)[] Colors =
     [
-        ("Bg", 0xFF0A0E13, 0xFFF1F4F7),
-        ("Card", 0xFF0F151B, 0xFFFFFFFF),
-        ("CardHover", 0xFF151D25, 0xFFF4F7F9),
-        ("CardPress", 0xFF1E2832, 0xFFE3E9EE),
+        ("Bg", 0xFF080B10, 0xFFF1F4F7),
+        ("Glass", 0xFF070B11, 0xFFFFFFFF),
+        ("CardHover", 0xFF111820, 0xFFF4F7F9),
         ("Line", 0xFF25313C, 0xFFD3DBE2),
         ("Edge", 0xFF576A7A, 0xFF8797A4),
         ("Text", 0xFFE2E8ED, 0xFF151D25),
@@ -95,15 +94,70 @@ public static class Theme
     {
         var t = AccentColour.Of(_accent, Dark);
         Put("Accent", ToColor((uint)t.Accent));
-        Put("AccentText", ToColor((uint)t.Text));
-        Put("AccentFill", ToColor((uint)t.Fill));
         Put("AccentHover", ToColor((uint)t.Hover));
-        Put("AccentFillHover", ToColor((uint)t.FillHover));
+        PutGlass(t);
     }
 
-    private static void Put(string key, Color c)
+    /// <summary>How far down a panel its light reaches, in px.</summary>
+    private const double PanelReach = 220;
+
+    /// <summary>
+    /// GP's material, the phone's (GpGlass.kt): dark glass that takes a little of the accent toward its top, and lit,
+    /// the accent poured in from there. Made once per accent, for any size, so a redraw makes no brush.
+    /// </summary>
+    private static void PutGlass(AccentColour.Tones t)
     {
-        var b = new SolidColorBrush(c);
+        int glass = Dark ? unchecked((int)0xFF070B11) : -1;
+        Color In(float share) => ToColor((uint)AccentColour.Lerp(glass, t.Accent, share));
+        Color accent = ToColor((uint)t.Accent), bright = ToColor((uint)t.Hover);
+
+        Put("GlassRest", Down((0, In(0.13f)), (0.45, In(0.045f)), (1, In(0))));
+        Put("GlassHover", Down((0, In(0.24f)), (0.45, In(0.11f)), (1, In(0.04f))));
+        Put("GlassLit", Down((0, In(0.52f)), (0.4, In(0.26f)), (1, In(0.10f))));
+        Put("GlassLitHover", Down((0, In(0.58f)), (0.4, In(0.32f)), (1, In(0.16f))));
+        Put("GlassEdge", Down((0, Alpha(accent, 0.46)), (1, Alpha(accent, 0.2))));
+        Put("GlassLitEdge", Down((0, bright), (1, Alpha(bright, 0.3))));
+
+        Put("PanelGlass", Reaching(PanelReach, Alpha(In(Dark ? 0.085f : 0.03f), 0.94), Alpha(In(0), 0.82)));
+        Put("PanelEdge", Reaching(PanelReach, Alpha(accent, 0.42), Alpha(accent, 0.14)));
+        Put("Shine", Across((0, Alpha(bright, 0.9)), (0.35, Alpha(accent, 0))));
+        Put("Rule", Across((0, Alpha(accent, 0.45)), (1, Alpha(accent, 0.05))));
+        Put("SideEdge", Down((0, Alpha(accent, 0.42)), (1, Alpha(accent, 0.08))));
+        Put("TabLit", Down((0, Alpha(accent, 0)), (1, Alpha(accent, 0.34))));
+        Put("TrackGlow", Down((0, Alpha(accent, 0)), (0.5, Alpha(accent, 0.4)), (1, Alpha(accent, 0))));
+        Put("SwitchOn", Across((0, Alpha(accent, 0.08)), (1, Alpha(accent, 0.75))));
+
+        // The page's dial and Home's, faint to bright.
+        Put("DialFaint", Alpha(accent, 0.09));
+        Put("DialLine", Alpha(accent, 0.18));
+        Put("DialBright", Alpha(accent, 0.34));
+        Put("PageGlow", Round((0, Alpha(accent, 0.15)), (0.5, Alpha(accent, 0.05)), (1, Alpha(accent, 0))));
+        var ring = Round((DelayDial.InnerShare, In(0.12f)), (0.88, In(0.4f)), (1, In(0.68f)));
+        ring.MappingMode = BrushMappingMode.Absolute;
+        ring.Center = ring.GradientOrigin = DelayDial.Middle;
+        ring.RadiusX = ring.RadiusY = DelayDial.Outer;
+        Put("DialLit", ring);
+    }
+
+    private static Color Alpha(Color c, double share) => Color.FromArgb((byte)Math.Round(c.A * share), c.R, c.G, c.B);
+
+    private static GradientStopCollection Stops((double At, Color Color)[] stops) =>
+        new(stops.Select(s => new GradientStop(s.Color, s.At)));
+
+    private static LinearGradientBrush Down(params (double At, Color Color)[] stops) => new(Stops(stops), new Point(0, 0), new Point(0, 1));
+
+    private static LinearGradientBrush Across(params (double At, Color Color)[] stops) => new(Stops(stops), new Point(0, 0), new Point(1, 0));
+
+    private static RadialGradientBrush Round(params (double At, Color Color)[] stops) => new(Stops(stops));
+
+    /// <summary>From the top down over <paramref name="px"/>, however high the box is.</summary>
+    private static LinearGradientBrush Reaching(double px, Color top, Color end) =>
+        new(Stops([(0, top), (1, end)]), new Point(0, 0), new Point(0, px)) { MappingMode = BrushMappingMode.Absolute };
+
+    private static void Put(string key, Color c) => Put(key, new SolidColorBrush(c));
+
+    private static void Put(string key, Brush b)
+    {
         b.Freeze();
         Application.Current.Resources[key + "Brush"] = b;
     }
@@ -128,7 +182,7 @@ public static class Theme
         {
             int on = Dark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, DwmUseImmersiveDarkMode, ref on, sizeof(int));
-            uint page = Dark ? 0xFF0A0E13 : 0xFFF1F4F7;
+            uint page = Dark ? 0xFF080B10 : 0xFFF1F4F7;
             int colorRef = (int)(((page & 0xFF) << 16) | (page & 0xFF00) | ((page >> 16) & 0xFF)); // COLORREF is 0x00BBGGRR
             DwmSetWindowAttribute(hwnd, DwmCaptionColor, ref colorRef, sizeof(int));
             uint text = Dark ? 0xFFE2E8ED : 0xFF151D25;

@@ -73,7 +73,7 @@ public static class AccentColour
     }
 
     /// <summary>Between two colours in Oklab, as Compose's lerp does on the phone.</summary>
-    private static int Lerp(int from, int to, float t)
+    public static int Lerp(int from, int to, float t)
     {
         var (l1, a1, b1) = Oklab(from);
         var (l2, a2, b2) = Oklab(to);

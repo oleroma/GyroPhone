@@ -440,7 +440,12 @@ internal static partial class OverlayRenderer
                 LookDrawing.Body(at, look.Body, look.Look, look.Colors, lit, light, held, buf.Lights.Progress(i));
                 if (c.Kind == OverlayControlKind.Stick)
                 {
-                    if (look.Cap is { } cap)
+                    if (look.Deep is { } deep)
+                    {
+                        var (x, y) = KnobOf(i);
+                        LookDrawing.DeepKnob(at, deep, look.Colors, x, y);
+                    }
+                    else if (look.Cap is { } cap)
                     {
                         var (x, y) = KnobOf(i);
                         LookDrawing.StickCap(at, cap, c.Skin!.Look, look.Colors, lit, Math.Min(c.W * pxW, c.H * pxH), x, y);
@@ -495,7 +500,7 @@ internal static partial class OverlayRenderer
                     float op = Math.Clamp(c.Opacity, 0f, 1f);
                     if (buf.Looks[i] is { } look)
                     {
-                        DrawLookedLabel(c, look, op);
+                        DrawLookedLabel(i, c, look, op);
                         continue;
                     }
                     DrawLabel(g, c.Label, c.X, c.Y, c.W * pxW, fontPx, pxW, pxH, padToPicture, Color.FromArgb((int)(255 * Math.Max(op, 0.5f)), 255, 255, 255));
@@ -504,19 +509,27 @@ internal static partial class OverlayRenderer
                     DrawLabel(g, layout.Layer, 0.5f, 0.05f, pxW * 0.6f, fontPx, pxW, pxH, padToPicture, Color.FromArgb(230, 255, 255, 255), pill: true);
             }
 
-            /// <summary>A label in its control's look, smaller until it fits the shape. Tech: letters of one width, thin spaces between them.</summary>
-            private void DrawLookedLabel(OverlayControl c, DrawBuffers.LookParts look, float op)
+            /// <summary>A label in its control's look, smaller until it fits the shape. Tech: letters of one width, thin spaces between
+            /// them. On a Deep fill it is white and bold while held, and on a Deep stick it moves with the hub.</summary>
+            private void DrawLookedLabel(int i, OverlayControl c, DrawBuffers.LookParts look, float op)
             {
                 var k = look.Look;
+                bool deep = k.Fill == LookFill.Deep, held = deep && live && (f.IsPressed(i) || f.IsLatched(i)), bold = k.LabelBold || held;
                 bool tech = k.Label == LabelStyle.Tech;
                 string text = tech ? string.Join('\u200A', c.Label.EnumerateRunes()) : c.Label;
                 float width = c.W * pxW - 2 * LookDrawing.LabelInset(c.Skin!.Shape, c.W * pxW, layout!.Dp);
-                float px = LabelSp * layout.Dp * k.LabelScale, wide = g.MeasureText(text, px, k.LabelBold, tech).Width;
+                float px = LabelSp * layout.Dp * k.LabelScale, wide = g.MeasureText(text, px, bold, tech).Width;
                 if (wide <= 0f) return;
                 if (wide > width) px = Math.Max(Math.Min(px, MinLabelSp * layout.Dp), px * Math.Max(width, 0f) / wide);
-                var color = k.LabelColor is { } own ? Color.FromArgb(own) : look.Colors.Styled ? StyledText : Color.White;
+                var color = k.LabelColor is { } own ? Color.FromArgb(own) : held ? Color.White : deep ? LookDrawing.DeepLabel : look.Colors.Styled ? StyledText : Color.White;
+                var (x, y) = (c.X, c.Y);
+                if (look.Deep is { } stick)
+                {
+                    var (kx, ky) = KnobOf(i);
+                    (x, y) = (x + kx * 0.6f * stick.R / pxW, y + ky * 0.6f * stick.R / pxH);
+                }
                 // The box is wider than the text: it never ends in "…" by a hair.
-                DrawLabel(g, text, c.X, c.Y, width + 2 * px, px, pxW, pxH, padToPicture, LookDrawing.Alpha(color, Math.Max(op, 0.5f)), bold: k.LabelBold, mono: tech);
+                DrawLabel(g, text, x, y, width + 2 * px, px, pxW, pxH, padToPicture, LookDrawing.Alpha(color, Math.Max(op, 0.5f)), bold: bold, mono: tech);
             }
 
             /// <summary>Curve frames' graphs, as the pad draws them.</summary>

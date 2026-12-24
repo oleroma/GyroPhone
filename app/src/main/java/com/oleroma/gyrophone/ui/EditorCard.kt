@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,9 +31,9 @@ import com.oleroma.gyrophone.core.model.OutputTarget
 
 /* The drawn parts of the mapping editor's cards and chips (docs/spec/phone-pad-ui.md, Mapping editor). */
 
-private val CARD_CUT = 10.dp
-internal val CARD_SHAPE = CutCornerShape(topStart = CARD_CUT, bottomEnd = CARD_CUT)
-internal val CHIP_SHAPE = CutCornerShape(topStart = 5.dp, bottomEnd = 5.dp)
+private val CARD_CORNER = 14.dp
+internal val CARD_SHAPE = RoundedCornerShape(CARD_CORNER)
+internal val CHIP_SHAPE = RoundedCornerShape(8.dp)
 
 /** How a card of the mapping editor shows, the strongest that holds. */
 internal enum class CardLook {
@@ -49,41 +49,24 @@ internal enum class CardLook {
     HOVER,
 }
 
-/** A card's cut panel in [look]; the picked one and the one under a drag get accent corners. */
+/** A card's panel in [look]: colour only once it is picked, or something could land on it. */
 internal fun Modifier.cardFrame(look: CardLook): Modifier = drawBehind {
     val accent = GpColor.accent
-    fun tint(share: Float) = accent.copy(alpha = share).compositeOver(GpColor.glass)
+    fun tint(share: Float) = accent.copy(alpha = share).compositeOver(GpColor.surface1)
     when (look) {
-        CardLook.EMPTY -> cutBox(GpColor.glass, GpColor.hairline, CARD_CUT)
-        CardLook.MAPPED -> cutBox(tint(0.05f), accent.copy(alpha = 0.4f), CARD_CUT)
-        CardLook.FITS -> cutBox(tint(0.08f), accent.copy(alpha = 0.6f), CARD_CUT)
-        CardLook.SELECTED -> cutBox(tint(0.16f), accent.copy(alpha = 0.7f), CARD_CUT)
-        CardLook.LIFTED -> cutBox(tint(0.22f), accent, CARD_CUT)
-        CardLook.HOVER -> cutBox(tint(0.34f), accent, CARD_CUT)
+        CardLook.EMPTY -> paneBox(Color.Transparent, GpColor.hairline, CARD_CORNER)
+        CardLook.MAPPED -> paneBox(GpColor.surface1, Color.Transparent, CARD_CORNER)
+        CardLook.FITS -> paneBox(tint(0.05f), accent.copy(alpha = 0.3f), CARD_CORNER)
+        CardLook.SELECTED -> paneBox(tint(0.07f), accent.copy(alpha = 0.45f), CARD_CORNER)
+        CardLook.LIFTED -> paneBox(GpColor.surface3, accent.copy(alpha = 0.5f), CARD_CORNER)
+        CardLook.HOVER -> paneBox(tint(0.2f), accent, CARD_CORNER, 1.5.dp)
     }
-    if (look < CardLook.SELECTED) return@drawBehind
-    val w = 2.dp.toPx()
-    val a = w / 2
-    val r = size.width - a
-    val b = size.height - a
-    val cut = CARD_CUT.toPx()
-    val arm = 8.dp.toPx()
-    // The brackets follow the cuts at the top left and bottom right.
-    val corners = Path().apply {
-        moveTo(a, cut + arm); lineTo(a, cut); lineTo(cut, a); lineTo(cut + arm, a)
-        moveTo(r - arm, a); lineTo(r, a); lineTo(r, a + arm)
-        moveTo(r, b - cut - arm); lineTo(r, b - cut); lineTo(r - cut, b); lineTo(r - cut - arm, b)
-        moveTo(a + arm, b); lineTo(a, b); lineTo(a, b - arm)
-    }
-    drawPath(corners, accent, style = Stroke(w, cap = StrokeCap.Square))
 }
 
 /** The body of a mapped chip: plain, or in its layer's [layer] colour. */
-internal fun Modifier.chipBody(layer: Color?): Modifier = this
-    .drawBehind {
-        val c = layer ?: GpColor.accent
-        cutBox(c.copy(alpha = if (layer == null) 0.12f else 0.24f), c.copy(alpha = if (layer == null) 0.55f else 0.85f), 5.dp)
-    }
+internal fun Modifier.chipBody(layer: Color?): Modifier = drawBehind {
+    if (layer == null) paneBox(GpColor.surface3, Color.Transparent, 8.dp) else paneBox(layer.copy(alpha = 0.2f), layer.copy(alpha = 0.4f), 8.dp)
+}
 
 /** Where a dragged target lands: an open chip in the accent. */
 @Composable

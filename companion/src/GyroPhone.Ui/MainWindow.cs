@@ -69,7 +69,7 @@ public sealed class MainWindow : Window
         // Sidebar
         var side = new DockPanel { LastChildFill = false };
         var sideBox = new Border { Padding = new Thickness(0, 14, 0, 12), BorderThickness = new Thickness(0, 0, 1, 0), Child = side };
-        sideBox.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+        sideBox.SetResourceReference(Border.BorderBrushProperty, "SideEdgeBrush");
         root.Children.Add(sideBox);
 
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14, 2, 0, 20) };
@@ -96,7 +96,7 @@ public sealed class MainWindow : Window
         Add(side, content, MainPage.Performance, "Performance", "\uE9D9", () => new PerformancePage(app, this, icon));
         Add(side, content, MainPage.App, "App", "", () => new AppPage(app));
 
-        Content = root;
+        Content = DialBackdrop.Behind(root);
         Go(_lastPage);
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -129,6 +129,7 @@ public sealed class MainWindow : Window
     private static TextBlock Brand()
     {
         var name = Parts.Text("GyroPhone", "PageTitle", 13);
+        name.FontWeight = FontWeights.Normal; // light is too thin this small
         name.VerticalAlignment = VerticalAlignment.Center;
         return name;
     }

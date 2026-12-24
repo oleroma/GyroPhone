@@ -139,7 +139,7 @@ internal fun Modifier.hudFrame(line: Color, fill: Color = Color.Transparent): Mo
 /** A small spaced caption. */
 @Composable
 internal fun HudTag(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Text(
-    text.uppercase(), modifier, color = color, fontSize = 10.sp, lineHeight = 12.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+    text, modifier, color = color, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.2.sp, fontWeight = FontWeight.Medium, maxLines = 1,
 )
 
 @Composable

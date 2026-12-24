@@ -1,6 +1,5 @@
 package com.oleroma.gyrophone.ui
 
-import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -31,25 +30,25 @@ import androidx.compose.ui.unit.sp
 /** GP's colours. Every text colour keeps at least 4.5:1 on every surface step. */
 internal object GpColor {
     /** Behind everything. */
-    val bg = Color(0xFF080B10)
+    val bg = Color(0xFF0D0F12)
     /** The dark of glass (GpGlass.kt). */
-    val glass = Color(0xFF070B11)
+    val glass = Color(0xFF121519)
     /** Panels. */
-    val surface1 = Color(0xFF0F151B)
+    val surface1 = Color(0xFF14181C)
     /** Raised: fields, menus, dialogs. */
-    val surface2 = Color(0xFF151D25)
+    val surface2 = Color(0xFF1B2025)
     /** Pressed, dragged, the off part of a track. */
-    val surface3 = Color(0xFF1E2832)
+    val surface3 = Color(0xFF262C32)
 
-    val text = Color(0xFFE2E8ED)
-    val textDim = Color(0xFF9AA9B6)
+    val text = Color(0xFFDDE1E5)
+    val textDim = Color(0xFF9CA5AD)
     /** Disabled text only. */
-    val textOff = Color(0xFF7F8E9B)
+    val textOff = Color(0xFF838C94)
 
     /** Panel edges and dividers. */
-    val hairline = Color(0xFF25313C)
+    val hairline = Color(0xFF23282D)
     /** The edge of something you can press, and corner brackets. */
-    val edge = Color(0xFF576A7A)
+    val edge = Color(0xFF4A5259)
 
     /** The person's accent colour ([setAccent]) as lines, icons and handles are drawn in it. Read while composing or drawing, it follows a change at once. */
     val accent: Color get() = tones.accent
@@ -92,8 +91,13 @@ internal fun accentTones(c: Color): AccentTones {
         a = Color((a.red * k).coerceAtMost(1f), (a.green * k).coerceAtMost(1f), (a.blue * k).coerceAtMost(1f))
     }
     while (a.luminance() < MIN_LUMINANCE) a = lerp(a, Color.White, 0.08f)
-    return AccentTones(a, lerp(a, Color.White, 0.6f), lerp(GpColor.surface1, a, 0.2f))
+    // A little of its own grey takes the glare off a pure colour on a dark screen.
+    val soft = lerp(a, a.luminance().let { l -> kotlin.math.sqrt(l) }.let { Color(it, it, it) }, SOFTEN)
+    return AccentTones(soft, lerp(soft, Color.White, 0.68f), lerp(GpColor.surface1, soft, 0.18f))
 }
+
+/** How much of its own grey an accent takes. */
+private const val SOFTEN = 0.16f
 
 /** 4.5:1 on the lightest surface text is put on. */
 private const val MIN_LUMINANCE = 0.24f
@@ -101,11 +105,11 @@ private const val MIN_LUMINANCE = 0.24f
 /** The theme's shapes by role. */
 internal object GpShape {
     /** Chips. */
-    val chip = CutCornerShape(topStart = 5.dp, bottomEnd = 5.dp)
-    /** Buttons and capsules: two opposite corners cut. */
-    val button = CutCornerShape(topStart = 7.dp, bottomEnd = 7.dp)
-    val panel = RoundedCornerShape(2.dp)
-    val dialog = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp)
+    val chip = RoundedCornerShape(8.dp)
+    /** Buttons and capsules. */
+    val button = RoundedCornerShape(10.dp)
+    val panel = RoundedCornerShape(14.dp)
+    val dialog = RoundedCornerShape(20.dp)
 }
 
 /** Spacing steps and sizes shared by every page. */
@@ -135,10 +139,10 @@ private fun sans(size: Float, line: Float, weight: FontWeight = FontWeight.Norma
 
 /** Text styles beyond Material's roles. */
 internal object GpText {
-    /** Tags, headers and units: draw the text in capitals ([GpTag]). */
-    val tag = sans(11f, 16f, FontWeight.SemiBold, 1.3f)
+    /** Section names, tags and units ([GpTag]). */
+    val tag = sans(12f, 16f, FontWeight.Medium, 0.2f)
     /** A page's name. */
-    val page = sans(17f, 22f, FontWeight.Light, 3.2f)
+    val page = sans(19f, 24f, FontWeight.Normal, 0.1f)
     /** A setting's value beside its name. */
     val value = TextStyle(fontFamily = GP_MONO, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
 }

@@ -218,7 +218,6 @@ private fun TryStage(what: TryWhat, look: ShownLook, label: String, live: TryLiv
                     }
                     y += gap
                 }
-                brackets(if (live.pressed || live.running) accent else colors.outline, 12.dp)
             }
             .pointerInput(live, side) {
                 val stick = what.axes.takeIf { it.size >= 2 && what.control.kind == TouchKind.STICK }
@@ -288,7 +287,7 @@ private fun PhysicalCopy(what: TryWhat, label: String, live: TryLive, widthDp: F
             val on = live.running && live.run.pressed() || live.now.isNotEmpty()
             val line = if (on) accent else colors.outline
             if (!stick) {
-                cutBox(if (on) accent.copy(alpha = 0.22f) else colors.surfaceContainerHigh, line, 10.dp)
+                paneBox(if (on) accent.copy(alpha = 0.22f) else colors.surfaceContainerHigh, line, 10.dp)
                 return@drawBehind
             }
             val r = size.minDimension / 2
@@ -348,8 +347,8 @@ private fun TryChip(t: OutputTarget, level: Float?) {
     val on = level != null
     Box(
         Modifier.height(26.dp).drawBehind {
-            cutBox(if (on) accent.copy(alpha = 0.12f) else Color.Transparent, if (on) accent else colors.outlineVariant, 5.dp)
-            if (level != null) clipRect(right = size.width * level.coerceIn(0f, 1f)) { cutBox(accent.copy(alpha = 0.26f), Color.Transparent, 5.dp) }
+            paneBox(if (on) accent.copy(alpha = 0.12f) else Color.Transparent, if (on) accent else colors.outlineVariant, 5.dp)
+            if (level != null) clipRect(right = size.width * level.coerceIn(0f, 1f)) { paneBox(accent.copy(alpha = 0.26f), Color.Transparent, 5.dp) }
         }.padding(horizontal = 9.dp),
         contentAlignment = Alignment.Center,
     ) {

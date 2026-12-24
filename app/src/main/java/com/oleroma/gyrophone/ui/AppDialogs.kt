@@ -99,7 +99,6 @@ internal fun AlertDialog(
         CompositionLocalProvider(LocalContentColor provides GpColor.text) {
             icon?.invoke()
             if (title != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GpTick(height = 14.dp)
                 ProvideTextStyle(MaterialTheme.typography.titleMedium, title)
             }
             if (text != null) Box(Modifier.weight(1f, fill = false).padding(top = GpDim.gapL)) {
@@ -122,4 +121,4 @@ private val DIALOG_MAX = 560.dp
 
 /** What floats over a page: raised, with a stronger edge, two corners cut. */
 internal fun Modifier.dialogPanel(): Modifier =
-    clip(GpShape.dialog).gpPanelGlass(12.dp, solid = true)
+    clip(GpShape.dialog).gpPanelGlass(20.dp, solid = true)

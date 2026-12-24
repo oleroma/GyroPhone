@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +40,7 @@ import androidx.compose.ui.unit.dp
 internal val MENU_PILL_HEIGHT = 40.dp
 
 /** The menu itself, and the menus it opens. */
-internal val MENU_SHAPE = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp)
+internal val MENU_SHAPE = RoundedCornerShape(14.dp)
 
 /** What a menu pill looks like: [tint] for what acts on the marked controls, else lit in the accent when [on]. */
 internal fun Modifier.hudPill(on: Boolean, tint: Color? = null): Modifier = gpGlass(GpShape.button, on, accent = tint).clip(GpShape.button)

@@ -90,6 +90,6 @@ internal fun backdropChildren(runtime: GamepadRuntime, profile: Profile): ChildI
 /** The Backdrop switch of a workspace or the Defaults ([level]). */
 @Composable
 internal fun BackdropRow(runtime: GamepadRuntime, level: WorkspaceLevel) = OverrideSwitch(
-    "Backdrop", "Light and the rings of an instrument behind the controls. It is drawn once, so it costs nothing while you play.",
+    "Backdrop", "A soft light, and shade under the sticks and wheels. It is drawn once, so it costs nothing while you play.",
     level.ws.backdrop ?: level.backdropAbove, level.ws.backdrop != null, { level.edit { it.copy(backdrop = null) } }, children = level.backdropKids,
 ) { on -> level.edit { it.copy(backdrop = on) } }

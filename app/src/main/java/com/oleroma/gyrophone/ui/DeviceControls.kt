@@ -528,7 +528,7 @@ internal fun <T> DeviceSwitch(items: List<T>, selected: T, label: (T) -> String,
             val on = it == selected
             Row(
                 Modifier
-                    .then(if (on) Modifier.gpGlass(GpShape.chip, true, arc = false) else Modifier)
+                    .then(if (on) Modifier.gpGlass(GpShape.chip, true) else Modifier)
                     .clickable { onPick(it) }
                     .heightIn(min = 40.dp)
                     .padding(horizontal = 6.dp),

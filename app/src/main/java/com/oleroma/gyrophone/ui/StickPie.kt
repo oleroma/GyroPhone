@@ -134,15 +134,9 @@ private fun DrawScope.stickScope(t: StickTuning, only: Direction?, at: Offset?) 
         val border = if (only == null || only == d) accent.copy(alpha = 0.45f) else line.copy(alpha = 0.35f)
         for (a in listOf(from, from + w)) drawLine(border, c + polar(a, inner), c + polar(a, outer), hair.width)
     }
-    // Ticks round the rim, longer on the four ways.
-    for (i in 0 until TICKS) {
-        val long = i % (TICKS / 4) == 0
-        val a = i * 360f / TICKS
-        drawLine(line.copy(alpha = if (long) 1f else 0.6f), c + polar(a, r + 2.dp.toPx()), c + polar(a, r + (if (long) 7 else 4).dp.toPx()), hair.width)
-    }
     // Past the outer edge: all the way, whichever way.
     if (t.outer < 1f) drawCircle(line.copy(alpha = 0.22f), (r + outer) / 2f, c, style = Stroke(r - outer))
-    drawCircle(line, r, c, style = hair)
+    drawCircle(line.copy(alpha = 0.6f), r, c, style = hair)
     drawCircle(accent.copy(alpha = 0.8f), outer, c, style = hair)
     drawCircle(
         GpColor.text.copy(alpha = 0.7f), r * (t.inner + t.outerRing * (t.outer - t.inner)), c,
@@ -172,9 +166,8 @@ private fun DrawScope.stickScope(t: StickTuning, only: Direction?, at: Offset?) 
     drawCircle(dot, 4.dp.toPx(), p)
 }
 
-/** The scope's circle in its box: the ticks stand round it. */
+/** The scope's circle in its box. */
 private const val SCOPE = 0.9f
-private const val TICKS = 36
 private const val HALF_ROOT = 0.70710677f
 
 /**

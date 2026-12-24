@@ -21,7 +21,7 @@ internal static class Parts
         var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
         if (style is "Caps" or "PageTitle")
         {
-            t.Text = Spaced(text);
+            t.Text = Spaced(text, style == "PageTitle" ? WideGap : Gap);
             AutomationProperties.SetName(t, text); // a screen reader would spell the spaced letters out
         }
         if (style != null) t.Style = Style(style);
@@ -30,12 +30,12 @@ internal static class Parts
         return t;
     }
 
-    /// <summary>Capitals with a hair space after each letter: WPF has no letter spacing.</summary>
-    private static string Spaced(string text)
-    {
-        const char hair = '\u200A';
-        return string.Join(hair, text.ToUpperInvariant().ToCharArray()).Replace($"{hair} {hair}", $" {hair} ", StringComparison.Ordinal);
-    }
+    /// <summary>Between the letters of a tag, and of a page's name: hair spaces.</summary>
+    private const string Gap = "\u200A", WideGap = "\u200A\u200A\u200A";
+
+    /// <summary>Capitals with a <paramref name="gap"/> after each letter: WPF has no letter spacing.</summary>
+    private static string Spaced(string text, string gap = Gap) =>
+        string.Join(gap, text.ToUpperInvariant().ToCharArray()).Replace($"{gap} {gap}", $" {gap} ", StringComparison.Ordinal);
 
     /// <summary>Shows <paramref name="text"/> in a tag made with the style Caps.</summary>
     public static void SetTag(TextBlock tag, string text)
@@ -46,10 +46,24 @@ internal static class Parts
         AutomationProperties.SetName(tag, text);
     }
 
-    /// <summary>A page's name with a hairline to the edge.</summary>
-    public static Grid PageTitle(string name) => Heading(Text(name, "PageTitle"), 14, new Thickness(0, 0, 0, 18));
+    /// <summary>A page's name, over a line that goes out toward its end.</summary>
+    public static StackPanel PageTitle(string name)
+    {
+        var line = Rule();
+        line.Margin = new Thickness(0, 10, 0, 0);
+        var title = Column(Text(name, "PageTitle"), line);
+        title.Margin = new Thickness(0, 0, 0, 18);
+        return title;
+    }
 
-    /// <summary>An accent tick, <paramref name="text"/>, and a hairline to the end.</summary>
+    private static Border Rule()
+    {
+        var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center };
+        line.SetResourceReference(Border.BackgroundProperty, "RuleBrush");
+        return line;
+    }
+
+    /// <summary>An accent tick, <paramref name="text"/>, and a line that goes out toward the end.</summary>
     private static Grid Heading(TextBlock text, double tickHeight, Thickness margin)
     {
         var g = new Grid { Margin = margin };
@@ -63,8 +77,7 @@ internal static class Parts
         text.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(text, 1);
         g.Children.Add(text);
-        var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center };
-        line.SetResourceReference(Border.BackgroundProperty, "LineBrush");
+        var line = Rule();
         Grid.SetColumn(line, 2);
         g.Children.Add(line);
         return g;
@@ -557,7 +570,7 @@ internal sealed class ButtonPick
         DockPanel.SetDock(top, Dock.Top);
         dock.Children.Add(top);
         dock.Children.Add(scroll);
-        w.Content = dock;
+        w.Content = DialBackdrop.Behind(dock);
         w.ShowDialog();
     }
 }

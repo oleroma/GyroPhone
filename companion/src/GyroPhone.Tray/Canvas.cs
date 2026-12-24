@@ -39,6 +39,11 @@ internal interface ICanvas
     /// <summary>A polygon filled from colour <paramref name="ca"/> at <paramref name="a"/> to <paramref name="cb"/> at <paramref name="b"/>, even across that way and past both ends.</summary>
     void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb);
     /// <summary>
+    /// A polygon filled by its distance from <paramref name="middle"/>, of <paramref name="r"/>: <paramref name="ca"/> up to
+    /// <paramref name="from"/>, <paramref name="cb"/> at <paramref name="mid"/>, <paramref name="cc"/> from 1 on.
+    /// </summary>
+    void FillRadial(PointF[] points, PointF middle, float r, Color ca, Color cb, Color cc, float from, float mid);
+    /// <summary>
     /// A picture of <paramref name="w"/> × <paramref name="h"/> premultiplied BGRA pixels (rows top down) scaled
     /// smoothly into <paramref name="dest"/>. The canvas keeps its own copy for each <paramref name="pixels"/> array
     /// and copies the pixels again only when <paramref name="stamp"/> changes.
@@ -194,6 +199,25 @@ internal sealed class GdiCanvas : ICanvas
         using var brush = new LinearGradientBrush(new PointF(a.X + dx * min, a.Y + dy * min), new PointF(a.X + dx * max, a.Y + dy * max), ca, cb)
         {
             InterpolationColors = new ColorBlend { Colors = [ca, ca, cb, cb], Positions = [0f, -min / (max - min), (1f - min) / (max - min), 1f] },
+        };
+        _g.FillPolygon(brush, points);
+    }
+
+    public void FillRadial(PointF[] points, PointF middle, float r, Color ca, Color cb, Color cc, float from, float mid)
+    {
+        if (points.Length < 3 || ca.A == 0 && cb.A == 0 && cc.A == 0) return;
+        // GDI+ paints nothing outside the gradient's circle: made to reach past every point, the last colour held from r on.
+        float reach = Math.Max(r, 1f);
+        foreach (var p in points) reach = Math.Max(reach, MathF.Sqrt((p.X - middle.X) * (p.X - middle.X) + (p.Y - middle.Y) * (p.Y - middle.Y)));
+        reach = reach * 1.05f + 1f;
+        float k = Math.Max(r, 0.01f) / reach;
+        using var path = new GraphicsPath();
+        path.AddEllipse(middle.X - reach, middle.Y - reach, 2 * reach, 2 * reach);
+        using var brush = new PathGradientBrush(path)
+        {
+            CenterPoint = middle,
+            // From the circle (0) in to its middle (1).
+            InterpolationColors = new ColorBlend { Colors = [cc, cc, cb, ca, ca], Positions = [0f, 1f - k, 1f - mid * k, 1f - from * k, 1f] },
         };
         _g.FillPolygon(brush, points);
     }
