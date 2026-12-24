@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -261,13 +262,16 @@ internal fun CapsuleRow(
         onError = { note(context, it) },
     )
     if (adding) {
+        val screen = LocalConfiguration.current
+        // Sideways, whichever way the phone is held now: a wheel of slots is laid out round for this screen.
+        val wide = maxOf(screen.screenWidthDp, screen.screenHeightDp).toFloat() / minOf(screen.screenWidthDp, screen.screenHeightDp)
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("Add workspace") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     AddWorkspaceChoices(
-                        remember { newWorkspaces(profile.workspaces.size) },
+                        remember { newWorkspaces(profile.workspaces.size, wide) },
                         onPick = { w ->
                             adding = false
                             runtime.editActiveProfile { WorkspaceEdits.add(it, w, at = 0).first }
@@ -306,11 +310,9 @@ private fun CapsuleChip(
 ) {
     val tap by rememberUpdatedState(onTap)
     Surface(
-        modifier = modifier.pointerInput(Unit) { detectTapGestures(onTap = { tap() }) },
+        modifier = modifier.pointerInput(Unit) { detectTapGestures(onTap = { tap() }) }.gpGlass(GpShape.button, selected, accent = mark.takeIf { selected }),
         shape = GpShape.button,
-        // A little of the pad shows through.
-        color = if (selected) GpColor.accentFill else GpColor.surface1.copy(alpha = 0.9f),
-        border = BorderStroke(if (selected) 1.5.dp else GpDim.hairline, if (selected) mark ?: GpColor.accent else GpColor.edge),
+        color = Color.Transparent,
     ) {
         if (icons) {
             Row(

@@ -1,6 +1,8 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -196,28 +198,35 @@ private fun HandleTrack(
         val lo = if (xs.size == 1) radius else xs.min()
         val hi = xs.max()
         // The scale: a mark each tenth, longer at the ends and the middle, lit up to the value.
-        val top = y + 7.dp.toPx()
+        val top = y + 11.dp.toPx()
         for (k in 0..SCALE_MARKS) {
             val x = radius + usable * k / SCALE_MARKS
             val len = if (k % (SCALE_MARKS / 2) == 0) 6.dp.toPx() else 3.dp.toPx()
             drawLine(if (x in lo..hi) active.copy(alpha = 0.6f) else GpColor.edge, Offset(x, top), Offset(x, top + len), line)
         }
-        val hw = 4.dp.toPx()
-        val hh = 18.dp.toPx()
+        val hh = 16.dp.toPx()
+        val hw = hh
         // The track stops short of a handle on both sides.
-        val gap = hw / 2 + 3.dp.toPx()
+        val gap = hw / 2 + 2.dp.toPx()
         fun track(color: Color, from: Float, to: Float, h: Float) {
             if (to > from) drawRect(color, Offset(from, y - h / 2), Size(to - from, h))
         }
         if (xs.size > 1) track(GpColor.edge, radius, lo - gap, line)
         track(GpColor.edge, hi + gap, size.width - radius, line)
-        track(active, if (xs.size > 1) lo + gap else lo, hi - gap, 2.dp.toPx())
-        for (x in xs) drawRect(active, Offset(x - hw / 2, y - hh / 2), Size(hw, hh))
+        val start = if (xs.size > 1) lo + gap else lo
+        val end = hi - gap
+        // The light gathers toward the handle.
+        if (end > start) {
+            val far = if (xs.size > 1) 0.9f else 0.25f
+            drawRect(Brush.horizontalGradient(listOf(active.copy(alpha = 0.10f * far), active.copy(alpha = 0.22f)), start, end), Offset(start, y - 4.dp.toPx()), Size(end - start, 8.dp.toPx()))
+            drawRect(Brush.horizontalGradient(listOf(active.copy(alpha = far), active), start, end), Offset(start, y - line), Size(end - start, 2 * line))
+        }
+        for (x in xs) hub(Offset(x, y), hh / 2, if (enabled) lerp(active, Color.White, 0.25f) else active)
     }
 }
 
 /** From the slider's edge to its track, so the handle at an end stays inside. */
-private val HANDLE_MARGIN = 6.dp
+private val HANDLE_MARGIN = 9.dp
 /** Parts of a slider's scale. */
 private const val SCALE_MARKS = 10
 

@@ -178,6 +178,7 @@ import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
 import com.oleroma.gyrophone.core.model.TouchLayer
 import com.oleroma.gyrophone.core.model.TouchShape
+import com.oleroma.gyrophone.core.model.backdropAt
 import com.oleroma.gyrophone.core.model.Workspace
 import com.oleroma.gyrophone.core.model.WorkspaceDefaults
 import com.oleroma.gyrophone.core.model.WorkspaceMappings
@@ -1949,6 +1950,8 @@ fun PadScreen(
             remember(area, pxPerMm) { ThumbReach(area, pxPerMm) }
         } else null
         Box(Modifier.fillMaxSize().then(touchModifier)) {
+            // The displays' layer lies under this one and paints the background itself.
+            if (shown.backdropAt(shownIndex)) PadBackdrop(ws.touchControls, portrait, GpColor.accent, Modifier.fillMaxSize(), over = displays.isNotEmpty() || edgeShown)
             if (reach != null && reachOn) ReachLayer(reach)
             if (editing && snapMode == EditSnap.GRID) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -2030,6 +2033,7 @@ fun PadScreen(
                     knob = { stickPos[c.id] ?: Offset.Zero },
                     knobRadiusPx = r * 0.6f,
                     spot = { pressSpots[c.id]?.let { it - Offset(ctr.x - r, ctr.y - rh) } },
+                    visible = !covered && !hidden,
                     modifier = Modifier
                         .offset { look.outside.toPx().let { o -> IntOffset((ctr.x - r - o).roundToInt(), (ctr.y - rh - o).roundToInt()) } }
                         // A control may be larger than the screen: measured unbounded from its top left,
@@ -3381,7 +3385,7 @@ fun PadScreen(
         }
         // Open action wheels, over what they cover.
         if (!editing && !covered && !hidden && ws.touchControls.any { it.slide == SlideMode.WHEEL }) {
-            val marks = remember(ws.touchControls, ws.look, shown.defaults.look, controlMappings) {
+            val marks = remember(ws.touchControls, ws.look, shown.defaults.look, controlMappings, GpColor.accent) {
                 val base = ws.look.over(shown.defaults.look).over(ButtonLook.BUILT_IN)
                 wheelMarks(ws.touchControls, { controlMappings[it].orEmpty() }) { id -> ws.touchControls.first { it.id == id }.look.over(base) }
             }
@@ -3864,7 +3868,7 @@ private fun fadeAlpha(c: TouchControl, ws: Workspace, touched: () -> Boolean): S
 }
 
 /** The pad's background (the gyro displays' layer paints it too: [GyroDisplaysLayer]). */
-val PAD_BACKGROUND = Color(0xFF101318)
+val PAD_BACKGROUND = Color(0xFF090C11)
 
 /**
  * The first-start card of a new install: the three steps to play, the Connection page one tap

@@ -83,7 +83,7 @@ internal sealed class FlatCanvas : ICanvas
 
     public void Pop() => throw new NotSupportedException("pop");
 
-    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v) => throw new NotSupportedException("text");
+    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v, bool mono = false) => throw new NotSupportedException("text");
 
-    public SizeF MeasureText(string text, float px, bool bold) => throw new NotSupportedException("text");
+    public SizeF MeasureText(string text, float px, bool bold, bool mono = false) => throw new NotSupportedException("text");
 }

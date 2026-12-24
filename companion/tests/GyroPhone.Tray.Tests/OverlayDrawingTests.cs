@@ -66,15 +66,65 @@ public sealed class OverlayDrawingTests
         }
         string rest = Picture(1000, false);
         Assert.False(scene.Animating);
-        string held = Picture(1016, true);
-        Assert.NotEqual(rest, held);
-        Assert.False(scene.Animating); // a held control costs no pictures of its own
-        Assert.Equal(held, Picture(5000, true));
+        string pressed = Picture(1016, true);
+        Assert.NotEqual(rest, pressed);
+        Assert.True(scene.Animating); // its effect runs
+        string held = Picture(1016 + 260, true);
+        Assert.NotEqual(pressed, held);
+        Assert.False(scene.Animating); // then a held control costs no pictures of its own
+        // Not drawn while it was held: the fade still starts at the lift.
+        Assert.NotEqual(rest, Picture(5000, false));
+        Assert.True(scene.Animating);
         string fading = Picture(5100, false);
         Assert.True(scene.Animating);
         Assert.True(fading != held && fading != rest);
         Assert.Equal(rest, Picture(5000 + 260, false));
         Assert.False(scene.Animating);
+    }
+
+    /// <summary>Every press effect that runs draws its way there, ends after the press time and asks for no more pictures.</summary>
+    [Theory]
+    [InlineData(PressEffect.Ripple)]
+    [InlineData(PressEffect.Pulse)]
+    [InlineData(PressEffect.FillUp)]
+    [InlineData(PressEffect.Sweep)]
+    [InlineData(PressEffect.Flash)]
+    [InlineData(PressEffect.Scan)]
+    [InlineData(PressEffect.LockOn)]
+    [InlineData(PressEffect.Charge)]
+    public void APressEffectRunsOnce(PressEffect effect)
+    {
+        var (scene, settings) = Scene.All["phone-looks"]();
+        scene.Layout = scene.Layout! with { Controls = [new(OverlayControlKind.Button, false, 0.5f, 0.5f, 0.1f, 0.2f, 1f, "A") { Skin = new(TouchShape.Chamfer, 0, new() { Press = effect, PressMs = 200 }) }] };
+        var seen = new List<string>();
+        foreach (int at in (ReadOnlySpan<int>)[0, 100, 150, 200, 300, 1000])
+        {
+            scene.NowTicks = 1000 + at;
+            scene.Frame.Pressed[0] = (byte)(at is >= 100 ? 1 : 0);
+            var canvas = new RecordingCanvas();
+            OverlayRenderer.Draw(canvas, WindowSize, scene, settings);
+            Assert.DoesNotContain("NaN", canvas.Transcript, StringComparison.Ordinal);
+            Assert.Equal(at is 100 or 150 or 200, scene.Animating);
+            seen.Add(canvas.Transcript);
+        }
+        Assert.True(seen.Distinct().Count() >= 4); // a Pulse starts as it ends: with no ring
+        Assert.Equal(seen[4], seen[5]);
+    }
+
+    /// <summary>A layout with sizes no pad has (nothing wide, huge, a hundredth of a pixel to the dp) still draws, soon.</summary>
+    [Theory]
+    [InlineData(0f, 0f, 2.75f)]
+    [InlineData(8f, 8f, 0.01f)]
+    [InlineData(0.001f, 8f, 655f)]
+    public void ABrokenLayoutStillDraws(float w, float h, float dp)
+    {
+        var (scene, settings) = Scene.All["phone-looks-held"]();
+        var l = scene.Layout!;
+        scene.Layout = l with { Dp = dp, WidthPx = 65535, HeightPx = 65535, Controls = [.. l.Controls.Select(c => c with { W = w, H = h })] };
+        var canvas = new RecordingCanvas();
+        OverlayRenderer.Draw(canvas, WindowSize, scene, settings);
+        Assert.DoesNotContain("NaN", canvas.Transcript, StringComparison.Ordinal);
+        Assert.True(canvas.Transcript.Length < 50_000_000);
     }
 
     /// <summary>Each call's name, colours and number of points, without where it draws.</summary>

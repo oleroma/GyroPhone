@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.sp
 /** GP's colours. Every text colour keeps at least 4.5:1 on every surface step. */
 internal object GpColor {
     /** Behind everything. */
-    val bg = Color(0xFF0A0E13)
+    val bg = Color(0xFF080B10)
+    /** The dark of glass (GpGlass.kt). */
+    val glass = Color(0xFF070B11)
     /** Panels. */
     val surface1 = Color(0xFF0F151B)
     /** Raised: fields, menus, dialogs. */
@@ -78,10 +80,17 @@ internal data class AccentTones(val accent: Color, val text: Color, val fill: Co
 
 /**
  * [c]'s tones: made lighter until it reads on GP's dark surfaces ([MIN_LUMINANCE]), so any colour can
- * be picked, a deep blue or red included.
+ * be picked, a deep blue or red included. First as bright as its own hue goes, so a dark red stays red;
+ * only then toward white.
  */
 internal fun accentTones(c: Color): AccentTones {
     var a = c.copy(alpha = 1f)
+    while (a.luminance() < MIN_LUMINANCE) {
+        val top = maxOf(a.red, a.green, a.blue)
+        if (top <= 0f || top >= 0.999f) break
+        val k = minOf(1.08f, 1f / top)
+        a = Color((a.red * k).coerceAtMost(1f), (a.green * k).coerceAtMost(1f), (a.blue * k).coerceAtMost(1f))
+    }
     while (a.luminance() < MIN_LUMINANCE) a = lerp(a, Color.White, 0.08f)
     return AccentTones(a, lerp(a, Color.White, 0.6f), lerp(GpColor.surface1, a, 0.2f))
 }
@@ -91,10 +100,10 @@ private const val MIN_LUMINANCE = 0.24f
 
 /** The theme's shapes by role. */
 internal object GpShape {
-    /** Chips, fields, tracks. */
-    val chip = RoundedCornerShape(2.dp)
+    /** Chips. */
+    val chip = CutCornerShape(topStart = 5.dp, bottomEnd = 5.dp)
     /** Buttons and capsules: two opposite corners cut. */
-    val button = CutCornerShape(topStart = 6.dp, bottomEnd = 6.dp)
+    val button = CutCornerShape(topStart = 7.dp, bottomEnd = 7.dp)
     val panel = RoundedCornerShape(2.dp)
     val dialog = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp)
 }
@@ -129,7 +138,7 @@ internal object GpText {
     /** Tags, headers and units: draw the text in capitals ([GpTag]). */
     val tag = sans(11f, 16f, FontWeight.SemiBold, 1.3f)
     /** A page's name. */
-    val page = sans(13f, 18f, FontWeight.SemiBold, 1.8f)
+    val page = sans(17f, 22f, FontWeight.Light, 3.2f)
     /** A setting's value beside its name. */
     val value = TextStyle(fontFamily = GP_MONO, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
 }

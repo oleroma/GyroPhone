@@ -87,8 +87,8 @@ internal sealed class RecordingCanvas : ICanvas
     public void PushClipRect(RectangleF r) => Line(nameof(PushClipRect), r);
     public void PushTransform(Matrix3x2 m) => Line(nameof(PushTransform), m);
     public void Pop() => Line(nameof(Pop));
-    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v) => Line(nameof(DrawText), text, px, bold, color, r, h, v);
+    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v, bool mono = false) => Line(nameof(DrawText), text, px, bold, color, r, h, mono ? $"{v} mono" : v);
 
     /// <summary>A fixed width per letter, so the layout around text doesn't depend on fonts.</summary>
-    public SizeF MeasureText(string text, float px, bool bold) => new(text.Length * px * (bold ? 0.6f : 0.55f), px * 1.2f);
+    public SizeF MeasureText(string text, float px, bool bold, bool mono = false) => new(text.Length * px * (bold ? 0.6f : 0.55f), px * 1.2f);
 }

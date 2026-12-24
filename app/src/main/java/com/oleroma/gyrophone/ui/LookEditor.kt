@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +61,7 @@ import com.oleroma.gyrophone.core.model.SliderFill
 import com.oleroma.gyrophone.core.model.SliderHandle
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
+import com.oleroma.gyrophone.core.model.ShapeOutline
 import com.oleroma.gyrophone.core.model.TouchShape
 import kotlin.math.max
 import kotlin.math.min
@@ -104,7 +106,8 @@ internal fun LookEditor(level: LookLevel, first: Int = 0) {
     val rows = LookRows(level) { live = it }
     if (searching) LookPart.entries.forEach { rows.Part(it) }
     else {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Row(Modifier.fillMaxWidth().moreFade(scroll).horizontalScroll(scroll)) {
             for (p in LookPart.entries) GpTab(p.label, p == part, { part = p })
         }
         rows.Part(part)
@@ -120,12 +123,8 @@ internal fun LookEditor(level: LookLevel, first: Int = 0) {
 @Composable
 private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, accent: Color) {
     val shown = remember(look, action, accent) { ShownLook(look, action, accent) }
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp).height(SAMPLE_DP.dp).gpPanel(),
-        horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (c in if (sample == null) SAMPLES else listOf(sample)) SampleControl(c, shown)
+    val controls = @Composable { for (c in if (sample == null) SAMPLES else listOf(sample)) SampleControl(c, shown) }
+    val slider = @Composable {
         val moved = remember { mutableStateOf(0.62f) }
         Canvas(
             Modifier.size(150.dp, 44.dp).pointerInput(Unit) {
@@ -145,6 +144,18 @@ private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, a
             sliderSample(mk, FingerAxis.X, moved.value, accent)
             ControlPainter(look.copy(fill = LookFill.NONE, depth = LookDepth.FLAT, glow = 0f), TouchShape.SQUARE, 0, size, density, action, accent)
                 .draw(this, ControlState(null), PressTimes(), 0L)
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp).gpPanel()) {
+        // The three samples and the slider don't fit beside each other on a narrow screen: the slider goes under them.
+        val stacked = sample == null && maxWidth < SAMPLES_WIDE
+        val gap = Arrangement.spacedBy(if (stacked) 8.dp else 20.dp, Alignment.CenterHorizontally)
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth().height(SAMPLE_DP.dp), gap, Alignment.CenterVertically) {
+                controls()
+                if (!stacked) slider()
+            }
+            if (stacked) Box(Modifier.padding(bottom = 12.dp)) { slider() }
         }
     }
 }
@@ -252,7 +263,7 @@ private class LookRows(private val level: LookLevel, private val live: (ButtonLo
         when (eff.tint) {
             LookTint.OWN -> ColourRow("Colour", eff.color, LookField.COLOR, null) { c -> set { it.copy(tint = LookTint.OWN, color = c) } }
             LookTint.ACTION -> Hint("Each control takes the colour of what it sends: A green, B red, X blue, Y yellow, and one for keys, mouse, gyro and layers.")
-            else -> Hint("The app's accent colour: App, Accent colour.")
+            else -> Hint("The workspace's Colour, or without one the app's: App, Colour.")
         }
         ColourRow("Second colour", eff.color2, LookField.COLOR2, "a darker shade") { c -> set { it.copy(color2 = c) } }
     }
@@ -399,28 +410,39 @@ internal fun ShapePicker(control: TouchControl, onControlChange: (TouchControl) 
                 Box(
                     Modifier
                         .size(52.dp, GpDim.touch)
-                        .clickable(role = Role.RadioButton) { onControlChange(current.copy(shape = s)) }
+                        .clickable(role = Role.RadioButton) { onControlChange(current.shaped(s)) }
                         .semantics { contentDescription = s.label; selected = on }
-                        .border(1.dp, if (on) GpColor.accent else GpColor.hairline, GpShape.chip),
+                        .gpGlass(GpShape.chip, on),
                     contentAlignment = Alignment.Center,
                 ) {
                     Canvas(Modifier.size(if (s == TouchShape.CIRCLE) 26.dp else 32.dp, 26.dp)) {
                         val p = controlPath(s, if (on) control.turn else 0, 0.12f, androidx.compose.ui.geometry.Rect(Offset.Zero, size))
-                        if (on) drawPath(p, GpColor.accentFill)
-                        drawPath(p, if (on) GpColor.accent else GpColor.textDim, style = Stroke(1.5f.dp.toPx()))
+                        drawPath(p, if (on) GpColor.accentText else GpColor.textDim, style = Stroke(1.5f.dp.toPx()))
                     }
                 }
             }
         }
         if (control.shape.turns) Row(verticalAlignment = Alignment.CenterVertically) {
             Text(control.shape.label, Modifier.width(96.dp), style = MaterialTheme.typography.bodyMedium, color = GpColor.textDim)
-            TextButton(onClick = { onControlChange(current.copy(turn = (current.turn + 1).mod(QUARTERS))) }) { Text("↻ Turn 90°") }
+            TextButton(onClick = { onControlChange(current.turned()) }) { Text("↻ Turn 90°") }
         }
     }
 }
 
 private const val QUARTERS = 4
+
+/** In shape [s]; a wheel slot takes the proportions four of them close a circle with. */
+private fun TouchControl.shaped(s: TouchShape): TouchControl =
+    if (s == TouchShape.SEGMENT && shape != s) copy(shape = s, aspect = ShapeOutline.SEGMENT_ASPECT, turn = 0) else copy(shape = s)
+
+/** Turned a quarter; a wheel slot lies down or stands up with it. */
+private fun TouchControl.turned(): TouchControl {
+    val next = copy(turn = (turn + 1).mod(QUARTERS))
+    return if (shape == TouchShape.SEGMENT) next.copy(size = size * aspect, portrait = portrait?.let { it.copy(size = it.size * aspect) }, aspect = 1 / aspect) else next
+}
 private const val SAMPLE_DP = 124
+/** From this width all the samples stand in one row. */
+private val SAMPLES_WIDE = 500.dp
 private const val SAMPLE_SIZE_DP = 64f
 private const val SAMPLE_WIDE_DP = 120f
 

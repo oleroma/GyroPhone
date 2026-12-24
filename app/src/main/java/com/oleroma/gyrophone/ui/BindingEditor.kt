@@ -656,9 +656,8 @@ private fun TargetCell(target: OutputTarget, mapped: Boolean, onClick: () -> Uni
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
+            .gpGlass(shape, mapped, arc = false)
             .clip(shape)
-            .background(if (mapped) GpColor.accentFill else GpColor.surface2)
-            .border(GpDim.hairline, if (mapped) GpColor.accent else GpColor.hairline, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.Center,

@@ -105,11 +105,11 @@ private fun DrawScope.touchpad(color: Color, moves: Boolean) {
 /** What "+" offers: a name, one line on it and the workspace it adds. */
 internal class NewWorkspace(val name: String, val note: String, val workspace: Workspace)
 
-/** The workspaces "+" offers with [count] there already. */
-internal fun newWorkspaces(count: Int): List<NewWorkspace> = listOf(
+/** The workspaces "+" offers with [count] there already, on a pad [wide] times as wide as high. */
+internal fun newWorkspaces(count: Int, wide: Float = SCREEN_RATIO): List<NewWorkspace> = listOf(
     NewWorkspace("Blank", "Nothing on it yet", BuiltinProfiles.blankWorkspace("Workspace ${count + 1}")),
     NewWorkspace("Windows touchpad", "The whole screen", BuiltinProfiles.touchpadWorkspace()),
-) + BuiltinProfiles.presets.map { w -> NewWorkspace(w.name, "${w.touchControls.count { it.kind != TouchKind.FULLSCREEN }} controls", w) }
+) + BuiltinProfiles.addable(wide).map { w -> NewWorkspace(w.name, "${w.touchControls.count { it.kind != TouchKind.FULLSCREEN }} controls", w) }
 
 private val TILE_WIDTH = 156.dp
 
@@ -121,7 +121,7 @@ internal fun AddWorkspaceChoices(choices: List<NewWorkspace>, onPick: (Workspace
         Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GpDim.gap), verticalArrangement = Arrangement.spacedBy(GpDim.gap),
     ) {
         for (c in choices) Column(
-            Modifier.width(TILE_WIDTH).clip(GpShape.button).background(GpColor.surface1).border(GpDim.hairline, GpColor.edge, GpShape.button)
+            Modifier.width(TILE_WIDTH).gpGlass(GpShape.button).clip(GpShape.button)
                 .clickable(role = Role.Button) { onPick(c.workspace) }.padding(10.dp),
         ) {
             PadMiniature(c.workspace, Modifier.fillMaxWidth().padding(bottom = 6.dp))

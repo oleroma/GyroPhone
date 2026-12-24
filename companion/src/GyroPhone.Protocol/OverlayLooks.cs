@@ -131,7 +131,7 @@ public static class OverlayLooks
             FillAngle = Le.U16(b, 16),
             OutlineWidth = b[18] / 20f,
             PressMs = Math.Max(1, (int)b[19]) * 10,
-            LabelScale = b[20] / 100f,
+            LabelScale = Math.Max(b[20] / 100f, 0.1f),
             Main = colors[0], Second = colors[1], OutlineColor = colors[2], PressColor = colors[3],
             LabelColor = colors[4], SliderColor = colors[5], SliderColor2 = colors[6],
         };

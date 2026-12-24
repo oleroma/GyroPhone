@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.HorizontalDivider
@@ -161,7 +162,7 @@ internal fun SettingsSearchField(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     Row(
-        modifier.fillMaxWidth().height(40.dp).background(GpColor.surface1, GpShape.chip).border(GpDim.hairline, GpColor.edge, GpShape.chip),
+        modifier.fillMaxWidth().height(40.dp).gpGlass(GpShape.chip),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.padding(horizontal = 12.dp).size(14.dp)) {
@@ -292,7 +293,7 @@ internal fun SettingsDialog(
     content: @Composable ColumnScope.(searching: Boolean) -> Unit,
 ) {
     FullScreenDialog(onDismiss = onClose) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Surface(Modifier.fillMaxSize().gpPage(), color = Color.Transparent, contentColor = GpColor.text) {
             val wide = top != null && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(
@@ -360,10 +361,10 @@ internal fun ContextCard(title: String, onDismiss: () -> Unit, content: @Composa
             Modifier
                 .padding(horizontal = if (landscape) 20.dp else 8.dp, vertical = if (landscape) 8.dp else 24.dp)
                 .widthIn(max = 1000.dp)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .dialogPanel(),
             shape = GpShape.dialog,
-            color = GpColor.surface2,
-            border = BorderStroke(GpDim.hairline, GpColor.edge),
+            color = Color.Transparent,
         ) {
             Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

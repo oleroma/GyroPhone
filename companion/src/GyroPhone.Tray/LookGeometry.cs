@@ -15,6 +15,8 @@ internal sealed class LookGeometry
     /// <summary>A circle's point on the diagonal, of its radius along each side.</summary>
     private const float Diagonal = 0.7071f;
     private const int CirclePoints = 64, CornerSteps = 5;
+    /// <summary>More than any real pad has: a broken layout (huge controls, a tiny dp) must not hang the drawing.</summary>
+    private const int MaxDots = 1500, MaxDashes = 500, MaxLines = 400, MaxDotsAcross = 200;
 
     public readonly float W, H, Short, Dp;
     /// <summary>Its edge, and the line's own path inside it (a line lies within the control's size, as a border does).</summary>
@@ -36,6 +38,8 @@ internal sealed class LookGeometry
 
     public LookGeometry(TouchShape shape, int turn, OverlayLook look, float w, float h, float dp)
     {
+        // The phone may send anything: no size of 0 to divide by.
+        (w, h) = (Math.Max(w, 0.01f), Math.Max(h, 0.01f));
         (W, H, Short, Dp) = (w, h, Math.Min(w, h), dp);
         float width = look.OutlineWidth * dp;
         float inset = look.Outline == LookOutline.None ? 0f : width / 2f;
@@ -64,7 +68,7 @@ internal sealed class LookGeometry
         if (look.Outline == LookOutline.Ticks) MakeTicks();
         if (look.Outline == LookOutline.Dotted)
         {
-            int n = Math.Max(1, (int)MathF.Round(Length / (width * 2.4f + dp)));
+            int n = Math.Clamp((int)MathF.Round(Length / (width * 2.4f + dp)), 1, MaxDots);
             DotsAt = new PointF[n];
             for (int i = 0; i < n; i++) DotsAt[i] = At(Length * i / n).P;
         }
@@ -209,7 +213,7 @@ internal sealed class LookGeometry
 
     private PointF[][] Dashes(float on, float off)
     {
-        int n = Math.Max(1, (int)MathF.Round(Length / (on + off)));
+        int n = Math.Clamp((int)MathF.Round(Length / (on + off)), 1, MaxDashes);
         return Even(n, Length / n * off / (on + off));
     }
 
@@ -241,6 +245,7 @@ internal sealed class LookGeometry
     /// <summary>Lines <paramref name="gap"/> px apart across the control, level or leaning at 45°, cut to its edge.</summary>
     private void Lines(float gap, bool level)
     {
+        gap = Math.Max(gap, (level ? H : W + H) / MaxLines);
         for (float y = gap / 2; y < (level ? H : W + H); y += gap)
         {
             var a = level ? new PointF(-W / 2, y - H / 2) : new PointF(y - W / 2, -H / 2);
@@ -251,6 +256,7 @@ internal sealed class LookGeometry
 
     private void Dots(float gap, float size)
     {
+        gap = Math.Max(gap, Math.Max(W, H) / MaxDotsAcross);
         int nx = (int)(W / 2 / gap), ny = (int)(H / 2 / gap);
         for (int y = -ny; y <= ny; y++)
             for (int x = -nx; x <= nx; x++)

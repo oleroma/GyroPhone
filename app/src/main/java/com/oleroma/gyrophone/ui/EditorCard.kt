@@ -52,14 +52,14 @@ internal enum class CardLook {
 /** A card's cut panel in [look]; the picked one and the one under a drag get accent corners. */
 internal fun Modifier.cardFrame(look: CardLook): Modifier = drawBehind {
     val accent = GpColor.accent
-    fun tint(share: Float, under: Color = GpColor.surface1) = accent.copy(alpha = share).compositeOver(under)
+    fun tint(share: Float) = accent.copy(alpha = share).compositeOver(GpColor.glass)
     when (look) {
-        CardLook.EMPTY -> cutBox(GpColor.bg, GpColor.hairline, CARD_CUT)
-        CardLook.MAPPED -> cutBox(GpColor.surface1, GpColor.hairline, CARD_CUT)
-        CardLook.FITS -> cutBox(tint(0.05f), accent.copy(alpha = 0.5f), CARD_CUT)
-        CardLook.SELECTED -> cutBox(tint(0.05f), accent.copy(alpha = 0.3f), CARD_CUT)
-        CardLook.LIFTED -> cutBox(GpColor.surface3, accent, CARD_CUT)
-        CardLook.HOVER -> cutBox(tint(0.18f), accent, CARD_CUT)
+        CardLook.EMPTY -> cutBox(GpColor.glass, GpColor.hairline, CARD_CUT)
+        CardLook.MAPPED -> cutBox(tint(0.05f), accent.copy(alpha = 0.4f), CARD_CUT)
+        CardLook.FITS -> cutBox(tint(0.08f), accent.copy(alpha = 0.6f), CARD_CUT)
+        CardLook.SELECTED -> cutBox(tint(0.16f), accent.copy(alpha = 0.7f), CARD_CUT)
+        CardLook.LIFTED -> cutBox(tint(0.22f), accent, CARD_CUT)
+        CardLook.HOVER -> cutBox(tint(0.34f), accent, CARD_CUT)
     }
     if (look < CardLook.SELECTED) return@drawBehind
     val w = 2.dp.toPx()
@@ -80,8 +80,10 @@ internal fun Modifier.cardFrame(look: CardLook): Modifier = drawBehind {
 
 /** The body of a mapped chip: plain, or in its layer's [layer] colour. */
 internal fun Modifier.chipBody(layer: Color?): Modifier = this
-    .background(layer?.copy(alpha = 0.2f) ?: GpColor.surface3)
-    .border(GpDim.hairline, layer?.copy(alpha = 0.75f) ?: GpColor.edge, CHIP_SHAPE)
+    .drawBehind {
+        val c = layer ?: GpColor.accent
+        cutBox(c.copy(alpha = if (layer == null) 0.12f else 0.24f), c.copy(alpha = if (layer == null) 0.55f else 0.85f), 5.dp)
+    }
 
 /** Where a dragged target lands: an open chip in the accent. */
 @Composable
@@ -117,7 +119,7 @@ internal fun ActionMark(t: OutputTarget, tint: Color = GpColor.textDim, modifier
 
 /** A small icon to tap in a card or a list; [box] is what the finger gets. */
 @Composable
-internal fun IconTap(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = GpColor.textDim, box: Dp = 36.dp) = Box(
+internal fun IconTap(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = GpColor.textDim, box: Dp = 40.dp) = Box(
     modifier.size(box).clip(CHIP_SHAPE).clickable(onClick = onClick), contentAlignment = Alignment.Center,
 ) {
     GpIcon(icon, tint = tint, label = label)

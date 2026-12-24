@@ -43,11 +43,7 @@ internal val MENU_PILL_HEIGHT = 40.dp
 internal val MENU_SHAPE = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp)
 
 /** What a menu pill looks like: [tint] for what acts on the marked controls, else lit in the accent when [on]. */
-internal fun Modifier.hudPill(on: Boolean, tint: Color? = null): Modifier {
-    val fill = if (tint != null) lerp(GpColor.surface1, tint, 0.2f) else if (on) GpColor.accentFill else GpColor.surface1
-    val edge = tint ?: if (on) GpColor.accent else GpColor.edge
-    return clip(GpShape.button).background(fill).border(GpDim.hairline, edge, GpShape.button)
-}
+internal fun Modifier.hudPill(on: Boolean, tint: Color? = null): Modifier = gpGlass(GpShape.button, on, accent = tint).clip(GpShape.button)
 
 internal fun hudPillText(on: Boolean, tint: Color? = null): Color =
     if (tint != null) lerp(tint, Color.White, 0.55f) else if (on) GpColor.accentText else GpColor.text

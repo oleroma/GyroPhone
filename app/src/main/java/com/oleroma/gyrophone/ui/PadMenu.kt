@@ -162,13 +162,13 @@ internal fun PadMenu(
 
     if (page == PadMenuPage.Devices) {
         // Its own top row: the presets.
-        DevicePresetsScreen(runtime, onBack = back)
+        Box(Modifier.fillMaxSize().gpPage()) { DevicePresetsScreen(runtime, onBack = back) }
         return
     }
     // The workspace's own actions stay fixed: in the title row in landscape, under it in portrait.
     val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val actions = page == PadMenuPage.Root
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().gpPage()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

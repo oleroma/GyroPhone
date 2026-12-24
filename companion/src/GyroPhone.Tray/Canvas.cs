@@ -52,8 +52,8 @@ internal interface ICanvas
     /// <summary>Undoes the last PushClip* or PushTransform.</summary>
     void Pop();
     /// <summary>Text in <paramref name="r"/>, one line, cut at the box's edges.</summary>
-    void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v);
-    SizeF MeasureText(string text, float px, bool bold);
+    void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v, bool mono = false);
+    SizeF MeasureText(string text, float px, bool bold, bool mono = false);
 }
 
 /// <summary>The CPU backend: GDI+ on a Graphics (premultiplied DIB of the layered window).</summary>
@@ -61,9 +61,9 @@ internal sealed class GdiCanvas : ICanvas
 {
     private readonly Graphics _g;
     private readonly Stack<GraphicsState> _states = new();
-    private readonly Dictionary<(float, bool), Font> _fonts;
+    private readonly Dictionary<(float, bool, bool), Font> _fonts;
 
-    public GdiCanvas(Graphics g, OverlayQuality quality, Dictionary<(float, bool), Font> fonts)
+    public GdiCanvas(Graphics g, OverlayQuality quality, Dictionary<(float, bool, bool), Font> fonts)
     {
         _g = g;
         _fonts = fonts;
@@ -166,6 +166,8 @@ internal sealed class GdiCanvas : ICanvas
 
     public void FillBall(RectangleF r, PointF litAt, Color lit, Color body)
     {
+        // GDI+ throws "out of memory" for a path gradient over next to nothing.
+        if (r.Width < 1f || r.Height < 1f) return;
         using var path = new GraphicsPath();
         path.AddEllipse(r);
         using var brush = new PathGradientBrush(path) { CenterPoint = litAt, CenterColor = lit, SurroundColors = [body] };
@@ -264,22 +266,23 @@ internal sealed class GdiCanvas : ICanvas
         if (_states.Count > 0) _g.Restore(_states.Pop());
     }
 
-    private Font FontOf(float px, bool bold)
+    private Font FontOf(float px, bool bold, bool mono)
     {
         px = MathF.Max(1f, MathF.Round(px * 4f) / 4f);
-        if (_fonts.TryGetValue((px, bold), out var f)) return f;
+        if (_fonts.TryGetValue((px, bold, mono), out var f)) return f;
         if (_fonts.Count >= 32)
         {
             foreach (var old in _fonts.Values) old.Dispose();
             _fonts.Clear();
         }
-        return _fonts[(px, bold)] = new Font(FontFamily.GenericSansSerif, px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
+        var style = bold ? FontStyle.Bold : FontStyle.Regular;
+        return _fonts[(px, bold, mono)] = mono ? new Font("Consolas", px, style, GraphicsUnit.Pixel) : new Font(FontFamily.GenericSansSerif, px, style, GraphicsUnit.Pixel);
     }
 
     private static StringAlignment Align(TextAlign a) =>
         a == TextAlign.Near ? StringAlignment.Near : a == TextAlign.Far ? StringAlignment.Far : StringAlignment.Center;
 
-    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v)
+    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v, bool mono = false)
     {
         using var fmt = new StringFormat
         {
@@ -289,8 +292,8 @@ internal sealed class GdiCanvas : ICanvas
             FormatFlags = StringFormatFlags.NoWrap,
         };
         using var b = new SolidBrush(color);
-        _g.DrawString(text, FontOf(px, bold), b, r, fmt);
+        _g.DrawString(text, FontOf(px, bold, mono), b, r, fmt);
     }
 
-    public SizeF MeasureText(string text, float px, bool bold) => _g.MeasureString(text, FontOf(px, bold));
+    public SizeF MeasureText(string text, float px, bool bold, bool mono = false) => _g.MeasureString(text, FontOf(px, bold, mono));
 }

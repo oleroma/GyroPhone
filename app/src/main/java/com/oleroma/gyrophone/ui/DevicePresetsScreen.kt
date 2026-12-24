@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -121,11 +122,11 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
 
     // Clear of the camera cutout at the top (in portrait); in landscape the cutout side has nothing it would hide.
     Column(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).heightIn(min = 48.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TextButton(onClick = onBack) { Text("← Pad") }
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+          // Outside the scrolling tabs: the way out is always in sight.
+          TextButton(onClick = onBack) { Text("← Pad") }
+          val tabScroll = rememberScrollState()
+          Row(Modifier.weight(1f).moreFade(tabScroll).horizontalScroll(tabScroll), verticalAlignment = Alignment.CenterVertically) {
             if (presets.isNotEmpty()) GpTab("None", selected = preset == null, onClick = { use(null) }, onLongClick = {})
             for (p in presets) {
                 GpTab(
@@ -137,6 +138,7 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
                 )
             }
             TextButton(onClick = { add() }) { Text("+ Preset") }
+          }
         }
         HorizontalDivider()
         Box(Modifier.weight(1f).fillMaxWidth().padding(8.dp)) {
@@ -442,7 +444,7 @@ private fun PressButtonDialog(
             runtime.learnListener = listener
             onDispose { if (runtime.learnListener === listener) runtime.learnListener = null }
         }
-        Surface(shape = GpShape.dialog, color = GpColor.surface2, border = BorderStroke(GpDim.hairline, GpColor.edge)) {
+        Surface(Modifier.dialogPanel(), shape = GpShape.dialog, color = Color.Transparent) {
             Column(
                 Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

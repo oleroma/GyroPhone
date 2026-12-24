@@ -263,10 +263,11 @@ private fun StepLine(
         Row(
             Modifier.fillMaxWidth().height(ROW_HEIGHT).background(if (lifted) colors.surfaceVariant else colors.onSurface.copy(alpha = 0.04f)),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Narrow, the room goes to the output's name.
+            horizontalArrangement = Arrangement.spacedBy(if (wide) 6.dp else 2.dp),
         ) {
             Box(Modifier.width(2.dp).fillMaxHeight().background(colors.primary.copy(alpha = if (s.kind == StepKind.WAIT) 0.25f else 0.9f)))
-            Box(handle.size(34.dp, ROW_HEIGHT), contentAlignment = Alignment.Center) {
+            Box(handle.size(40.dp, ROW_HEIGHT), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(14.dp, 9.dp)) {
                     for (k in 0..2) drawLine(colors.onSurfaceVariant, Offset(0f, size.height * k / 2f), Offset(size.width, size.height * k / 2f), 1.dp.toPx())
                 }
@@ -290,8 +291,8 @@ private fun StepLine(
                 "${s.ms} ms", Modifier.width(56.dp).clickable { typing = true }.padding(vertical = 10.dp),
                 fontSize = 12.sp, textAlign = TextAlign.End, color = colors.onSurface, maxLines = 1,
             )
-            Box(Modifier.size(34.dp, ROW_HEIGHT).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
-                Text("✕", fontSize = 12.sp, color = colors.onSurfaceVariant)
+            Box(Modifier.size(40.dp, ROW_HEIGHT).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+                GpIcon(GpIcons.Close, size = 14.dp, tint = colors.onSurfaceVariant, label = "Remove step ${i + 1}")
             }
         }
     }
@@ -319,6 +320,7 @@ private fun stepGroups(kind: StepKind): List<Pair<String, List<OutputTarget>>> =
 }.filter { it.second.isNotEmpty() }
 
 /** Picks a step's output in place, under it: by a tab, a search or a press ([onPick] gets all pressed together). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OutputPicker(kind: StepKind, current: OutputTarget?, runtime: GamepadRuntime?, onPick: (List<OutputTarget>) -> Unit) {
     val groups = remember(kind) { stepGroups(kind) }
@@ -334,9 +336,9 @@ private fun OutputPicker(kind: StepKind, current: OutputTarget?, runtime: Gamepa
             KeyCapturePanel(runtime, accepts = { SequenceStep.takes(kind, it) }, onKeys = { if (it.isNotEmpty()) onPick(it) else capturing = false }, onCancel = { capturing = false }, Modifier.fillMaxWidth())
             return@Column
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Wraps in a narrow dialog, so "Press a key" is never squeezed out.
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             groups.forEachIndexed { i, (name, _) -> HudCell(name, on = query.isBlank() && tab == i) { tab = i; query = "" } }
-            Spacer(Modifier.weight(1f))
             if (runtime != null) HudCell("Press a key") { capturing = true }
         }
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search") })
@@ -346,7 +348,7 @@ private fun OutputPicker(kind: StepKind, current: OutputTarget?, runtime: Gamepa
             else groups.flatMap { it.second }.filter { outputText(it).contains(q, ignoreCase = true) || Describe.target(it).contains(q, ignoreCase = true) }
         }
         LazyVerticalGrid(
-            GridCells.Adaptive(76.dp), Modifier.fillMaxWidth().height(148.dp),
+            GridCells.Adaptive(76.dp), Modifier.fillMaxWidth().height(176.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             items(shown) { o -> HudCell(outputText(o), Modifier.fillMaxWidth(), on = o == current) { onPick(listOf(o)) } }
@@ -386,7 +388,7 @@ internal fun RecordReadout(steps: List<SequenceStep>, onDone: () -> Unit, onCanc
             Text(steps.takeLast(RECORDED_SHOWN).joinToString("   ") { Describe.step(it) }, fontSize = 12.sp, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HudCell("Use ${steps.size} steps", on = steps.isNotEmpty()) { if (steps.isNotEmpty()) onDone() }
+            HudCell("Use ${steps.size} step" + if (steps.size == 1) "" else "s", on = steps.isNotEmpty()) { if (steps.isNotEmpty()) onDone() }
             HudCell("Cancel", onClick = onCancel)
         }
     }

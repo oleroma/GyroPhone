@@ -434,10 +434,10 @@ internal static partial class OverlayRenderer
                 if (scale <= 0f) return; // edge on
                 var at = new LookDrawing.Place(g, c.X * pxW, c.Y * pxH, pxW, pxH, padToPicture, scale, Math.Clamp(c.Opacity, 0f, 1f), layout.Dp);
                 // Its light and lines may reach past the screen's edge.
-                bool cut = !Within(c, LookDrawing.OutsideDp * layout.Dp);
+                bool cut = !Within(c, LookDrawing.OutsideDp(look.Look) * layout.Dp);
                 if (cut) g.PushClip(screen);
                 float light = buf.Lights[i];
-                LookDrawing.Body(at, look.Body, look.Look, look.Colors, lit, light, held);
+                LookDrawing.Body(at, look.Body, look.Look, look.Colors, lit, light, held, buf.Lights.Progress(i));
                 if (c.Kind == OverlayControlKind.Stick)
                 {
                     if (look.Cap is { } cap)
@@ -504,17 +504,19 @@ internal static partial class OverlayRenderer
                     DrawLabel(g, layout.Layer, 0.5f, 0.05f, pxW * 0.6f, fontPx, pxW, pxH, padToPicture, Color.FromArgb(230, 255, 255, 255), pill: true);
             }
 
-            /// <summary>A label in its control's look, smaller until it fits the shape. Tech: thin spaces between its letters.</summary>
+            /// <summary>A label in its control's look, smaller until it fits the shape. Tech: letters of one width, thin spaces between them.</summary>
             private void DrawLookedLabel(OverlayControl c, DrawBuffers.LookParts look, float op)
             {
                 var k = look.Look;
-                string text = k.Label == LabelStyle.Tech ? string.Join('\u200A', c.Label.EnumerateRunes()) : c.Label;
+                bool tech = k.Label == LabelStyle.Tech;
+                string text = tech ? string.Join('\u200A', c.Label.EnumerateRunes()) : c.Label;
                 float width = c.W * pxW - 2 * LookDrawing.LabelInset(c.Skin!.Shape, c.W * pxW, layout!.Dp);
-                float px = LabelSp * layout.Dp * k.LabelScale, wide = g.MeasureText(text, px, k.LabelBold).Width;
+                float px = LabelSp * layout.Dp * k.LabelScale, wide = g.MeasureText(text, px, k.LabelBold, tech).Width;
+                if (wide <= 0f) return;
                 if (wide > width) px = Math.Max(Math.Min(px, MinLabelSp * layout.Dp), px * Math.Max(width, 0f) / wide);
                 var color = k.LabelColor is { } own ? Color.FromArgb(own) : look.Colors.Styled ? StyledText : Color.White;
                 // The box is wider than the text: it never ends in "…" by a hair.
-                DrawLabel(g, text, c.X, c.Y, width + 2 * px, px, pxW, pxH, padToPicture, LookDrawing.Alpha(color, Math.Max(op, 0.5f)), bold: k.LabelBold);
+                DrawLabel(g, text, c.X, c.Y, width + 2 * px, px, pxW, pxH, padToPicture, LookDrawing.Alpha(color, Math.Max(op, 0.5f)), bold: k.LabelBold, mono: tech);
             }
 
             /// <summary>Curve frames' graphs, as the pad draws them.</summary>

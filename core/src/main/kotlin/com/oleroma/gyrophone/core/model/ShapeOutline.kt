@@ -20,6 +20,18 @@ object ShapeOutline {
     private const val CUT = 0.58f
     private const val CHAMFER = 0.5f
 
+    /**
+     * A [TouchShape.SEGMENT]'s inner radius, of its outer one. Drawn, its inner edge curves in by
+     * [SEGMENT_HOLLOW] of the way to its middle; touches take the straight edge, so a finger in the
+     * hollow still counts.
+     */
+    const val SEGMENT_INNER = 0.42f
+    const val SEGMENT_HOLLOW = 0.7f
+
+    /** The [TouchControl.aspect] that makes a [TouchShape.SEGMENT] a true quarter ring, and how far its middle is from the ring's, of its width. */
+    const val SEGMENT_ASPECT = 0.497f
+    const val SEGMENT_REACH = 0.459f
+
     /** How far a slant's sides lean. */
     private const val LEAN = 0.55f
 
@@ -39,6 +51,12 @@ object ShapeOutline {
         TouchShape.SLANT -> floatArrayOf(-1f, -1f, LEAN, 0f, 1f, -1f, 0f, 0f, 1f, 1f, -LEAN, 0f, -1f, 1f, 0f, 0f)
         TouchShape.CHAMFER -> floatArrayOf(
             -1f, -1f, CHAMFER, 0f, 1f, -1f, 0f, 0f, 1f, 1f, 0f, -CHAMFER, 1f, 1f, -CHAMFER, 0f, -1f, 1f, 0f, 0f, -1f, -1f, 0f, CHAMFER,
+        )
+        // The outer curve in six straight pieces, its two ends cut, then the inner edge's ends.
+        TouchShape.SEGMENT -> floatArrayOf(
+            -0.94f, -0.046f, 0f, 0f, -0.909f, -0.334f, 0f, 0f, -0.598f, -0.733f, 0f, 0f, -0.294f, -0.938f, 0f, 0f, 0f, -1f, 0f, 0f,
+            0.294f, -0.938f, 0f, 0f, 0.598f, -0.733f, 0f, 0f, 0.909f, -0.334f, 0f, 0f, 0.94f, -0.046f, 0f, 0f,
+            SEGMENT_INNER, 1f, 0f, 0f, -SEGMENT_INNER, 1f, 0f, 0f,
         )
         TouchShape.CIRCLE, TouchShape.SQUARE, TouchShape.PILL -> FloatArray(0)
     }

@@ -42,11 +42,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.Role
@@ -77,48 +83,33 @@ internal fun GpHeading(text: String, modifier: Modifier = Modifier, color: Color
 ) {
     GpTick(color)
     GpTag(text, color = GpColor.text)
-    Box(Modifier.weight(1f).size(GpDim.hairline).background(GpColor.hairline))
+    Box(Modifier.weight(1f).size(GpDim.hairline).background(Brush.horizontalGradient(listOf(color.copy(alpha = 0.4f), Color.Transparent))))
 }
 
 /** The short upright mark before a heading. */
 @Composable
 internal fun GpTick(color: Color = GpColor.accent, height: Dp = 10.dp) = Box(Modifier.size(2.dp, height).background(color))
 
-/** A panel: one step above the page, a hairline round it and a bracket at each corner. */
-internal fun Modifier.gpPanel(fill: Color = GpColor.surface1, line: Color = GpColor.hairline, bracket: Color = GpColor.edge): Modifier = drawBehind {
-    val w = GpDim.hairline.toPx()
-    drawRect(fill)
-    frame(line, w)
-    brackets(bracket, w, 7.dp.toPx())
-}
-
-private fun DrawScope.frame(color: Color, w: Float) {
-    drawRect(color, Offset.Zero, Size(size.width, w))
-    drawRect(color, Offset(0f, size.height - w), Size(size.width, w))
-    drawRect(color, Offset.Zero, Size(w, size.height))
-    drawRect(color, Offset(size.width - w, 0f), Size(w, size.height))
-}
-
-/** An L of [len] at each corner. */
-private fun DrawScope.brackets(color: Color, w: Float, len: Float) {
-    for (right in 0..1) for (bottom in 0..1) {
-        drawRect(color, Offset(right * (size.width - len), bottom * (size.height - w)), Size(len, w))
-        drawRect(color, Offset(right * (size.width - w), bottom * (size.height - len)), Size(w, len))
-    }
-}
+/** A panel: glass above the page. */
+internal fun Modifier.gpPanel(line: Color? = null): Modifier = gpPanelGlass(line = line)
 
 /** [content] in a [gpPanel]. */
 @Composable
 internal fun GpPanel(modifier: Modifier = Modifier, spacing: Dp = 6.dp, content: @Composable ColumnScope.() -> Unit) = Column(
-    modifier.fillMaxWidth().gpPanel().padding(horizontal = GpDim.gapL, vertical = 10.dp), Arrangement.spacedBy(spacing), content = content,
+    modifier.fillMaxWidth().gpPanel().padding(horizontal = 14.dp, vertical = 12.dp), Arrangement.spacedBy(spacing), content = content,
 )
 
 /** Fades the end of a sideways scrolling row that goes on past the edge. */
-internal fun Modifier.moreFade(scroll: ScrollState, color: Color = GpColor.bg): Modifier = drawWithContent {
+internal fun Modifier.moreFade(scroll: ScrollState): Modifier = graphicsLayer {
+    // Only a row that scrolls pays for its own layer.
+    compositingStrategy = if (scroll.maxValue > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+}.drawWithContent {
     drawContent()
     val w = 28.dp.toPx()
-    if (scroll.canScrollForward) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, color), size.width - w, size.width), Offset(size.width - w, 0f), Size(w, size.height))
-    if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(color, Color.Transparent), 0f, w), Offset.Zero, Size(w, size.height))
+    if (scroll.canScrollForward) drawRect(
+        Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), size.width - w, size.width), Offset(size.width - w, 0f), Size(w, size.height), blendMode = BlendMode.DstIn,
+    )
+    if (scroll.canScrollBackward) drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), 0f, w), Offset.Zero, Size(w, size.height), blendMode = BlendMode.DstIn)
 }
 
 // Buttons
@@ -129,10 +120,16 @@ private val BUTTON_PADDING = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
 @Composable
 private fun GpButton(
     onClick: () -> Unit, modifier: Modifier, enabled: Boolean, shape: Shape, colors: ButtonColors, padding: PaddingValues,
-    edge: (Color?) -> Color?, content: @Composable RowScope.() -> Unit,
+    /** Drawn as glass, lit for the one to press next; null = text alone. */
+    lit: Boolean?, content: @Composable RowScope.() -> Unit,
 ) = androidx.compose.material3.Button(
-    onClick, modifier.heightIn(min = 36.dp), enabled, shape, colors, elevation = null,
-    border = edge(if (enabled) colors.contentColor else null)?.let { BorderStroke(GpDim.hairline, it) },
+    onClick,
+    // Material keeps a touch's room round a low button: the glass is drawn inside that, on its own box.
+    modifier.heightIn(min = 40.dp).then(
+        if (lit == null) Modifier
+        else Modifier.gpGlass(shape, lit, enabled, colors.contentColor.takeIf { it != GpColor.text && it != GpColor.accentText }, touchBox = 48.dp)
+    ),
+    enabled, shape, colors.copy(containerColor = Color.Transparent, disabledContainerColor = Color.Transparent), elevation = null,
     contentPadding = padding, content = content,
 )
 
@@ -142,7 +139,7 @@ internal fun Button(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = GpShape.button,
     colors: ButtonColors = ButtonDefaults.buttonColors(GpColor.accentFill, GpColor.accentText, GpColor.surface2, GpColor.textOff),
     contentPadding: PaddingValues = BUTTON_PADDING, content: @Composable RowScope.() -> Unit,
-) = GpButton(onClick, modifier, enabled, shape, colors, contentPadding, { if (it == null) GpColor.hairline else GpColor.accent }, content)
+) = GpButton(onClick, modifier, enabled, shape, colors, contentPadding, true, content)
 
 /** A second action beside a [Button], or a page's own. */
 @Composable
@@ -152,7 +149,7 @@ internal fun OutlinedButton(
     contentPadding: PaddingValues = BUTTON_PADDING, content: @Composable RowScope.() -> Unit,
 ) = GpButton(
     onClick, modifier, enabled, shape, colors, contentPadding,
-    { if (it == null) GpColor.hairline else if (it == GpColor.text) GpColor.edge else it.copy(alpha = 0.6f) }, content,
+    false, content,
 )
 
 /** A filled but quiet button, such as an editor's Done. */
@@ -161,7 +158,7 @@ internal fun FilledTonalButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = GpShape.button,
     colors: ButtonColors = ButtonDefaults.filledTonalButtonColors(GpColor.surface3, GpColor.text, GpColor.surface2, GpColor.textOff),
     contentPadding: PaddingValues = BUTTON_PADDING, content: @Composable RowScope.() -> Unit,
-) = GpButton(onClick, modifier, enabled, shape, colors, contentPadding, { if (it == null) GpColor.hairline else GpColor.edge }, content)
+) = GpButton(onClick, modifier, enabled, shape, colors, contentPadding, false, content)
 
 /** Text to tap: the least prominent button. */
 @Composable
@@ -169,7 +166,7 @@ internal fun TextButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: Shape = GpShape.chip,
     colors: ButtonColors = ButtonDefaults.textButtonColors(contentColor = GpColor.accent, disabledContentColor = GpColor.textOff),
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp), content: @Composable RowScope.() -> Unit,
-) = GpButton(onClick, modifier, enabled, shape, colors, contentPadding, { null }, content)
+) = GpButton(onClick, modifier, enabled, shape, colors, contentPadding, null, content)
 
 // Choices
 
@@ -179,12 +176,6 @@ internal fun FilterChip(
     selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null, trailingIcon: (@Composable () -> Unit)? = null, shape: Shape = GpShape.chip,
 ) {
-    val fill by animateColorAsState(if (selected && enabled) GpColor.accentFill else Color.Transparent, tween(GP_MOTION_MS), label = "chip")
-    val edge = when {
-        !enabled -> GpColor.hairline
-        selected -> GpColor.accent
-        else -> GpColor.edge
-    }
     val text = when {
         !enabled -> GpColor.textOff
         selected -> GpColor.accentText
@@ -196,7 +187,7 @@ internal fun FilterChip(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.heightIn(min = 32.dp).clip(shape).background(fill).indication(source, ripple()).border(GpDim.hairline, edge, shape).padding(horizontal = 12.dp, vertical = 5.dp),
+            Modifier.heightIn(min = 32.dp).gpGlass(shape, selected, enabled).clip(shape).indication(source, ripple()).padding(horizontal = 12.dp, vertical = 5.dp),
             Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
         ) {
             WithContent(text) {
@@ -217,14 +208,13 @@ private fun WithContent(color: Color, content: @Composable () -> Unit) =
 /** One of [labels] always picked, side by side over the whole width. */
 @Composable
 internal fun GpSegments(labels: List<String>, picked: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) = Row(
-    modifier.fillMaxWidth().padding(vertical = 2.dp).border(GpDim.hairline, GpColor.edge, GpShape.chip).padding(GpDim.hairline),
+    modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(4.dp),
 ) {
     labels.forEachIndexed { i, label ->
         val on = i == picked
         Box(
             Modifier.weight(1f).heightIn(min = 42.dp).selectable(on, role = Role.RadioButton) { onPick(i) }
-                .background(if (on) GpColor.accentFill else Color.Transparent)
-                .drawBehind { if (on) underline(GpColor.accent) },
+                .gpGlass(GpShape.button, on),
             contentAlignment = Alignment.Center,
         ) {
             Text(label, color = if (on) GpColor.accentText else GpColor.textDim, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -239,8 +229,17 @@ internal fun GpTab(text: String, selected: Boolean, onClick: () -> Unit, modifie
     modifier.heightIn(min = GpDim.touch)
         .combinedClickable(role = Role.Tab, onLongClick = onLongClick, onClick = onClick)
         .semantics { this.selected = selected }
-        .drawBehind { if (selected) underline(GpColor.accent) }
-        .padding(horizontal = 12.dp),
+        .drawWithCache {
+            val c = GpColor.accent
+            // Light rises from the line under the tab in use.
+            val glow = Brush.verticalGradient(0f to Color.Transparent, 1f to c.copy(alpha = 0.30f), endY = size.height)
+            onDrawBehind {
+                if (!selected) return@onDrawBehind
+                drawRect(glow)
+                underline(lerp(c, Color.White, 0.25f))
+            }
+        }
+        .padding(horizontal = 14.dp),
     contentAlignment = Alignment.Center,
 ) {
     Text(text, color = if (selected) GpColor.text else GpColor.textDim, style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -261,12 +260,16 @@ internal fun Switch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, mod
         val line = GpDim.hairline.toPx()
         val o = Offset(size.width - w - 2.dp.toPx(), (size.height - h) / 2)
         val edge = if (!enabled) GpColor.hairline else if (checked) GpColor.accent else GpColor.edge
-        if (checked && enabled) drawRect(GpColor.accentFill, o, Size(w, h))
-        drawRect(edge, o, Size(w, h), style = androidx.compose.ui.graphics.drawscope.Stroke(line))
-        val pad = 4.dp.toPx()
-        val tw = 13.dp.toPx()
-        val thumb = if (!enabled) GpColor.edge else if (checked) GpColor.accent else GpColor.textDim
-        drawRect(thumb, Offset(o.x + pad + (w - 2 * pad - tw) * at, o.y + pad), Size(tw, h - 2 * pad))
+        val body = Path().apply {
+            val k = h * 0.4f
+            moveTo(o.x + k, o.y); lineTo(o.x + w, o.y); lineTo(o.x + w, o.y + h - k); lineTo(o.x + w - k, o.y + h); lineTo(o.x, o.y + h); lineTo(o.x, o.y + k); close()
+        }
+        drawPath(body, GpColor.glass)
+        if (enabled && at > 0f) drawPath(body, Brush.horizontalGradient(0f to edge.copy(alpha = 0.08f), 1f to edge.copy(alpha = 0.75f), startX = o.x, endX = o.x + w), alpha = at)
+        drawPath(body, if (checked && enabled) edge else edge.copy(alpha = 0.7f), style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+        val r = h / 2 - 3.dp.toPx()
+        val c = if (!enabled) GpColor.edge else if (checked) lerp(GpColor.accent, Color.White, 0.35f) else GpColor.textDim
+        hub(Offset(o.x + h / 2 + (w - h) * at, o.y + h / 2), r, c, lit = checked && enabled)
     }
 }
 

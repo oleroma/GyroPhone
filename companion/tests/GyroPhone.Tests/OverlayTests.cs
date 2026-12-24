@@ -152,6 +152,10 @@ public class OverlayTests
         Assert.Equal("Hold", Assert.Single(pad.Lines).Text);
         Assert.Empty(pad.Bars);
         Assert.False(a.Add(Piece(4, 0, 1, Hex.B(FramesBlob))));
+        Assert.False(bar.Overridden);
+        var grey = Hex.B(FramesBlob);
+        grey[13] |= 8;
+        Assert.True(OverlayMarks.Decode(5, grey)!.Marks[0].Bars[0].Overridden);
         // Cut short: dropped.
         Assert.Null(OverlayMarks.Decode(5, Hex.B(FramesBlob).AsSpan(0, 30)));
         // Frames without keys (no Keys overlay open, or an older phone).

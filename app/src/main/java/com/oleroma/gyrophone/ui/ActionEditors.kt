@@ -1,5 +1,7 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -98,6 +100,8 @@ internal fun ActionDraftDialog(
     val done = settledAction(t)
     AlertDialog(
         onDismissRequest = onCancel,
+        // A stray tap beside it must not lose a typed text or a list of steps; Back and Cancel still leave.
+        properties = DialogProperties(dismissOnClickOutside = t == start),
         title = { Text(if (start is OutputTarget.TypeText) "Type text" else Describe.shortTarget(start)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -342,6 +346,7 @@ internal fun HudCell(text: String, modifier: Modifier = Modifier, on: Boolean = 
     val c = if (error) colors.error else if (on) colors.primary else colors.onSurfaceVariant
     Box(
         modifier
+            .heightIn(min = 40.dp)
             .background(if (on) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
             .drawBehind {
                 drawRect(c.copy(alpha = if (on || error) 0.9f else 0.35f), style = Stroke(1.dp.toPx()))

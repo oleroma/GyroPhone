@@ -275,17 +275,18 @@ internal fun ControlFace(e: Element, says: Says, live: LiveDevice, besides: Bool
                 )
                 val glow = Stroke(5.dp.toPx())
                 val accent = GpColor.accent
+                val rest = restGlass(size, accent, if (mapped && !stick) 2.6f else 1f)
+                val lit = litGlass(size, accent)
                 onDrawBehind {
                     val level = live.level(e.id)
-                    drawPath(shape, GpColor.surface1)
-                    if (mapped && !stick) drawPath(shape, accent.copy(alpha = MAPPED_FILL))
+                    drawPath(shape, rest)
                     partDetail(e.part, line)
                     if (stick) {
                         val at = center + clampRound(live.stick(e.id)) * (size.minDimension * STICK_THROW)
                         val r = size.minDimension * STICK_CAP
                         val away = at != center
                         if (away) drawLine(accent.copy(alpha = 0.6f), center, at, 1.dp.toPx())
-                        drawCircle(GpColor.surface3, r, at)
+                        drawCircle(GpColor.glass, r, at)
                         drawCircle(accent.copy(alpha = if (level > 0f) PRESSED_FILL else if (mapped) MAPPED_FILL else 0f), r, at)
                         drawCircle(if (away || level > 0f) accent else line, r, at, style = Stroke(1.dp.toPx()))
                         drawCircle(line.copy(alpha = 0.45f), r * 0.82f, at, style = Stroke(1.dp.toPx()))
@@ -293,7 +294,7 @@ internal fun ControlFace(e: Element, says: Says, live: LiveDevice, besides: Bool
                     } else if (level > 0f) {
                         // A trigger fills up from its lower edge as far as it is pulled.
                         clipRect(top = size.height * (1f - level.coerceAtMost(1f)), left = -size.width, right = size.width * 2, bottom = size.height * 2) {
-                            drawPath(shape, accent.copy(alpha = PRESSED_FILL))
+                            drawPath(shape, lit)
                         }
                         drawPath(shape, accent.copy(alpha = 0.22f), style = glow)
                     }
@@ -466,7 +467,7 @@ internal fun BoxScope.BoardOverlay(
         val gap = with(density) { 8.dp.roundToPx() }
         Layout(
             content = {
-                Surface(shape = GpShape.panel, color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
+                Surface(Modifier.gpPanelGlass(solid = true), shape = GpShape.panel, color = Color.Transparent) {
                     Column(Modifier.widthIn(min = 150.dp, max = 260.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
                         val rows = lines(sel)
                         if (rows.isEmpty()) {
@@ -522,17 +523,17 @@ private const val UNDO_MS = 5000L
 @Composable
 internal fun <T> DeviceSwitch(items: List<T>, selected: T, label: (T) -> String, icon: (T) -> DeviceGlyph, onPick: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.border(1.dp, colors.outline, GpShape.chip).background(colors.surface, GpShape.chip).padding(1.dp).horizontalScroll(rememberScrollState())) {
+    Row(Modifier.gpGlass(GpShape.chip).padding(horizontal = 1.dp).horizontalScroll(rememberScrollState())) {
         for (it in items) {
             val on = it == selected
             Row(
                 Modifier
-                    .background(if (on) GpColor.accentFill else Color.Transparent)
+                    .then(if (on) Modifier.gpGlass(GpShape.chip, true, arc = false) else Modifier)
                     .clickable { onPick(it) }
                     .heightIn(min = 40.dp)
-                    .padding(horizontal = 9.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val tint = if (on) GpColor.accentText else colors.onSurfaceVariant
                 Glyph(icon(it), tint)

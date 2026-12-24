@@ -168,7 +168,7 @@ private fun CheckRow(check: MappingCheck, onClick: () -> Unit, onFix: () -> Unit
     val colors = MaterialTheme.colorScheme
     val tint = if (check.kind.problem) colors.error else colors.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 30.dp)
+        Modifier.fillMaxWidth().heightIn(min = 40.dp)
             .then(if (check.source != null || check.set != null) Modifier.clickable(onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -184,15 +184,19 @@ private fun CheckRow(check: MappingCheck, onClick: () -> Unit, onFix: () -> Unit
         })
         Text(check.text, color = tint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         val action = check.fixLabel?.takeIf { check.fix.isNotEmpty() } ?: "Tap time".takeIf { check.kind == CheckKind.TAP_WAITS }
-        if (action != null) Text(
-            action,
-            color = colors.primary,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier
-                .drawBehind { cutBox(colors.primary.copy(alpha = 0.10f), colors.primary.copy(alpha = 0.6f), 5.dp) }
-                .clickable { if (check.fix.isNotEmpty()) onFix() else onClick() }
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        )
+        // Drawn lower than the finger gets.
+        if (action != null) Box(
+            Modifier.heightIn(min = 40.dp).clickable { if (check.fix.isNotEmpty()) onFix() else onClick() }, contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                action,
+                color = colors.primary,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier
+                    .drawBehind { cutBox(colors.primary.copy(alpha = 0.10f), colors.primary.copy(alpha = 0.6f), 5.dp) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
     }
 }
 
@@ -205,6 +209,6 @@ internal fun WhenStrip(triggers: List<Trigger>, chosen: Trigger, nameOf: (Trigge
     // Scrolls rather than cuts a name short.
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         EditorTag("Adds as", Modifier.padding(end = 6.dp))
-        for (t in triggers) EditorSegment(nameOf(t), t == chosen, { onChoose(t) }, Modifier.widthIn(min = 44.dp), height = 30.dp)
+        for (t in triggers) EditorSegment(nameOf(t), t == chosen, { onChoose(t) }, Modifier.widthIn(min = 44.dp))
     }
 }

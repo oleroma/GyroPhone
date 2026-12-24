@@ -5,9 +5,8 @@ namespace GyroPhone.Tray;
 
 /// <summary>
 /// Draws a control's body on the phone overlay's screen as its look says, as the phone's ControlPainter does, with the
-/// same proportions (sizes in the pad's dp). A press lights it at once and a lift fades it
-/// (<see cref="LookLights"/>); the effects that run while pressed show as they end up (a locked-on bracket, a filled-up
-/// body), so a held control costs no pictures of its own.
+/// same proportions (sizes in the pad's dp). A press lights it at once and runs its effect once over the look's press
+/// time, and a lift fades it (<see cref="LookLights"/>); then it stands still, so a held control costs no pictures of its own.
 /// </summary>
 internal static class LookDrawing
 {
@@ -17,7 +16,7 @@ internal static class LookDrawing
     private const float UnderPattern = 0.25f;
     /// <summary>Controls up to this wide (dp) light up fully when pressed.</summary>
     private const float WashDp = 72f;
-    private const float GlowDp = 14f, EdgeDp = 16f, LockDp = 5f, RingDp = 7f;
+    private const float GlowDp = 14f, EdgeDp = 16f, LockDp = 5f, LockFromDp = 16f, RingDp = 7f, PulseDp = 22f;
     private const int Halo = 7, Charges = 20, RingPieces = 3;
     /// <summary>A sink of 1 makes a pressed control this much smaller.</summary>
     private const float MaxSink = 0.2f;
@@ -29,7 +28,10 @@ internal static class LookDrawing
     private static readonly Color Pressed = Color.FromArgb(unchecked((int)0xFF7CC4FF));
 
     /// <summary>How far (dp) a look may draw outside its control.</summary>
-    public const float OutsideDp = GlowDp + 4f;
+    public static float OutsideDp(OverlayLook k) => k.Press == PressEffect.Pulse ? PulseDp : GlowDp + 4f;
+
+    /// <summary>The press effects that move (Sparks, the light alone here, doesn't).</summary>
+    public static bool Runs(PressEffect e) => e is not (PressEffect.None or PressEffect.Sparks);
 
     /// <summary>A look's colours, worked out as the phone does.</summary>
     internal readonly struct Colors
@@ -95,10 +97,11 @@ internal static class LookDrawing
 
     /// <summary>
     /// The body of <paramref name="geo"/>: at rest, <paramref name="held"/> (pressed or latched) in <paramref name="lit"/>,
-    /// or fading after it (<paramref name="light"/> 1..0).
+    /// or fading after it (<paramref name="light"/> 1..0). <paramref name="run"/>: how far its press effect is (0..1).
     /// </summary>
-    public static void Body(in Place at, LookGeometry geo, OverlayLook k, in Colors c, Color lit, float light, bool held)
+    public static void Body(in Place at, LookGeometry geo, OverlayLook k, in Colors c, Color lit, float light, bool held, float run = 1f)
     {
+        float eased = Eased(run);
         var (g, dp, s) = (at.G, at.Dp, at.Scale);
         float width = k.OutlineWidth * dp, k1 = 1f - k.Sink * MaxSink * light;
         var place = at;
@@ -123,30 +126,49 @@ internal static class LookDrawing
         }
         Depth(at, geo, edge, k, k1);
 
-        if (light > 0f)
-        {
-            // A large control lights up less, so a stick held for minutes doesn't glare.
-            float area = Math.Min(1f, WashDp * dp / geo.Short);
-            float wash = area * (k.Press == PressEffect.FillUp ? 0.10f : 0.25f) + (k.Fill is LookFill.None or LookFill.Edge ? 0f : 0.12f * area);
-            g.FillPolygon(at.C(Alpha(lit, light * wash)), edge);
-            if (k.Press == PressEffect.FillUp && geo.Band(geo.H / 2 - geo.H * light, geo.H / 2) is { Length: > 0 } band)
-                g.FillGradient(To(band), at.Q(0, geo.H / 2 - geo.H * light), at.Q(0, geo.H / 2), at.C(With(lit, 0.75f)), at.C(With(lit, 0.25f)));
-        }
+        if (light > 0f) Wash(at, geo, edge, k, lit, light, held && run < 1f, eased, k1);
+        Inside(at, geo, edge, k.Press, lit, run, eased, held, k1);
 
         Outline(at, geo, rim, k, c, light > 0f ? Mix(c.Line, lit, light) : null, held, Lines);
         if (geo.Inner is { } inner) g.DrawPolygon(at.C(Alpha(light > 0f ? Mix(c.Line, lit, light) : c.Line, 0.6f)), Math.Max(dp, width * 0.5f) * s, To(inner));
+        Over(at, geo, rim, k, lit, light, held, run, k1);
+    }
 
-        if (light <= 0f) return;
-        // The effects as they end up: they stay while it is held and fade after.
+    /// <summary>The effects on or outside the edge, over the outline.</summary>
+    private static void Over(in Place at, LookGeometry geo, PointF[] rim, OverlayLook k, Color lit, float light, bool held, float run, float k1)
+    {
+        var (g, dp, s) = (at.G, at.Dp, at.Scale);
+        var place = at;
+        float width = k.OutlineWidth * dp, eased = Eased(run);
+        PointF[] To(IReadOnlyList<PointF> pts) => place.To(pts, k1, k1);
         PointF[] Out(PointF[] p, float away) => place.To(p, k1 * (1 + 2 * away / geo.W), k1 * (1 + 2 * away / geo.H));
+        // Two rings going out, the second a little later; they go on after a short tap.
+        if (k.Press == PressEffect.Pulse && run < 1f)
+            for (int i = 0; i < 2; i++)
+            {
+                float p = run * 1.25f - i * 0.25f, left = 1 - p;
+                if (p is <= 0f or >= 1f) continue;
+                g.DrawPolygon(at.C(With(lit, 0.8f * left)), (2.5f * left + 0.5f) * dp * s, Out(geo.Edge, PulseDp * 0.9f * dp * (1 - left * left)));
+            }
+        if (light <= 0f) return;
+        // These stay where they end up while it is held, and fade after.
         switch (k.Press)
         {
             case PressEffect.LockOn:
-                foreach (var p in geo.Lock) g.DrawLines(at.C(Alpha(lit, light)), 2 * dp * s, Out(p, LockDp * dp), flat: true);
+                float away = LockFromDp - (LockFromDp - LockDp) * eased, seen = held ? Math.Min(1f, run * 3) : light;
+                foreach (var p in geo.Lock) g.DrawLines(at.C(Alpha(lit, seen)), 2 * dp * s, Out(p, away * dp), flat: true);
                 break;
             case PressEffect.Charge:
-                for (int i = 0; i < Charges; i++)
-                    g.DrawLines(at.C(Alpha(lit, light)), (width + 0.8f * dp) * s, To(geo.Piece(geo.Length * (i + 0.12f) / Charges, geo.Length * (i + 0.88f) / Charges)), flat: true);
+                float lead = run * (Charges + 4);
+                for (int i = 0; i < Charges && lead > i; i++)
+                {
+                    // Each flares as it lights, then settles.
+                    float flare = run < 1f ? Math.Max(0f, 1 - (lead - i) / 4) : 0f;
+                    g.DrawLines(at.C(Alpha(Shade(lit, 0.6f * flare), light)), (width + (0.8f + 2 * flare) * dp) * s, To(geo.Piece(geo.Length * (i + 0.12f) / Charges, geo.Length * (i + 0.88f) / Charges)), flat: true);
+                }
+                break;
+            case PressEffect.Sweep when held && run < 1f:
+                if (run > 0f) g.DrawLines(at.C(With(lit, 1f)), (width + 1.5f * dp) * s, To(geo.Piece(0f, geo.Length * (1 - (1 - run) * (1 - run)))));
                 break;
             case PressEffect.Sweep:
                 g.DrawPolygon(at.C(With(lit, light)), (width + 1.5f * dp) * s, rim);
@@ -155,6 +177,51 @@ internal static class LookDrawing
         if (held && k.Hold == HoldEffect.Ring)
             for (int i = 0; i < RingPieces; i++)
                 g.DrawLines(at.C(Alpha(lit, 0.8f)), 1.5f * dp * s, Out(geo.Piece(geo.Length * i / RingPieces, geo.Length * (i + 0.55f) / RingPieces), RingDp * dp));
+    }
+
+    private static float Eased(float run) => 1 - (1 - run) * (1 - run) * (1 - run);
+
+    /// <summary>The body in the light of a press; Fill up brings its own, as high as it has come.</summary>
+    private static void Wash(in Place at, LookGeometry geo, PointF[] edge, OverlayLook k, Color lit, float light, bool running, float eased, float sunk)
+    {
+        // A large control lights up less, so a stick held for minutes doesn't glare.
+        float area = Math.Min(1f, WashDp * at.Dp / geo.Short);
+        bool faint = k.Press == PressEffect.FillUp || k.Press == PressEffect.Ripple && running;
+        float wash = area * (faint ? 0.10f : 0.25f) + (k.Fill is LookFill.None or LookFill.Edge ? 0f : 0.12f * area);
+        at.G.FillPolygon(at.C(Alpha(lit, light * wash)), edge);
+        float level = eased * light;
+        if (k.Press == PressEffect.FillUp && geo.Band(geo.H / 2 - geo.H * level, geo.H / 2) is { Length: > 0 } band)
+            at.G.FillGradient(at.To(band, sunk, sunk), at.Q(0, geo.H / 2 - geo.H * level), at.Q(0, geo.H / 2), at.C(With(lit, 0.75f)), at.C(With(lit, 0.25f)));
+    }
+
+    /// <summary>The effects within the edge, under the outline: they run on after a short tap.</summary>
+    private static void Inside(in Place at, LookGeometry geo, PointF[] edge, PressEffect effect, Color lit, float run, float eased, bool held, float sunk)
+    {
+        var g = at.G;
+        switch (effect)
+        {
+            case PressEffect.Ripple:
+            {
+                // From the middle (the PC doesn't know where the finger is); its rim is brightest.
+                float a = 0.62f * (1 - run) + (held ? 0.12f : 0f), r = MathF.Sqrt(geo.W * geo.W + geo.H * geo.H) / 2 * 1.15f * eased * at.Scale;
+                if (a <= 0.01f || r < 0.5f) break;
+                var mid = at.Q(0, 0);
+                g.PushClip(edge);
+                g.FillBall(new RectangleF(mid.X - r, mid.Y - r, 2 * r, 2 * r), mid, at.C(With(lit, a * 0.35f)), at.C(With(lit, a)));
+                g.Pop();
+                break;
+            }
+            case PressEffect.Flash when run < 1f:
+                g.FillPolygon(at.C(With(Color.White, 0.85f * (1 - run) * (1 - run))), edge);
+                break;
+            case PressEffect.Scan when run < 1f:
+            {
+                float high = geo.H * 0.45f, top = -geo.H / 2 - high + (geo.H + high) * run;
+                if (geo.Band(top, top + high) is { Length: > 0 } band)
+                    g.FillGradient(at.To(band, sunk, sunk), at.Q(0, top), at.Q(0, top + high), at.C(With(lit, 0f)), at.C(With(lit, 0.6f)));
+                break;
+            }
+        }
     }
 
     /// <summary>The outline: <paramref name="solid"/> while lit, else the look's own line.</summary>
@@ -347,37 +414,53 @@ internal static class LookDrawing
 }
 
 /// <summary>
-/// How lit each control with a look is (1 while pressed or latched, then fading over its press time), worked out once
-/// a picture. Controls without a look don't fade, as before.
+/// How lit each control with a look is (1 while pressed or latched, then fading over its press time) and how far its
+/// press effect has run, worked out once a picture. Controls without a look don't fade, as before.
 /// </summary>
 internal sealed class LookLights
 {
     private OverlayLayout? _layout;
     private float[] _light = [];
-    private long[] _heldAt = [];
+    private long[] _heldAt = [], _pressedAt = [];
+    private float[] _progress = [];
+    private bool[] _held = [];
 
     public float this[int i] => i < _light.Length ? _light[i] : 0f;
 
-    /// <summary>Works them out at <paramref name="now"/> (ms); true while any still fades, so another picture is due.</summary>
+    /// <summary>How far control <paramref name="i"/>'s press effect has run (0..1; 1 when none runs).</summary>
+    public float Progress(int i) => i < _progress.Length ? _progress[i] : 1f;
+
+    /// <summary>Works them out at <paramref name="now"/> (ms); true while any still fades or runs its effect, so another picture is due.</summary>
     public bool Step(OverlayLayout? layout, OverlayFrame? f, long now)
     {
         int n = layout?.Controls.Count ?? 0;
-        if (!ReferenceEquals(layout, _layout) || _light.Length != n)
+        bool fresh = !ReferenceEquals(layout, _layout) || _light.Length != n;
+        if (fresh)
         {
-            (_layout, _light, _heldAt) = (layout, new float[n], new long[n]);
+            (_layout, _light, _heldAt, _pressedAt, _progress, _held) = (layout, new float[n], new long[n], new long[n], new float[n], new bool[n]);
             Array.Fill(_heldAt, long.MinValue);
+            Array.Fill(_pressedAt, long.MinValue);
+            Array.Fill(_progress, 1f);
         }
         bool fading = false;
         for (int i = 0; i < n; i++)
         {
             if (layout!.Controls[i].Skin is not { } skin) continue;
-            if (f != null && (f.IsPressed(i) || f.IsLatched(i)))
+            var k = skin.Look;
+            bool held = f != null && (f.IsPressed(i) || f.IsLatched(i));
+            // Held already in a new layout (a layer's button): its effect has run.
+            if (held && !_held[i] && !fresh) _pressedAt[i] = now;
+            // The fade starts with the first picture after the lift: a held control may not have been drawn for a while.
+            if (held || _held[i]) _heldAt[i] = now;
+            _held[i] = held;
+            _progress[i] = LookDrawing.Runs(k.Press) && _pressedAt[i] != long.MinValue ? Math.Clamp((now - _pressedAt[i]) / (float)k.PressMs, 0f, 1f) : 1f;
+            fading |= _progress[i] < 1f;
+            if (held)
             {
-                (_light[i], _heldAt[i]) = (1f, now);
+                _light[i] = 1f;
                 continue;
             }
             // As on the phone, a look with nothing that moves goes out at once.
-            var k = skin.Look;
             bool fades = k.Press != PressEffect.None || k.PressGlow > 0f || k.Sink > 0f || k.Hold != HoldEffect.Steady;
             float left = fades && _heldAt[i] != long.MinValue ? Math.Clamp(1f - (now - _heldAt[i]) / (float)k.PressMs, 0f, 1f) : 0f;
             _light[i] = left * left;

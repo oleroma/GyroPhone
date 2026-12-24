@@ -319,7 +319,7 @@ private fun TryNow(what: TryWhat, live: TryLive, onReset: () -> Unit, modifier: 
             EditorTag("Would send", Modifier.weight(1f))
             if (live.touched) Text(
                 "Reset", color = colors.primary, style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.clickable(onClick = onReset).padding(horizontal = 6.dp, vertical = 2.dp),
+                modifier = Modifier.clickable(onClick = onReset).padding(horizontal = 12.dp, vertical = 12.dp),
             )
         }
         val chips = mapped + live.now.keys.filter { it !in mapped }

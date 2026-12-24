@@ -393,6 +393,7 @@ internal static partial class OverlayRenderer
                 {
                     h.Add((f.IsPressed(i) ? 1 : 0) | (f.IsLatched(i) ? 2 : 0));
                     h.Add(scene.Buffers.Lights[i]);
+                    h.Add(scene.Buffers.Lights.Progress(i));
                 }
             for (int i = 0; i < f.StickCount; i++) { h.Add(f.StickIndex[i]); h.Add(f.StickXY[i * 2]); h.Add(f.StickXY[i * 2 + 1]); }
             if (s.FingerDots)
@@ -633,7 +634,7 @@ internal static partial class OverlayRenderer
     /// transform that the projection has around that point.
     /// </summary>
     private static void DrawLabel(ICanvas g, string text, float u, float v, float maxWidthPx, float fontPx,
-        float pxW, float pxH, Func<float, float, PointF> project, Color color, bool pill = false, bool bold = true)
+        float pxW, float pxH, Func<float, float, PointF> project, Color color, bool pill = false, bool bold = true, bool mono = false)
     {
         var p0 = project(u, v);
         var px = project(u + 1f / pxW * 100f, v);
@@ -651,7 +652,7 @@ internal static partial class OverlayRenderer
             float tw = Math.Min(size.Width, w);
             g.FillRectangle(Color.FromArgb(0xE0, 0x1E, 0x23, 0x2B), new RectangleF(-tw / 2 - fontPx * 0.5f, -fontPx * 0.75f, tw + fontPx, fontPx * 1.5f));
         }
-        g.DrawText(text, fontPx, bold, color, rect, TextAlign.Center, TextAlign.Center);
+        g.DrawText(text, fontPx, bold, color, rect, TextAlign.Center, TextAlign.Center, mono);
         g.Pop();
     }
 }

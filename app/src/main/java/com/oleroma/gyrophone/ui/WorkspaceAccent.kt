@@ -56,6 +56,15 @@ internal fun accentChildren(runtime: GamepadRuntime, profile: Profile): ChildInf
         }
     }
 
+/** Whose colour shows instead of the app's now, for the app's own Colour; null = the app's shows. */
+@Composable
+internal fun accentOwner(runtime: GamepadRuntime): String? {
+    val profile by runtime.activeProfile.collectAsStateWithLifecycle()
+    val index by runtime.workspaceIndex.collectAsStateWithLifecycle()
+    val ws = profile.workspaces.getOrNull(index)
+    return if (ws?.accent != null) ws.name else if (profile.defaults.accent != null) "Defaults" else null
+}
+
 /** The Colour setting of a workspace or the Defaults ([level]). */
 @Composable
 internal fun AccentRow(runtime: GamepadRuntime, level: WorkspaceLevel) {
@@ -69,3 +78,18 @@ internal fun AccentRow(runtime: GamepadRuntime, level: WorkspaceLevel) {
         ColourSwatches("Workspace colour", level.ws.accent ?: level.accentAbove ?: visuals.accent) { c -> level.edit { it.copy(accent = c) } }
     }
 }
+
+/** The workspaces of [profile] with a backdrop choice of their own, listed under the Defaults'. */
+internal fun backdropChildren(runtime: GamepadRuntime, profile: Profile): ChildInfo? =
+    profile.workspaces.filter { it.backdrop != null }.takeIf { it.isNotEmpty() }?.let { own ->
+        ChildInfo(own.map { ChildOverride(it.name, null) }) {
+            runtime.editActiveProfile { p -> p.copy(workspaces = p.workspaces.map { if (it.backdrop == null) it else it.copy(backdrop = null) }) }
+        }
+    }
+
+/** The Backdrop switch of a workspace or the Defaults ([level]). */
+@Composable
+internal fun BackdropRow(runtime: GamepadRuntime, level: WorkspaceLevel) = OverrideSwitch(
+    "Backdrop", "Light and the rings of an instrument behind the controls. It is drawn once, so it costs nothing while you play.",
+    level.ws.backdrop ?: level.backdropAbove, level.ws.backdrop != null, { level.edit { it.copy(backdrop = null) } }, children = level.backdropKids,
+) { on -> level.edit { it.copy(backdrop = on) } }

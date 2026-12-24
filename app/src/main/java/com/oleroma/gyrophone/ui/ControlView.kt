@@ -25,8 +25,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -37,16 +39,25 @@ import com.oleroma.gyrophone.core.model.LabelStyle
 import com.oleroma.gyrophone.core.model.LookDepth
 import com.oleroma.gyrophone.core.model.LookFill
 import com.oleroma.gyrophone.core.model.LookOutline
+import com.oleroma.gyrophone.core.model.LookTint
 import com.oleroma.gyrophone.core.model.PressEffect
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
 import com.oleroma.gyrophone.core.model.TouchShape
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.min
 
 /** A control's look with every level resolved, and the colour of what it sends ([com.oleroma.gyrophone.core.model.ActionColors]) and the app's [accent]. */
-internal class ShownLook(val look: ButtonLook, val action: Color?, val accent: Color) {
+internal class ShownLook(val look: ButtonLook, action: Color?, val accent: Color) {
+    /** Kept only where the look uses it, so a layer that sends something else leaves the others' looks equal. */
+    val action: Color? = action.takeIf { look.tint == LookTint.ACTION }
+
+    /** Equal looks share a painter: the pad works its looks out again whenever its mappings change. */
+    override fun equals(other: Any?): Boolean = other is ShownLook && other.look == look && other.action == action && other.accent == accent
+    override fun hashCode(): Int = 31 * look.hashCode() + accent.hashCode()
+
     /** The room its glow and effects need round it. */
     val outside: Dp = ControlPainter.outsideDp(look).dp
 
@@ -90,6 +101,8 @@ internal fun LiveControl(
     /** Where the finger that pressed it landed, from its top left (px); null = not a finger. */
     spot: () -> Offset? = { null },
     modifier: Modifier = Modifier,
+    /** Nothing covers it: its effects may run. */
+    visible: Boolean = true,
 ) {
     val isPressed by remember(control.id, editing) { derivedStateOf { !editing && pressed() } }
     val isLatched by remember(control.id, editing) { derivedStateOf { !editing && latched() } }
@@ -98,7 +111,8 @@ internal fun LiveControl(
     val live by remember(control.id, editing) { derivedStateOf { if (editing) null else liveLabelNow() } }
     val look = shown.look
     val held = isPressed || isLatched
-    val times = remember(control.id) { PressTimes() }
+    // Fresh after edit mode, which has no presses: an effect cut short by it must not stay lit.
+    val times = remember(control.id, editing) { PressTimes() }
     var frame by remember(control.id) { mutableLongStateOf(0L) }
     val spotNow by rememberUpdatedState(spot)
     val state = remember(selectedTint, isPressed, isLatched, syncTint, look) {
@@ -114,17 +128,17 @@ internal fun LiveControl(
     }
     val density = androidx.compose.ui.platform.LocalDensity.current.density
     val painters = remember(shown, control.shape, control.turn, density) { PainterCache(shown, control, density) }
-    if (ControlPainter.animates(look) && !editing) {
+    if (ControlPainter.animates(look) && !editing && visible) {
         LaunchedEffect(held, painters) {
             val start = withFrameNanos { it }
-            if (held) {
-                times.pressed = start
-                times.released = -1L
-                times.spot = spotNow() ?: Offset.Unspecified
-            } else if (times.pressed >= 0) times.released = start
+            // Only a press or a lift starts an effect: a new look or size goes on from where it was.
+            if (held && !times.down) times.press(start, spotNow() ?: Offset.Unspecified)
+            else if (!held && times.down) times.released = start
             frame = start
             var now = start
             while (painters.last?.running(times, held, now) == true) {
+                // Slow breathing looks the same at a few dozen frames a second.
+                if (painters.last?.onlyBreathes(times, held, now) == true) delay(BREATH_FRAME_MS)
                 now = withFrameNanos { it }
                 frame = now
             }
@@ -137,7 +151,8 @@ internal fun LiveControl(
             .size(widthDp, heightDp)
             .drawWithCache {
                 val p = painters.of(size)
-                onDrawBehind { p.draw(this, state.over(p), times, frame) }
+                val shownState = p?.let { state.over(it) }
+                onDrawBehind { if (p != null && shownState != null) p.draw(this, shownState, times, frame) }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -148,9 +163,13 @@ internal fun LiveControl(
         val inset = labelInset(control, widthDp)
         val style = MaterialTheme.typography.labelLarge
         val showsLive = live != null
-        val color = look.labelColor?.let(::argb) ?: if (shown.styled) GpColor.text else Color.White
-        val labelStyle = remember(style, look, showsLive) {
-            val weight = if (showsLive || look.labelBold == true) FontWeight.Bold else style.fontWeight
+        val color = look.labelColor?.let(::argb) ?: when {
+            look.fill == LookFill.DEEP -> if (held) Color.White else DEEP_LABEL
+            shown.styled -> GpColor.text
+            else -> Color.White
+        }
+        val labelStyle = remember(style, look, showsLive, held && look.fill == LookFill.DEEP) {
+            val weight = if (showsLive || look.labelBold == true || (held && look.fill == LookFill.DEEP)) FontWeight.Bold else style.fontWeight
             if (look.labelStyle != LabelStyle.TECH) style.copy(fontWeight = weight)
             else style.copy(fontWeight = weight, fontFamily = GP_MONO, letterSpacing = 0.6.sp)
         }
@@ -163,6 +182,11 @@ internal fun LiveControl(
             style = labelStyle,
             autoSize = TextAutoSize.StepBased(minFontSize = MIN_LABEL_SP.sp, maxFontSize = largest, stepSize = 0.5.sp),
             modifier = Modifier
+                // On a dial stick's hub, and moves with it.
+                .then(if (!stick || look.fill != LookFill.DEEP) Modifier else Modifier.graphicsLayer {
+                    val k = knob()
+                    translationX = k.x * knobRadiusPx; translationY = k.y * knobRadiusPx
+                })
                 .then(if (!sinks) Modifier else Modifier.graphicsLayer {
                     // Sinks with the body.
                     val k = 1f - (look.sink ?: 0f) * ButtonLook.MAX_SINK * (if (state.lit != null) 1f else 0f)
@@ -173,19 +197,23 @@ internal fun LiveControl(
     }
 }
 
+/** Between two frames of a held control that only breathes. */
+private const val BREATH_FRAME_MS = 24L
+
 /** A control lit in its look's own press colour, which only its painter knows. */
 private val PRESSED_BY_LOOK = Color(0x01020304)
 private val LATCHED = Color(0xFF8FE39A)
 
 private fun ControlState.over(p: ControlPainter): ControlState = if (lit == PRESSED_BY_LOOK) ControlState(p.pressColor, rim) else this
 
-/** A control's painter, made again only when its size changes. */
+/** A control's painter, made again only when its size changes; none while it has no size (the pad is being laid out). */
 private class PainterCache(private val shown: ShownLook, private val control: TouchControl, private val density: Float) {
     var last: ControlPainter? = null
         private set
     private var size = Size.Unspecified
 
-    fun of(s: Size): ControlPainter {
+    fun of(s: Size): ControlPainter? {
+        if (s.isEmpty()) return null
         last?.takeIf { size == s }?.let { return it }
         // A stick is round whatever its shape says.
         val stick = control.kind == TouchKind.STICK
@@ -217,6 +245,10 @@ private fun StickKnob(shown: ShownLook, state: ControlState, knob: () -> Offset,
         })
         return
     }
+    if (shown.look.fill == LookFill.DEEP) {
+        DeepKnob(shown, knob, radiusPx, widthDp, density)
+        return
+    }
     val cap = remember(shown) {
         val l = shown.look
         ShownLook(
@@ -228,27 +260,93 @@ private fun StickKnob(shown: ShownLook, state: ControlState, knob: () -> Offset,
         )
     }
     val times = remember { PressTimes() }
+    // Kept over recompositions (each touch and lift): only another size or look makes them again.
+    val caps = remember(cap, density) { CapCache(cap, density) }
     Box(
-        Modifier.size(widthDp).drawWithCache {
+        // A layer of its own, so stick motion doesn't draw the base and label again.
+        Modifier.size(widthDp).graphicsLayer {}.drawWithCache {
             val s = size.minDimension
-            val painter = ControlPainter(cap.look, TouchShape.CIRCLE, 0, Size(s / 2.4f, s / 2.4f), density, cap.action, cap.accent)
+            val painter = caps.of(s)
+            val side = caps.side
             onDrawBehind {
+                if (painter == null || side == null) return@onDrawBehind
                 val k = knob()
                 val push = min(1f, k.getDistance())
                 if (push > 0.02f) {
                     val angle = atan2(k.y, k.x) * 180 / PI.toFloat()
                     val c = painter.pressColor
                     val w = s * 0.045f
-                    drawArc(
-                        Brush.radialGradient(0.7f to c.copy(alpha = 0f), 1f to c.copy(alpha = 0.35f * push), radius = s / 2),
-                        angle - LIT_SIDE, 2 * LIT_SIDE, true,
-                    )
+                    drawArc(side, angle - LIT_SIDE, 2 * LIT_SIDE, true, alpha = push)
                     drawArc(c.copy(alpha = push), angle - LIT_SIDE, 2 * LIT_SIDE, false, Offset(w / 2, w / 2), Size(s - w, s - w), style = Stroke(w, cap = StrokeCap.Round))
                 }
-                translate(k.x * radiusPx + s / 2 - s / 4.8f, k.y * radiusPx + s / 2 - s / 4.8f) { painter.draw(this, ControlState(null), times, 0L) }
+                translate(k.x * radiusPx + s / 2 - s / 4.8f, k.y * radiusPx + s / 2 - s / 4.8f) { painter.draw(this, AT_REST, times, 0L) }
             }
         },
     )
+}
+
+/**
+ * A stick in the Dial look: a hub with a small reticle, and while it is pushed the slot of the ring on
+ * that side lit as an action wheel's is, with a pointer on the hub.
+ */
+@Composable
+private fun DeepKnob(shown: ShownLook, knob: () -> Offset, radiusPx: Float, widthDp: Dp, density: Float) {
+    Box(
+        Modifier.size(widthDp).graphicsLayer {}.drawWithCache {
+            val r = size.minDimension / 2
+            val hub = r * DEEP_HUB
+            val dp = density
+            val c = ControlPainter.tintOf(shown.look, shown.action, shown.accent) ?: shown.accent
+            val slot = WheelPainter.segmentPath(hub + 6 * dp, r - 7 * dp, DEEP_SLOT, 4 * dp, 5 * dp)
+            val slotFill = Brush.radialGradient(0.4f to c.copy(alpha = 0.06f), 1f to c.copy(alpha = 0.62f), center = Offset.Zero, radius = r)
+            val bright = lerp(c, Color.White, 0.35f)
+            val cap = Brush.radialGradient(0f to ControlPainter.DEEP_DARK, 0.7f to lerp(ControlPainter.DEEP_DARK, c, 0.08f), 1f to lerp(ControlPainter.DEEP_DARK, c, 0.3f), center = Offset.Zero, radius = hub)
+            val hair = Stroke(dp)
+            val pointer = androidx.compose.ui.graphics.Path().apply { moveTo(0f, -hub - 1.5f * dp); lineTo(-4f * dp, -hub + 5 * dp); lineTo(4f * dp, -hub + 5 * dp); close() }
+            onDrawBehind {
+                val k = knob()
+                val push = min(1f, k.getDistance())
+                translate(size.width / 2, size.height / 2) {
+                    val turn = atan2(k.y, k.x) * 180 / PI.toFloat() + 90f
+                    if (push > 0.04f) rotate(turn, Offset.Zero) {
+                        drawPath(slot, slotFill, alpha = push)
+                        drawPath(slot, bright.copy(alpha = push), style = Stroke(1.5f * dp))
+                    }
+                    translate(k.x * radiusPx, k.y * radiusPx) {
+                        drawCircle(cap, hub, Offset.Zero)
+                        drawCircle(if (push > 0.04f) bright else c.copy(alpha = 0.7f), hub, Offset.Zero, style = Stroke(1.25f * dp))
+                        drawCircle(c.copy(alpha = 0.22f), hub - 4 * dp, Offset.Zero, style = hair)
+                        for (i in 0 until 4) rotate(90f * i, Offset.Zero) { drawLine(c.copy(alpha = 0.6f), Offset(0f, -hub + 4 * dp), Offset(0f, -hub + 9 * dp), dp) }
+                        if (push > 0.04f) rotate(turn, Offset.Zero) { drawPath(pointer, bright) }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** The hub's radius of the stick's, and the degrees of ring a push lights. */
+private const val DEEP_HUB = 0.4f
+private const val DEEP_SLOT = 62f
+private val DEEP_LABEL = Color(0xFFC6D2E0)
+
+private val AT_REST = ControlState(null)
+
+/** A stick cap's painter and the light on the side it is pushed to, made again only when the size changes. */
+private class CapCache(private val cap: ShownLook, private val density: Float) {
+    private var size = 0f
+    private var painter: ControlPainter? = null
+    var side: Brush? = null
+        private set
+
+    /** For a stick [s] px wide; null while it has no size. */
+    fun of(s: Float): ControlPainter? {
+        if (s == size) return painter
+        size = s
+        painter = if (s <= 0f) null else ControlPainter(cap.look, TouchShape.CIRCLE, 0, Size(s / 2.4f, s / 2.4f), density, cap.action, cap.accent)
+        side = painter?.pressColor?.let { Brush.radialGradient(0.7f to it.copy(alpha = 0f), 1f to it.copy(alpha = 0.35f), radius = s / 2) }
+        return painter
+    }
 }
 
 /** A stick's cap is at least this solid, so it stands out of its base. */

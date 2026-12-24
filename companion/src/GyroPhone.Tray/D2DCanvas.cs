@@ -690,12 +690,12 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
     private readonly IDWriteFactory _write;
     private readonly ID2D1SolidColorBrush _brush;
     private readonly ID2D1StrokeStyle _round, _joined, _dashed;
-    private readonly Dictionary<(float, bool), IDWriteTextFormat> _formats = [];
+    private readonly Dictionary<(float, bool, bool), IDWriteTextFormat> _formats = [];
     // Text drawn once into a bitmap, then shown (turned and tilted with the phone) as an image: text
     // under a tilt is otherwise built from its glyphs' outlines every frame, the dearest part of a
     // frame. Keyed by everything that changes the picture, the scale rounded to an eighth.
     private readonly Dictionary<TextKey, ID2D1Bitmap1> _texts = [];
-    private readonly Dictionary<(string Text, float Px, bool Bold), SizeF> _measures = [];
+    private readonly Dictionary<(string Text, float Px, bool Bold, bool Mono), SizeF> _measures = [];
     private readonly ID2D1DeviceContext _textDc;
     private readonly ID2D1SolidColorBrush _textBrush;
     // The geometry of the last filled polygon: an outline of the same points reuses it.
@@ -742,7 +742,7 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         return t;
     }
 
-    private readonly record struct TextKey(string Text, float Px, bool Bold, int Argb, float W, float H, TextAlign Hz, TextAlign Vt, int Scale8);
+    private readonly record struct TextKey(string Text, float Px, bool Bold, bool Mono, int Argb, float W, float H, TextAlign Hz, TextAlign Vt, int Scale8);
     // What each Push did, so Pop undoes it: a transform to restore, or a layer (with its geometry) to pop.
     private readonly Stack<(Matrix3x2? Transform, ID2D1Geometry? Geometry, bool Layer)> _stack = new();
 
@@ -1041,18 +1041,18 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         else _dc.PopAxisAlignedClip();
     }
 
-    private IDWriteTextFormat Format(float px, bool bold)
+    private IDWriteTextFormat Format(float px, bool bold, bool mono)
     {
         px = MathF.Max(1f, MathF.Round(px * 4f) / 4f);
-        if (_formats.TryGetValue((px, bold), out var f)) return f;
+        if (_formats.TryGetValue((px, bold, mono), out var f)) return f;
         if (_formats.Count >= 32)
         {
             foreach (var old in _formats.Values) old.Dispose();
             _formats.Clear();
         }
-        f = _write.CreateTextFormat("Segoe UI", null, bold ? FontWeight.Bold : FontWeight.Normal, Vortice.DirectWrite.FontStyle.Normal, FontStretch.Normal, px, "en-us");
+        f = _write.CreateTextFormat(mono ? "Consolas" : "Segoe UI", null, bold ? FontWeight.Bold : FontWeight.Normal, Vortice.DirectWrite.FontStyle.Normal, FontStretch.Normal, px, "en-us");
         f.WordWrapping = WordWrapping.NoWrap;
-        return _formats[(px, bold)] = f;
+        return _formats[(px, bold, mono)] = f;
     }
 
     private void Align(IDWriteTextFormat f, TextAlign h, TextAlign v)
@@ -1061,7 +1061,7 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         f.ParagraphAlignment = v == TextAlign.Near ? ParagraphAlignment.Near : v == TextAlign.Far ? ParagraphAlignment.Far : ParagraphAlignment.Center;
     }
 
-    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v)
+    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v, bool mono = false)
     {
         if (text.Length == 0 || color.A == 0 || r.Width <= 0 || r.Height <= 0) return;
         // The size it shows at: the transform's scale, to an eighth (at most 4×).
@@ -1070,7 +1070,7 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         int scale8 = Math.Clamp((int)MathF.Ceiling(scale * 8f), 1, 32);
         float q = scale8 / 8f;
         int bw = (int)MathF.Ceiling(r.Width * q), bh = (int)MathF.Ceiling(r.Height * q);
-        var f = Format(px, bold);
+        var f = Format(px, bold, mono);
         if (bw > 2048 || bh > 2048 || _noTextCache)
         {
             Align(f, h, v);
@@ -1079,7 +1079,7 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         }
         // Cached opaque, its alpha drawn as the bitmap's opacity: a fading text is one bitmap, not one per step.
         var opaque = Color.FromArgb(255, color);
-        var key = new TextKey(text, px, bold, opaque.ToArgb(), r.Width, r.Height, h, v, scale8);
+        var key = new TextKey(text, px, bold, mono, opaque.ToArgb(), r.Width, r.Height, h, v, scale8);
         if (!_texts.TryGetValue(key, out var bitmap))
         {
             if (_texts.Count >= 256)
@@ -1129,14 +1129,14 @@ internal sealed class D2DCanvas : ICanvas, IDisposable
         }
     }
 
-    public SizeF MeasureText(string text, float px, bool bold)
+    public SizeF MeasureText(string text, float px, bool bold, bool mono = false)
     {
         // Measured once: the Keys and FPS overlays measure the same few texts every frame.
-        if (_measures.TryGetValue((text, px, bold), out var size)) return size;
+        if (_measures.TryGetValue((text, px, bold, mono), out var size)) return size;
         if (_measures.Count >= 512) _measures.Clear();
-        using var layout = _write.CreateTextLayout(text, Format(px, bold), 100_000f, 100_000f);
+        using var layout = _write.CreateTextLayout(text, Format(px, bold, mono), 100_000f, 100_000f);
         var m = layout.Metrics;
-        return _measures[(text, px, bold)] = new SizeF(m.WidthIncludingTrailingWhitespace, m.Height);
+        return _measures[(text, px, bold, mono)] = new SizeF(m.WidthIncludingTrailingWhitespace, m.Height);
     }
 
     public void Dispose()

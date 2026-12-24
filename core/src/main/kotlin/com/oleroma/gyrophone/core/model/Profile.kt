@@ -25,7 +25,10 @@ enum class TouchKind { BUTTON, STICK, FULLSCREEN, DISPLAY, CURVE }
 enum class TouchShape(val label: String, val turns: Boolean = false) {
     CIRCLE("Circle"), SQUARE("Square"), PILL("Pill"), HEXAGON("Hexagon", turns = true), OCTAGON("Octagon"), DIAMOND("Diamond"),
     ARROW("Arrow", turns = true), TRIANGLE("Triangle", turns = true), SHIELD("Shield", turns = true), SLANT("Slant", turns = true),
-    CHAMFER("Cut corners", turns = true);
+    CHAMFER("Cut corners", turns = true),
+
+    /** A quarter of a ring, its curve up until turned: four round one spot make a wheel. */
+    SEGMENT("Wheel slot", turns = true);
 
     /** It has a width and a height of its own; a circle has one size. */
     val rect: Boolean get() = this != CIRCLE

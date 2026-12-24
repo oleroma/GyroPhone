@@ -53,7 +53,7 @@ fun PairDialog(view: PairingView, onConfirm: () -> Unit, onCancel: () -> Unit, o
                         fontWeight = FontWeight.Medium,
                         fontSize = 40.sp,
                     )
-                    Text("Check that your PC shows this code, then tap Confirm here and Allow on the PC")
+                    Text("Check that your PC shows this code, then tap Confirm here and Allow on the PC.")
                 }
                 when (s) {
                     PairState.Idle, PairState.Started -> Waiting("Contacting ${view.hostName}…")

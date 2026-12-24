@@ -29,6 +29,14 @@ internal object GpIcons {
     val Close = line("Close", "M6,6L18,18M18,6L6,18")
     val Check = line("Check", "M5,12.5L10,17.5L19,7")
 
+    // Marks on a mapping's chip.
+    /** Stays on until pressed again: a small switch. */
+    val Toggle = line("Toggle", "M8,7H16A5,5 0 0,1 16,17H8A5,5 0 0,1 8,7ZM14,12a2,2 0 1,0 4,0a2,2 0 1,0 -4,0", 1.8f)
+    /** Takes turns with the others. */
+    val Cycle = line("Cycle", "M5,10A7.5,7.5 0 0,1 18.5,8M18.5,4V8H14.5M19,14A7.5,7.5 0 0,1 5.5,16M5.5,20V16H9.5", 1.8f)
+    /** Starts, lasts or ends later. */
+    val Clock = line("Clock", "M4,12a8,8 0 1,0 16,0a8,8 0 1,0 -16,0M12,7.5V12L15,14", 1.8f)
+
     /** Back to what the level above does. */
     val Reset = line("Reset", "M5,4.5V9.5H10M5.6,9.5A7.5,7.5 0 1,1 4.6,14")
     val Buzz = line("Buzz", "M9,5H15V19H9ZM5.5,9V15M18.5,9V15M2.5,11V13M21.5,11V13")

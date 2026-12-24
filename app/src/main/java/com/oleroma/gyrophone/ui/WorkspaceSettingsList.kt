@@ -70,6 +70,9 @@ internal class WorkspaceLevel(
     val accentAbove: Long? = null,
     /** The workspaces below the Defaults with a colour of their own. */
     val accentKids: ChildInfo? = null,
+    /** The backdrop above this level's, and the workspaces that choose their own. */
+    val backdropAbove: Boolean = true,
+    val backdropKids: ChildInfo? = null,
 ) {
     /** [kids] by keys: a level lives as long as its settings (remembered), so each row looks its children up once. */
     private val kidsOf = HashMap<List<String>, ChildInfo?>()
@@ -100,11 +103,12 @@ internal fun workspaceLevel(ws: Workspace, defaults: Workspace, update: ((Worksp
         isOwn = { it in own },
         edit = update,
         reset = { k -> update { WorkspaceDefaults.reset(it, k, defaults) } },
-        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults).copy(accent = null) } },
+        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults).copy(accent = null, backdrop = null) } },
         children = { k -> kids.ofWorkspace(k) },
         resetChildren = { k -> update { OverridingChildren.resetWorkspace(it, k) } },
         lookAbove = defaults.look,
         accentAbove = defaults.accent,
+        backdropAbove = defaults.backdrop ?: true,
     )
 }
 
@@ -155,11 +159,12 @@ internal fun defaultsLevel(runtime: GamepadRuntime, profile: Profile): Workspace
         isOwn = { it in own },
         edit = { change -> runtime.editActiveProfile { it.copy(defaults = change(it.defaults)) } },
         reset = { k -> runtime.editActiveProfile { it.copy(defaults = WorkspaceDefaults.take(k, it.defaults, builtin)) } },
-        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }.copy(accent = null)) } },
+        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }.copy(accent = null, backdrop = null)) } },
         children = { k -> OverridingChildren.ofDefaults(kids, k) },
         resetChildren = { k -> runtime.editActiveProfile { OverridingChildren.resetDefaults(it, k) } },
         isRoot = true,
         accentKids = accentChildren(runtime, profile),
+        backdropKids = backdropChildren(runtime, profile),
     )
 }
 
@@ -402,6 +407,7 @@ internal fun WorkspaceSettings(
             headerModifier = header,
         ) {
             AccentRow(runtime, level)
+            BackdropRow(runtime, level)
             OverrideSlider(
                 key + "opacity", "Control opacity %.0f%%", ws.controlOpacity * 100, Profile.MIN_CONTROL_OPACITY * 100..100f, 1f,
                 own(WorkspaceDefaults.CONTROL_OPACITY), reset(WorkspaceDefaults.CONTROL_OPACITY), children = kids(WorkspaceDefaults.CONTROL_OPACITY),

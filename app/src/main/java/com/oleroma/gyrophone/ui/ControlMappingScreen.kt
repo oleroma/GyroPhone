@@ -341,18 +341,30 @@ private fun isSurface(input: BindableInput) = input.sources.firstOrNull() is Inp
 
 /**
  * A chip's text: its trigger's badge unless On touch ("Tap · Q"), its target, then marks for its
- * How and options: ¹ once, ⟲ toggle, ↻ cycle, ⏱ delays.
+ * How and options: ¹ once, ×2 repeat; with [marks] also ⟲ toggle, ↻ cycle and ⏱ delays, which a chip draws ([ChipMarks]).
  */
-private fun chipText(badge: String, target: OutputTarget, o: MapOptions?, range: String? = null): String = buildString {
+private fun chipText(badge: String, target: OutputTarget, o: MapOptions?, range: String? = null, marks: Boolean = true): String = buildString {
     if (badge.isNotEmpty()) append(badge).append(" · ")
     append(Describe.shortTarget(target))
     if (range != null) append(" ").append(range)
     if (o != null) {
-        if (o.mode.mark.isNotEmpty()) append(" ").append(o.mode.mark)
+        if (o.mode.mark.isNotEmpty() && (marks || o.mode != How.TOGGLE)) append(" ").append(o.mode.mark)
         if (o.mode == How.REPEAT) append(o.repeat.coerceIn(MapOptions.MIN_REPEAT, MapOptions.MAX_REPEAT))
-        if (o.cycle) append(" ↻")
-        if (o.startDelayMs > 0 || o.endDelayMs > 0 || o.minHoldMs != MapOptions.DEFAULT_MIN_HOLD_MS) append(" ⏱")
+        if (marks && o.cycle) append(" ↻")
+        if (marks && o.timed) append(" ⏱")
     }
+}
+
+/** It starts or ends later, or lasts longer, than its input. */
+private val MapOptions.timed: Boolean get() = startDelayMs > 0 || endDelayMs > 0 || minHoldMs != MapOptions.DEFAULT_MIN_HOLD_MS
+
+/** The drawn marks after a chip's text: toggle, cycle, delays. */
+@Composable
+private fun ChipMarks(o: MapOptions?, tint: Color) {
+    if (o == null) return
+    if (o.mode == How.TOGGLE) GpIcon(GpIcons.Toggle, Modifier.padding(end = 5.dp), 15.dp, tint, "Toggle")
+    if (o.cycle) GpIcon(GpIcons.Cycle, Modifier.padding(end = 5.dp), 14.dp, tint, "Cycle")
+    if (o.timed) GpIcon(GpIcons.Clock, Modifier.padding(end = 5.dp), 14.dp, tint, "Delays")
 }
 
 /** Card title in messages: surface actions carry their finger count. */
@@ -1797,8 +1809,13 @@ internal fun ControlMappingScreen(
         val src = c.source ?: return
         val at = shown.indexOfFirst { card -> linesOf(card).any { whereOn(it, src) != null } }
         if (at < 0) {
-            // On another finger count's list: that list, with it selected.
-            (src as? InputSource.Surface)?.let { fingers = it.fingers }
+            // On another list (a finger count's, the gyro's, the wheel's): that list, with it selected.
+            if (surfaceCards || physicalMotionId != null) fingers = when (src) {
+                is InputSource.Surface -> src.fingers
+                is InputSource.WheelSlot -> SLIDE_LIST
+                is InputSource.Gyro -> 0
+                else -> 1
+            }
             selectedSrc = src
             return
         }
@@ -1890,9 +1907,9 @@ internal fun ControlMappingScreen(
                                     control, view, control.look.over(ButtonLook.BUILT_IN), selected?.sources?.first(),
                                     onSlot = { s ->
                                         selectedSrc = s
-                                        // The header is the list's first item.
+                                        // After the readout and the header.
                                         val at = list.indexOfFirst { it.sources.first() == s }
-                                        if (at >= 0) scope.launch { listState.animateScrollToItem(at + 1) }
+                                        if (at >= 0) scope.launch { listState.animateScrollToItem(at + 2) }
                                     },
                                     update = { change -> onControlChange?.invoke(change) },
                                 )
@@ -2173,7 +2190,7 @@ internal fun ControlMappingScreen(
     val libraryHead: @Composable () -> Unit = {
         LibraryViewBar(libraryView, showView, Modifier.padding(horizontal = 8.dp))
         if (libraryView != LibraryView.TRY && selected != null && addTriggers.size > 1) {
-            WhenStrip(addTriggers, addWhen, { trigLabel(selected, it) }, { addWhen = it }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+            WhenStrip(addTriggers, addWhen, { trigLabel(selected, it) }, { addWhen = it }, Modifier.padding(horizontal = 10.dp))
         }
     }
 
@@ -2239,12 +2256,12 @@ internal fun ControlMappingScreen(
             if (b != libraryBounds) libraryBounds = b
         }) {
             if (libraryView != LibraryView.LIST) Column(
-                Modifier.fillMaxSize().background(colors.surfaceContainerLow).padding(top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxSize().gpPanelGlass().padding(top = 6.dp, bottom = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 libraryHead()
                 otherLibrary()
-            } else Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow).imePadding().padding(top = 6.dp)) {
+            } else Column(Modifier.fillMaxSize().gpPanelGlass().imePadding().padding(top = 6.dp)) {
                 libraryHead()
                 Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     SettingsSearchField(query, { query = it }, Modifier.weight(1f), placeholder = "Search: W, LT, wheel")
@@ -2258,7 +2275,7 @@ internal fun ControlMappingScreen(
                 }
                 val tabScroll = rememberScrollState()
                 if (q.isEmpty()) Row(
-                    Modifier.moreFade(tabScroll, GpColor.surface1).horizontalScroll(tabScroll).padding(horizontal = 12.dp),
+                    Modifier.moreFade(tabScroll).horizontalScroll(tabScroll).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2548,9 +2565,9 @@ internal fun ControlMappingScreen(
                             FilledTonalButton(onClick = onClose, contentPadding = compact) { Text("Done") }
                     }
                     val barScroll = rememberScrollState()
-                    val barFade = Modifier.moreFade(barScroll, colors.surfaceContainer).horizontalScroll(barScroll)
+                    val barFade = Modifier.moreFade(barScroll).horizontalScroll(barScroll)
                     // The bar sits on its own background, divided from the editor under it.
-                    Column(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
+                    Column(Modifier.fillMaxWidth().gpBar()) {
                         if (portrait) {
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { titleBar() }
@@ -3020,7 +3037,7 @@ internal fun ControlMappingScreen(
     }
     if (capturing) {
         Dialog(onDismissRequest = { capturing = false }) {
-            Surface(shape = GpShape.dialog, color = GpColor.surface2, border = BorderStroke(GpDim.hairline, GpColor.edge)) {
+            Surface(Modifier.dialogPanel(), shape = GpShape.dialog, color = Color.Transparent) {
                 KeyCapturePanel(
                     runtime = runtime,
                     accepts = { t -> selected?.let { allows(allowedTargets(it), t) } == true },
@@ -3257,7 +3274,7 @@ private fun CardLines(lines: List<CardLine>, ctx: ChipContext) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ln.onGear?.let { g ->
-                    IconTap(GpIcons.Gear, "Settings of ${ln.label}", g, Modifier.padding(end = 2.dp), GpColor.accent, 32.dp)
+                    IconTap(GpIcons.Gear, "Settings of ${ln.label}", g, tint = GpColor.accent)
                 }
                 if (ln.label.isEmpty()) Text(
                     "New",
@@ -3554,12 +3571,14 @@ private fun ChipRow(line: CardLine, ctx: ChipContext) {
                     if (setId != MappingSet.BASE) SetNumber(setId, Modifier.padding(start = 6.dp))
                     ActionMark(t, modifier = Modifier.padding(start = if (setId == MappingSet.BASE) 9.dp else 6.dp))
                     Text(
-                        chipText(line.badge(item.trigger, item.where), t, line.optionsOf(item), line.rangeOf(item)),
+                        chipText(line.badge(item.trigger, item.where), t, line.optionsOf(item), line.rangeOf(item), marks = false),
                         style = MaterialTheme.typography.labelLarge,
                         color = fg,
                         maxLines = 1,
-                        modifier = Modifier.padding(start = 6.dp, end = 10.dp),
+                        modifier = Modifier.padding(start = 6.dp, end = 5.dp),
                     )
+                    ChipMarks(line.optionsOf(item), fg)
+                    Spacer(Modifier.width(5.dp))
                 }
             }
 
@@ -3716,9 +3735,8 @@ private fun LibraryChip(
         Modifier
             .alpha(if (enabled || dragging) 1f else 0.38f)
             .dragSource(dragKey, coords) { start(it) }
+            .gpGlass(CHIP_SHAPE, lit, arc = dragging)
             .clip(CHIP_SHAPE)
-            .background(if (lit) GpColor.accentFill else GpColor.surface2)
-            .border(if (dragging) 2.dp else GpDim.hairline, if (lit) GpColor.accent else GpColor.hairline, CHIP_SHAPE)
             .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 36.dp)
             .padding(horizontal = 10.dp),
@@ -3878,12 +3896,6 @@ private fun SplitHandle(landscape: Boolean, onMove: (Float) -> Unit, onEnd: () -
     val end by rememberUpdatedState(onEnd)
     Box(
         (if (landscape) Modifier.fillMaxHeight().width(20.dp) else Modifier.fillMaxWidth().height(20.dp))
-            .background(GpColor.surface1)
-            .drawBehind {
-                val w = GpDim.hairline.toPx()
-                drawRect(GpColor.hairline, size = if (landscape) Size(w, size.height) else Size(size.width, w))
-                drawRect(GpColor.hairline, if (landscape) Offset(size.width - w, 0f) else Offset(0f, size.height - w), if (landscape) Size(w, size.height) else Size(size.width, w))
-            }
             .pointerInput(landscape) {
                 detectDragGestures(onDragEnd = { end() }, onDragCancel = { end() }) { change, amount ->
                     change.consume()

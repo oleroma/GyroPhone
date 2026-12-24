@@ -14,7 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -59,8 +61,9 @@ internal fun cutPath(at: Offset, size: Size, cut: Float): Path = Path().apply {
 internal fun DrawScope.cutBox(fill: Color, line: Color, cut: Dp, width: Dp = EDITOR_LINE) {
     val w = width.toPx()
     val p = cutPath(Offset(w / 2, w / 2), Size(size.width - w, size.height - w), cut.toPx())
-    if (fill.alpha > 0f) drawPath(p, fill)
-    if (line.alpha > 0f) drawPath(p, line, style = Stroke(w))
+    // As glass: the light comes in from the top, and the edge goes out below.
+    if (fill.alpha > 0f) drawPath(p, Brush.verticalGradient(0f to lerp(fill, line.copy(alpha = fill.alpha), 0.16f), 1f to lerp(fill, GpColor.glass.copy(alpha = fill.alpha), 0.6f), endY = size.height))
+    if (line.alpha > 0f) drawPath(p, Brush.verticalGradient(0f to line, 1f to line.copy(alpha = line.alpha * 0.4f), endY = size.height), style = Stroke(w))
 }
 
 internal fun Modifier.cutBox(fill: Color, line: Color, cut: Dp = 6.dp): Modifier = drawBehind { cutBox(fill, line, cut) }
@@ -84,29 +87,23 @@ internal fun EditorTag(text: String, modifier: Modifier = Modifier, color: Color
     Text(text.uppercase(), modifier, color = color, style = EDITOR_TAG, maxLines = 1, softWrap = false)
 }
 
-/** One of a few choices side by side: a thin line under the chosen one, no filled pills. */
+/** One of a few choices side by side: small panes of glass, the chosen one lit. */
 @Composable
 internal fun EditorSegment(
     label: String,
     chosen: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 34.dp,
+    height: Dp = 40.dp,
     /** Drawn before the label, in the label's colour. */
     icon: (@Composable (Color) -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val fg = if (chosen) colors.primary else colors.onSurfaceVariant
+    val fg = if (chosen) GpColor.accentText else colors.onSurfaceVariant
     Box(
         modifier
             .height(height)
-            .drawBehind {
-                if (chosen) cutBox(colors.primary.copy(alpha = 0.14f), colors.primary.copy(alpha = 0.7f), 6.dp)
-                else {
-                    val y = size.height - 0.5.dp.toPx()
-                    drawLine(colors.outlineVariant.copy(alpha = 0.6f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                }
-            }
+            .gpGlass(GpShape.chip, chosen, touchBox = 40.dp)
             .clickable(onClick = onClick)
             .semantics { role = Role.Tab; selected = chosen }
             .padding(horizontal = 6.dp),

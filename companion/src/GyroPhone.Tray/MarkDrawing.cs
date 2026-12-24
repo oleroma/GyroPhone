@@ -18,6 +18,8 @@ internal static class MarkDrawing
     private static readonly Color PlainText = Color.White;
     private static readonly Color ToggleOn = Color.FromArgb(unchecked((int)0xFF8FE39A));
     private static readonly Color ToggleOff = Color.FromArgb(unchecked((int)0xFF9E9E9E));
+    /// <summary>A slider another one overrides now.</summary>
+    private static readonly Color Overridden = Color.FromArgb(unchecked((int)0xFF7A7A7A));
     private static readonly Color Tick = Color.FromArgb(191, 255, 255, 255);
     private static readonly Color IconBack = Color.FromArgb(unchecked((int)0xB0141418));
 
@@ -143,6 +145,7 @@ internal static class MarkDrawing
             var at = new LookDrawing.Place(g, r.X + w / 2, r.Y + h / 2, pxW, pxH, project, scale, 1f, dp);
             if (Looked(at, look, b, w, h, v, ref c)) return;
         }
+        else if (b.Overridden) c = Overridden;
         var fill = Color.FromArgb((int)(c.A * 0.18f), c);
         float line = LineDp * dp * scale, stroke = TickStrokeDp * dp * scale;
         float Len(bool major) => (major ? MajorDp : MinorDp) * dp;
@@ -218,9 +221,10 @@ internal static class MarkDrawing
     /// </summary>
     private static bool Looked(in LookDrawing.Place at, OverlayLook look, OverlayBar b, float w, float h, float v, ref Color c)
     {
-        if (look.SliderColor is { } own) c = Color.FromArgb(own);
+        if (b.Overridden) c = Overridden;
+        else if (look.SliderColor is { } own) c = Color.FromArgb(own);
         if (look.Slider == SliderFill.Classic) return false;
-        var full = look.SliderColor2 is { } to ? Color.FromArgb(to) : LookDrawing.Shade(c, 0.4f);
+        var full = b.Overridden ? c : look.SliderColor2 is { } to ? Color.FromArgb(to) : LookDrawing.Shade(c, 0.4f);
         SliderDrawing.Draw(at, look.Slider, look.Handle, b.Axis, w, h, v, c, full, b.Steps);
         c = Color.Transparent;
         // These have marks of their own.

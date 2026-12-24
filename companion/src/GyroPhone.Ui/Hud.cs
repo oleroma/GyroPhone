@@ -12,6 +12,13 @@ internal static class Hud
 {
     internal static DependencyProperty Brush<T>(string name) => Property<T, Brush?>(name, null);
 
+    /// <summary>A hairline as thick as WPF draws a 1 px border at this screen's scale: whole pixels, so it stays sharp at 125 % and 150 %.</summary>
+    internal static double Hairline(Visual v)
+    {
+        double scale = VisualTreeHelper.GetDpi(v).DpiScaleX;
+        return Math.Max(1, Math.Round(scale)) / scale;
+    }
+
     internal static DependencyProperty Property<T, TValue>(string name, TValue value, FrameworkPropertyMetadataOptions also = FrameworkPropertyMetadataOptions.None) =>
         DependencyProperty.Register(name, typeof(TValue), typeof(T),
             new FrameworkPropertyMetadata(value, FrameworkPropertyMetadataOptions.AffectsRender | also));
@@ -51,7 +58,7 @@ public sealed class CutBorder : Decorator
 
     protected override void OnRender(DrawingContext drawingContext)
     {
-        const double half = Line / 2;
+        double line = Hud.Hairline(this), half = line / 2;
         double r = ActualWidth - half, b = ActualHeight - half;
         if (r <= half || b <= half) return;
         double cut = Math.Min(Cut, Math.Min(r, b) / 2);
@@ -65,7 +72,7 @@ public sealed class CutBorder : Decorator
         Pen? pen = null;
         if (BorderBrush is { } edge)
         {
-            pen = new Pen(edge, Line);
+            pen = new Pen(edge, line);
             if (pen.CanFreeze) pen.Freeze();
         }
         drawingContext.DrawGeometry(Background, pen, shape);
@@ -77,7 +84,7 @@ public sealed class HudPanel : Border
 {
     public static readonly DependencyProperty BracketProperty = Hud.Brush<HudPanel>(nameof(Bracket));
 
-    private const double Arm = 8, Line = 1;
+    private const double Arm = 8;
 
     public Brush? Bracket { get => (Brush?)GetValue(BracketProperty); set => SetValue(BracketProperty, value); }
 
@@ -86,14 +93,14 @@ public sealed class HudPanel : Border
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
-        double w = ActualWidth, h = ActualHeight;
+        double w = ActualWidth, h = ActualHeight, line = Hud.Hairline(this);
         if (Bracket is not { } brush || w < 2 * Arm || h < 2 * Arm) return;
         foreach (double x in new[] { 0, w - Arm })
-            foreach (double y in new[] { 0, h - Line })
-                dc.DrawRectangle(brush, null, new Rect(x, y, Arm, Line));
-        foreach (double x in new[] { 0, w - Line })
+            foreach (double y in new[] { 0, h - line })
+                dc.DrawRectangle(brush, null, new Rect(x, y, Arm, line));
+        foreach (double x in new[] { 0, w - line })
             foreach (double y in new[] { 0, h - Arm })
-                dc.DrawRectangle(brush, null, new Rect(x, y, Line, Arm));
+                dc.DrawRectangle(brush, null, new Rect(x, y, line, Arm));
     }
 }
 

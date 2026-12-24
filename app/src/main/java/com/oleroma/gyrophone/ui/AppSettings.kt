@@ -303,6 +303,12 @@ private fun AppTab(runtime: GamepadRuntime) {
                 Column {
                     Text("Accent colour", style = MaterialTheme.typography.bodyMedium)
                     ColourSwatches("Accent colour", visuals.accent) { runtime.setTouchVisuals(visuals.copy(accent = it)) }
+                    accentOwner(runtime)?.let {
+                        Text(
+                            "Not shown now: $it has a Colour of its own (its settings, Buttons), which goes before this one.",
+                            Modifier.padding(vertical = 4.dp), color = GpColor.warn, style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     Hint("Every page, and each control and slider on the pad that has no colour of its own, takes it, except in a workspace with a Colour of its own (its settings, Buttons). The pad's look is in Defaults, Buttons, or each workspace's own.")
                 }
             }

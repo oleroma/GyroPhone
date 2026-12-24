@@ -131,7 +131,7 @@ private fun DrawScope.drawHandles(phone: Boolean) {
             val r = Rect(x0 + inset, top + inset, x0 + hw - inset, top + u - inset)
             addRoundRect(if (left) RoundRect(r, outer, inner, inner, outer) else RoundRect(r, inner, outer, outer, inner))
         }
-        drawPath(shell(0f), GpColor.surface1.copy(alpha = 0.7f))
+        drawPath(shell(0f), restGlass(size, GpColor.accent, 0.8f))
         drawPath(shell(0f), line, style = hair)
         drawPath(shell(0.025f * u), faint, style = hair)
         val mid = x0 + hw / 2
@@ -211,7 +211,7 @@ internal fun KeyboardView(board: ControlBoard) {
         val unit = (maxWidth - KEYS_EDGE * 2) / units
         val keyH = min(unit * (if (narrow) 1.6f else 1.3f), (maxHeight - KEYS_EDGE * 2 * blocks.size - 40.dp) / (rows.size * blocks.size))
         Column(Modifier.align(Alignment.Center), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
-            for (block in blocks) Column(Modifier.gpPanel(bracket = GpColor.accent).padding(KEYS_EDGE)) {
+            for (block in blocks) Column(Modifier.gpPanel().padding(KEYS_EDGE)) {
                 for (row in block) Row {
                     for (k in row) {
                         val code = k.code
@@ -318,7 +318,7 @@ internal fun PhoneView(board: ControlBoard) {
                 fun ring(inset: Float) = Triple(body.topLeft + Offset(inset, inset), Size(body.width - 2 * inset, body.height - 2 * inset), CornerRadius(size.height * 0.12f - inset))
                 val inset = size.height * 0.035f
                 val (at, s, r) = ring(0f)
-                drawRoundRect(GpColor.surface1, at, s, r)
+                drawRoundRect(restGlass(size, GpColor.accent), at, s, r)
                 drawRoundRect(GpColor.edge, at, s, r, style = hair)
                 val (sAt, sSize, sR) = ring(inset)
                 drawRoundRect(GpColor.bg, sAt, sSize, sR)

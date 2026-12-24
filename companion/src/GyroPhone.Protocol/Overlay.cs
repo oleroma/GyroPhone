@@ -337,7 +337,7 @@ public sealed record OverlayFrameLine(string Text, byte Color)
 }
 
 /// <summary>A Position bar on a button: <paramref name="Axis"/> 0 X, 1 Y, 2 distance, 3 angle; value 0..1; its Snap steps (0 none).</summary>
-public sealed record OverlayBar(byte Axis, float Value, int Steps);
+public sealed record OverlayBar(byte Axis, float Value, int Steps, bool Overridden = false);
 
 /// <summary>
 /// One button's frame and bars as the pad shows them: <paramref name="Control"/> its index in the layout (-1 the
@@ -400,7 +400,7 @@ public sealed record OverlayMarks(ushort Version, ushort LayoutVersion, float Te
             for (int k = 0; k < barCount; k++)
             {
                 if (!Has(5)) return null;
-                bars.Add(new OverlayBar(b[p], Le.U16(b, p + 1) / 65535f, Le.U16(b, p + 3)));
+                bars.Add(new OverlayBar(b[p], Le.U16(b, p + 1) / 65535f, Le.U16(b, p + 3), k < 4 && (flags & (8 << k)) != 0));
                 p += 5;
             }
             marks.Add(new OverlayMark(control, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, lines, bars));

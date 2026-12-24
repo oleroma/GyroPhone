@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,7 +67,7 @@ internal fun CopyMappingsDialog(
             ) {
                 GpHeading("Workspace")
                 for (w in others) {
-                    Choice(w.name, null, selected = w.id == fromId) { fromId = w.id }
+                    Choice(w.name, null, selected = w.id == fromId, picture = { PadMiniature(w, Modifier.width(112.dp)) }) { fromId = w.id }
                 }
                 GpHeading("What to copy", Modifier.padding(top = 8.dp))
                 Choice(
@@ -110,9 +111,9 @@ internal fun CopyMappingsDialog(
 }
 
 @Composable
-private fun Choice(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
+private fun Choice(title: String, detail: String?, selected: Boolean, picture: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = GpDim.touch).padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(end = 8.dp))
@@ -122,5 +123,6 @@ private fun Choice(title: String, detail: String?, selected: Boolean, onClick: (
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        picture?.invoke()
     }
 }

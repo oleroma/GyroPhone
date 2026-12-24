@@ -105,8 +105,8 @@ data class OverlayLine(val text: String, val color: Int) {
     }
 }
 
-/** A Position bar: [axis] the [com.oleroma.gyrophone.core.model.FingerAxis] ordinal, [value] 0..1, [steps] its Snap steps (0 = none). */
-data class OverlayBar(val axis: Int, val value: Float, val steps: Int)
+/** A Position bar: [axis] the [com.oleroma.gyrophone.core.model.FingerAxis] ordinal, [value] 0..1, [steps] its Snap steps (0 = none); [overridden]: another slider has its setting now, so it is grey. */
+data class OverlayBar(val axis: Int, val value: Float, val steps: Int, val overridden: Boolean = false)
 
 /**
  * The data of the PC's phone overlay, gathered while the PC asks for it ([wanted], from
@@ -148,7 +148,8 @@ data class OverlayBar(val axis: Int, val value: Float, val steps: Int)
  * count; u8 length; then [PIECE_DATA] bytes of the frames blob, sent when they change (at most with each
  * OVERLAY) and every second. The blob ([encodeFrames]): u8 format (1); u16 the layout version it is for;
  * u16 text size (pad px × 10); u16 one dp (pad px × 100); u32 the bars' colour (ARGB); u8 mark count; per mark u8 control index (0xFF
- * the touchpad), u8 flags (1 inside, 2 on one row, 4 sliders icon), u8 line count, per line u8 colour
+ * the touchpad), u8 flags (1 inside, 2 on one row, 4 sliders icon, 8 to 64 its 1st to 4th bar grey: overridden),
+ * u8 line count, per line u8 colour
  * ([OverlayLine.PLAIN], [OverlayLine.ON], [OverlayLine.OFF]) and str8 text, u8 bar count, per bar u8 axis
  * (X, Y, distance, angle), u16 value (0..65535 = 0..1), u16 Snap steps (0 none). Then, only while the PC has a Keys
  * overlay open ([keysWanted]; older PCs stop at the marks), the attached pad's table ([OverlayKeys]), which changes
@@ -792,7 +793,10 @@ class OverlayFeed {
             for (m in marks) {
                 val at = out.size()
                 u8(if (m.id.isEmpty()) NO_CONTROL else index.getValue(m.id))
-                u8((if (m.inside) 1 else 0) or (if (m.row) 2 else 0) or (if (m.set) 4 else 0))
+                val bars = m.bars.take(4)
+                var grey = 0
+                for ((i, b) in bars.withIndex()) if (b.overridden) grey = grey or (8 shl i)
+                u8((if (m.inside) 1 else 0) or (if (m.row) 2 else 0) or (if (m.set) 4 else 0) or grey)
                 val lines = m.lines.take(MAX_LINES)
                 u8(lines.size)
                 for (l in lines) {
@@ -800,7 +804,6 @@ class OverlayFeed {
                     val b = WireCodec.utf8Truncated(l.text, LINE_MAX)
                     u8(b.size); out.write(b)
                 }
-                val bars = m.bars.take(4)
                 u8(bars.size)
                 for (b in bars) {
                     u8(b.axis)

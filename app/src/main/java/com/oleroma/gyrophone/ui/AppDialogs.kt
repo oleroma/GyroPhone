@@ -122,4 +122,4 @@ private val DIALOG_MAX = 560.dp
 
 /** What floats over a page: raised, with a stronger edge, two corners cut. */
 internal fun Modifier.dialogPanel(): Modifier =
-    clip(GpShape.dialog).background(GpColor.surface2).border(GpDim.hairline, GpColor.edge, GpShape.dialog)
+    clip(GpShape.dialog).gpPanelGlass(12.dp, solid = true)

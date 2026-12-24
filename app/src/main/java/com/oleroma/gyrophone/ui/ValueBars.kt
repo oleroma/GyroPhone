@@ -342,7 +342,7 @@ fun ValueBars.toOverlay(textPx: Float, dp: Float, barColor: Int): OverlayFrames 
                     if (src.id != mk.id || src.axis != axis) continue
                     val v = values[2 * j]
                     if (v.isNaN()) continue
-                    bars.add(OverlayBar(axis.ordinal, v, mk.steps[axis] ?: 0))
+                    bars.add(OverlayBar(axis.ordinal, v, mk.steps[axis] ?: 0, overridden[j]))
                     break
                 }
             }
@@ -386,6 +386,9 @@ fun ValueFramesBehind(vb: ValueBars, modifier: Modifier = Modifier) {
 @Composable
 fun ValueBarsOverlay(vb: ValueBars, color: Color, modifier: Modifier = Modifier) {
     if (vb.marks.isEmpty()) return
+    // Each button's edge, made once: the bars redraw with every move of a finger.
+    val inset = with(LocalDensity.current) { FRAME_DP.dp.toPx() }
+    val clips = remember(vb.marks, inset) { arrayOfNulls<Path>(vb.marks.size) }
     Canvas(modifier.graphicsLayer()) {
         @Suppress("UNUSED_EXPRESSION") vb.frame // redrawn when a value changed
         for ((k, mk) in vb.marks.withIndex()) {
@@ -393,12 +396,11 @@ fun ValueBarsOverlay(vb: ValueBars, color: Color, modifier: Modifier = Modifier)
             val h = mk.bottom - mk.top
             if (w <= 0f || h <= 0f) continue
             if (mk.set) tuneIcon(Offset(mk.left + 6.dp.toPx(), mk.top + 6.dp.toPx()), color)
-            if (vb.bars) {
+            if (vb.bars && vb.hasBar(mk)) {
                 // The bars, clipped by the button's edge.
                 // Inside the button's frame (its 2 dp border; a square's corners rounded by 12 % as the button's).
-                val inset = if (mk.framed) FRAME_DP.dp.toPx() else 0f
-                val inner = androidx.compose.ui.geometry.Rect(mk.left + inset, mk.top + inset, mk.right - inset, mk.bottom - inset)
-                val clip = if (mk.framed) controlPath(mk.shape, mk.turn, mk.look.rounding ?: 0f, inner) else Path().apply { addRect(inner) }
+                val clip = clips[k] ?: (if (mk.framed) framePath(mk, inset) else Path().apply { addRect(androidx.compose.ui.geometry.Rect(mk.left, mk.top, mk.right, mk.bottom)) })
+                    .also { clips[k] = it }
                 clipPath(clip) {
                     // One bar per axis: the chips on one Position share it (the first one driven shows where it is).
                     for (axis in FingerAxis.entries) {
@@ -425,6 +427,16 @@ fun ValueBarsOverlay(vb: ValueBars, color: Color, modifier: Modifier = Modifier)
         }
     }
 }
+
+/** Any of its Position chips has a value to show. */
+private fun ValueBars.hasBar(mk: ValueMark): Boolean {
+    for (j in chips.indices) if (!values[2 * j].isNaN() && (chips[j].source as? InputSource.Finger)?.id == mk.id) return true
+    return false
+}
+
+/** [mk]'s edge, [inset] px in. */
+private fun framePath(mk: ValueMark, inset: Float): Path =
+    controlPath(mk.shape, mk.turn, mk.look.rounding ?: 0f, androidx.compose.ui.geometry.Rect(mk.left + inset, mk.top + inset, mk.right - inset, mk.bottom - inset))
 
 /** A value frame: [label] on a dark rounded box [bw] × [bh] at ([bx], [by]). */
 private fun DrawScope.valueFrame(label: TextLayoutResult, bx: Float, by: Float, bw: Float, bh: Float, pad: Float) {
@@ -646,7 +658,7 @@ private fun DrawScope.bar(mk: ValueMark, axis: FingerAxis, v: Float, colors: Sli
 /** One slider at [v] on [mk], inside its edge, as the pad draws it: for the Look settings' sample. */
 internal fun DrawScope.sliderSample(mk: ValueMark, axis: FingerAxis, v: Float, base: Color) {
     val inset = FRAME_DP.dp.toPx()
-    clipPath(controlPath(mk.shape, mk.turn, mk.look.rounding ?: 0f, androidx.compose.ui.geometry.Rect(mk.left + inset, mk.top + inset, mk.right - inset, mk.bottom - inset))) {
+    clipPath(framePath(mk, inset)) {
         bar(mk, axis, v, sliderColors(mk.look, base, false), if (mk.look.showsTicks) snapTicks(mk.steps[axis], axis, mk) else emptyList())
     }
 }

@@ -189,7 +189,7 @@ internal fun ActionPicture(
                 }
             }
             if (pages.size > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                for ((i, p) in pages.withIndex()) EditorSegment(p.label, i == at, { page = i }, Modifier.weight(1f), height = 30.dp)
+                for ((i, p) in pages.withIndex()) EditorSegment(p.label, i == at, { page = i }, Modifier.weight(1f))
             }
         }
     }
@@ -202,7 +202,7 @@ private fun PictureStatus(card: PictureCard?, uses: ActionUses, combo: PictureCo
     val held = combo.held
     val by = last?.let { uses.others(it, card?.control) }.orEmpty()
     val name = last?.let { Describe.shortTarget(it).removePrefix("Key ") }
-    Row(Modifier.fillMaxWidth().height(22.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(if (held.isEmpty()) 22.dp else 40.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             when {
                 card == null -> "Select an action first."
@@ -221,7 +221,7 @@ private fun PictureStatus(card: PictureCard?, uses: ActionUses, combo: PictureCo
             "Cancel",
             color = colors.primary,
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.clickable { combo.clear() }.padding(horizontal = 10.dp, vertical = 3.dp),
+            modifier = Modifier.clickable { combo.clear() }.padding(horizontal = 12.dp, vertical = 12.dp),
         )
     }
 }
@@ -298,7 +298,8 @@ private fun PictureKey(
     val used = usedBy.isNotEmpty()
     val accent = colors.primary
     val ink = when {
-        lit || held -> accent
+        lit -> GpColor.accentText
+        held -> accent
         enabled -> colors.onSurface
         else -> colors.onSurface.copy(alpha = 0.3f)
     }
@@ -312,21 +313,19 @@ private fun PictureKey(
             .semantics(mergeDescendants = true) { contentDescription = says }
             .drawWithCache {
                 val own = MouseDrawing.outline(spot, size.width, size.height) ?: ControllerDrawing.outline(spot, size.width, size.height)
+                val glass = if (lit) litGlass(size, accent) else restGlass(size, accent, if (held) 2.4f else 1f)
+                val box = cutPath(Offset.Zero, size, KEY_CUT.toPx())
                 onDrawBehind {
-                val fill = when {
-                    lit -> accent.copy(alpha = 0.26f)
-                    held -> accent.copy(alpha = 0.12f)
-                    enabled -> colors.surfaceContainerHighest.copy(alpha = 0.55f)
-                    else -> Color.Transparent
-                }
                 val line = when {
                     lit || held -> accent
                     !enabled -> colors.outlineVariant.copy(alpha = 0.35f)
                     else -> colors.outlineVariant
                 }
-                if (own == null) cutBox(fill, line, KEY_CUT)
-                else {
-                    drawPath(own, fill)
+                if (own == null) {
+                    if (enabled || lit) drawPath(box, glass)
+                    cutBox(Color.Transparent, line, KEY_CUT)
+                } else {
+                    if (enabled || lit) drawPath(own, glass)
                     drawPath(own, line, style = Stroke(EDITOR_LINE.toPx()))
                 }
                 if (used && own == null) usedMark(if (enabled) accent.copy(alpha = 0.85f) else accent.copy(alpha = 0.35f))

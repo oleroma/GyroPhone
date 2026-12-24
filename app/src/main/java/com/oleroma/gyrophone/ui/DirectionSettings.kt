@@ -188,7 +188,7 @@ private fun SurfaceQuickSwipe(level: SurfaceLevel, key: String) {
         OverrideSlider(
             key + "swipeturn", "Turn after %.1f dp", s.swipeTurnDp, 0f..TouchpadSettings.MAX_MOVE_TURN_DP, 0.5f,
             own(SurfaceField.SWIPE_TURN), reset(SurfaceField.SWIPE_TURN), children = level.kids(SurfaceField.SWIPE_TURN),
-            hint = "How far the finger must head another way, on end, before the quick swipe turns there. That travel counts for the new way.",
+            hint = "How far the finger must head another way before the quick swipe turns there. That travel counts for the new way.",
         ) { v -> edit { it.copy(swipeTurnDp = v) } }
     }
     ChildOverrides(level, DirField.SWIPE_TURN)
@@ -491,7 +491,7 @@ private fun inertiaExceptions(s: TouchpadSettings): String {
 }
 
 internal const val GLIDE_HINT =
-    "How long a glide goes on. Smooth fades out with a long soft tail; Linear slows evenly and stops after twice this, as far as Smooth goes."
+    "How long a glide goes on. Smooth has a long soft tail; Linear slows evenly and stops after twice this. Both go equally far."
 
 /** How a glide slows down ([InertiaCurve]), highlighted with a ↺ when [overridden]. */
 @Composable
@@ -516,11 +516,11 @@ private fun moveModeHint(mode: MoveMode): String = when (mode) {
 }
 
 private const val LOCK_HINT =
-    "A stroke keeps moving the way it started, so a wobbly finger doesn't drop movement or move the other axis."
+    "A stroke keeps moving the way it started, however the finger wobbles."
 private const val TURN_HINT =
-    "The stroke turns once it heads another way for this long; that travel then moves the new way, so none is lost. 0 turns at once."
+    "The stroke turns once it heads another way for this long; no travel is lost. 0 turns at once."
 private const val MARGIN_HINT =
-    "A Move that is moving keeps going until the finger heads this far past its pie, so it doesn't flicker at the pie's edge."
+    "A Move keeps going until the finger heads this far past its pie, so it doesn't flicker at the edge."
 private const val HOLD_STOPS_HINT =
     "Once a mapped Swipe presses, Move X and Y stop until the fingers lift, so a jump or crouch never moves the cursor."
 

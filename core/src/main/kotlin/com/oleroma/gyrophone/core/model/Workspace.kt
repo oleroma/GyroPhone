@@ -99,6 +99,8 @@ data class Workspace(
     val look: ButtonLook = ButtonLook.NOTHING,
     /** The colour (ARGB) the whole app and pad take while it is active; null follows the Defaults' ([Profile.accentAt]). */
     val accent: Long? = null,
+    /** Light and the rings of instruments behind its controls; null follows the Defaults' ([Profile.backdropAt]). */
+    val backdrop: Boolean? = null,
 ) {
     /**
      * Some gyro mapping may be measured against gravity (World or Player space): the workspace's,

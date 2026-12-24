@@ -136,6 +136,54 @@ object BuiltinProfiles {
         pads = listOf(anyPad(KnownLayouts.standardControllerMappings())),
     )
 
+    /**
+     * The same controller as instruments: a large left stick, ABXY and the d-pad as wheels of four slots
+     * a thumb rolls between, shoulders as slanted keys. A wheel is round only for the screen it was laid
+     * out for, so it is given the pad's width over its height sideways ([wide]) and upright ([tall]).
+     */
+    fun dialWorkspace(wide: Float = 2.2f, tall: Float = 0.45f): Workspace {
+        val b = TouchKind.BUTTON
+        // On a screen less long than it was drawn on, everything is a little smaller rather than closer.
+        val landScale = minOf(1f, wide / DIAL_WIDE)
+        val portScale = minOf(1f, 1 / tall / DIAL_WIDE)
+        /** Four slots round one spot in each orientation: top, right, bottom, left, turned with their place. */
+        fun wheel(ids: List<String>, labels: List<String>, land: Placement, port: Placement) = ids.mapIndexed { turn, id ->
+            val upright = turn % 2 == 0
+            fun slot(p: Placement, ratio: Float): Placement {
+                // [Placement.size] is the wheel's radius here; a slot's middle stands at SLOT_AT of it.
+                val away = p.size * SLOT_AT * if (turn == 0 || turn == 3) -1 else 1
+                val side = p.size * SLOT_SIDE * if (upright) 1f else ShapeOutline.SEGMENT_ASPECT
+                // Sizes are shares of the shorter side: x is one of the width, y one of the height.
+                return if (upright) Placement(p.x, p.y + away * minOf(1f, ratio), side) else Placement(p.x + away / maxOf(1f, ratio), p.y, side)
+            }
+            control(id, b, labels[turn], slot(land, wide), slot(port, tall), TouchShape.SEGMENT)
+                .copy(aspect = if (upright) ShapeOutline.SEGMENT_ASPECT else 1 / ShapeOutline.SEGMENT_ASPECT, turn = turn)
+        }
+        fun key(id: String, label: String, land: Placement, port: Placement) = control(id, b, label, land, port, TouchShape.SLANT).copy(aspect = 0.5f)
+        val controls = listOf(
+            control("ls", TouchKind.STICK, "LS", p(0.155f, 0.60f, 0.44f * landScale), p(0.26f, 0.64f, 0.42f * portScale)),
+            control("rs", TouchKind.STICK, "RS", p(0.63f, 0.70f, 0.32f * landScale), p(0.72f, 0.87f, 0.30f * portScale)),
+        ) + wheel(listOf("up", "right", "down", "left"), listOf("↑", "→", "↓", "←"), p(0.37f, 0.70f, 0.175f * landScale), p(0.26f, 0.87f, 0.17f * portScale)) +
+            wheel(listOf("y", "b", "a", "x"), listOf("Y", "B", "A", "X"), p(0.855f, 0.55f, 0.25f * landScale), p(0.74f, 0.64f, 0.22f * portScale)) +
+            listOf(
+                key("lt", "LT", p(0.075f, 0.24f, 0.20f * landScale), p(0.13f, 0.16f, 0.20f * portScale)), key("lb", "LB", p(0.185f, 0.24f, 0.20f * landScale), p(0.36f, 0.16f, 0.20f * portScale)),
+                key("rb", "RB", p(0.815f, 0.21f, 0.20f * landScale), p(0.64f, 0.16f, 0.20f * portScale)), key("rt", "RT", p(0.925f, 0.21f, 0.20f * landScale), p(0.87f, 0.16f, 0.20f * portScale)),
+                control("view", b, "View", p(0.44f, 0.13f, 0.12f * landScale), p(0.38f, 0.50f, 0.13f * portScale)),
+                control("menu", b, "Menu", p(0.56f, 0.13f, 0.12f * landScale), p(0.62f, 0.50f, 0.13f * portScale)),
+                control("gyro", b, "Gyro", p(0.50f, 0.36f, 0.18f * landScale), p(0.49f, 0.755f, 0.14f * portScale)),
+                control("l3", b, "L3", p(0.275f, 0.36f, 0.11f * landScale), p(0.09f, 0.50f, 0.12f * portScale)),
+                control("r3", b, "R3", p(0.505f, 0.88f, 0.11f * landScale), p(0.91f, 0.50f, 0.12f * portScale)),
+            )
+        return controllerWorkspace.copy(id = "dial", name = "Dial controller", touchControls = controls)
+    }
+
+    /** The least long screen the Dial controller's sizes fit as they are written. */
+    private const val DIAL_WIDE = 2.15f
+
+    /** Where a wheel's slot stands on its radius, and its long side, as shares of that radius. */
+    private const val SLOT_AT = 0.665f
+    private const val SLOT_SIDE = 1.4142f
+
     // WASD
 
     /**
@@ -323,9 +371,13 @@ object BuiltinProfiles {
      * Workspaces offered by "Add workspace" and put in every new profile, each with the "Windows
      * touchpad" and "Gyro mouse" presets where it maps nothing else (the Defaults map nothing).
      */
-    val presets: List<Workspace> get() = listOf(controllerWorkspace, wasdWorkspace, keyboardWorkspace).map { w ->
+    val presets: List<Workspace> get() = listOf(controllerWorkspace, wasdWorkspace, keyboardWorkspace).map(::filled)
+
+    /** What "+" offers on a pad [wide] times as wide as high when held sideways: [dialWorkspace], then the [presets]. */
+    fun addable(wide: Float): List<Workspace> = listOf(filled(dialWorkspace(wide, 1 / wide))) + presets
+
+    private fun filled(w: Workspace) =
         w.copy(mappings = Inheritance.fill(w.mappings, Bindings.defaultTouchpadMappings(TouchpadSettings()) + Bindings.gyroMouseMappings()))
-    }
 
     /** An empty workspace: no controls, no pads, no mappings of its own (it follows the Defaults'). */
     fun blankWorkspace(name: String = "Workspace") = Workspace(id = "ws", name = name, gyro = gyro(GyroMode.OFF))
