@@ -99,6 +99,9 @@ enum class Backlight(val label: String) {
 
     /** A ring of light runs out across the pad. */
     WAVE("Wave"),
+
+    /** Outlines of its own shape run out across the pad, more of them for as long as it is held. */
+    SHAPE("Shape pulses"),
 }
 
 /** Where a control's main colour comes from. */
@@ -301,7 +304,7 @@ enum class LightPreset(val label: String, private val look: ButtonLook) {
 
     /** The built-in one. */
     ALIVE("Alive", ButtonLook.BUILT_IN),
-    WAVES("Waves", ButtonLook(edgeLight = EdgeLight.RUN, backlight = Backlight.WAVE, lightAmount = 0.8f, lightMs = 600, lightNear = 0.9f, touchLight = 0.5f)),
+    WAVES("Waves", ButtonLook(edgeLight = EdgeLight.RUN, backlight = Backlight.SHAPE, lightAmount = 0.8f, lightMs = 600, lightNear = 0.9f, touchLight = 0.5f)),
     ;
 
     fun over(to: ButtonLook): ButtonLook = LookField.LIGHT.fold(to) { r, f -> f.take(r, look) }
