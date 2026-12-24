@@ -35,6 +35,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.oleroma.gyrophone.core.engine.MappingEngine
+import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.Describe
 import com.oleroma.gyrophone.core.model.FingerAxis
 import com.oleroma.gyrophone.core.model.GameSens
@@ -42,6 +43,9 @@ import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.Mapping
 import com.oleroma.gyrophone.core.model.MappingProfiles
 import com.oleroma.gyrophone.core.model.OutputTarget
+import com.oleroma.gyrophone.core.model.SliderFill
+import com.oleroma.gyrophone.core.model.SliderHandle
+import com.oleroma.gyrophone.core.model.TouchShape
 import com.oleroma.gyrophone.core.model.isTouchpad
 import com.oleroma.gyrophone.core.model.nothing
 import com.oleroma.gyrophone.core.model.slides
@@ -74,6 +78,10 @@ data class ValueMark(
     val steps: Map<FingerAxis, Int> = emptyMap(),
     /** Every line its frame could show ([frameLines]): whether they fit decides inside or outside, once. */
     val possible: List<String> = emptyList(),
+    val shape: TouchShape = if (round) TouchShape.CIRCLE else TouchShape.SQUARE,
+    val turn: Int = 0,
+    /** How its sliders look, every level resolved. */
+    val look: ButtonLook = ButtonLook.BUILT_IN,
 )
 
 /**
@@ -390,14 +398,7 @@ fun ValueBarsOverlay(vb: ValueBars, color: Color, modifier: Modifier = Modifier)
                 // Inside the button's frame (its 2 dp border; a square's corners rounded by 12 % as the button's).
                 val inset = if (mk.framed) FRAME_DP.dp.toPx() else 0f
                 val inner = androidx.compose.ui.geometry.Rect(mk.left + inset, mk.top + inset, mk.right - inset, mk.bottom - inset)
-                val clip = Path().apply {
-                    if (mk.round) addOval(inner)
-                    else if (!mk.framed) addRect(inner)
-                    else {
-                        val r = (minOf(w, h) * 0.12f - inset).coerceAtLeast(0f)
-                        addRoundRect(androidx.compose.ui.geometry.RoundRect(inner, CornerRadius(r)))
-                    }
-                }
+                val clip = if (mk.framed) controlPath(mk.shape, mk.turn, mk.look.rounding ?: 0f, inner) else Path().apply { addRect(inner) }
                 clipPath(clip) {
                     // One bar per axis: the chips on one Position share it (the first one driven shows where it is).
                     for (axis in FingerAxis.entries) {
@@ -406,7 +407,7 @@ fun ValueBarsOverlay(vb: ValueBars, color: Color, modifier: Modifier = Modifier)
                             if (src.id != mk.id || src.axis != axis) continue
                             val v = vb.values[2 * j]
                             if (v.isNaN()) continue
-                            bar(mk, axis, v, if (vb.overridden[j]) OVERRIDDEN else color, snapTicks(mk.steps[axis], axis, mk))
+                            bar(mk, axis, v, sliderColors(mk.look, color, vb.overridden[j]), if (mk.look.sliderTicks != false) snapTicks(mk.steps[axis], axis, mk) else emptyList())
                             break
                         }
                     }
@@ -576,9 +577,15 @@ private const val MIN_TICK_DP = 6f
 /**
  * A Position chip's bar on [mk] at its value [v] (0..1) of [axis]: the part from 0 lightly filled,
  * a scale of [ticks] ([snapTicks]; rings for distance, notches round the rim for angle, longest
- * at the top), and a line at the value.
+ * at the top), and a line at the value. Its look other than Classic draws its own part and mark
+ * ([sliderFill]) under the same scale.
  */
-private fun DrawScope.bar(mk: ValueMark, axis: FingerAxis, v: Float, c: Color, ticks: List<Pair<Float, Boolean>>) {
+private fun DrawScope.bar(mk: ValueMark, axis: FingerAxis, v: Float, colors: SliderColors, ticks: List<Pair<Float, Boolean>>) {
+    val look = mk.look.slider ?: SliderFill.CLASSIC
+    val c = if (look == SliderFill.CLASSIC) colors.from else Color.Transparent
+    if (look != SliderFill.CLASSIC) {
+        sliderFill(look, mk.look.sliderHandle ?: SliderHandle.LINE, androidx.compose.ui.geometry.Rect(mk.left, mk.top, mk.right, mk.bottom), axis, v, colors, mk.steps[axis])
+    }
     val w = mk.right - mk.left
     val h = mk.bottom - mk.top
     val fill = c.copy(alpha = c.alpha * 0.18f)
@@ -634,6 +641,21 @@ private fun DrawScope.bar(mk: ValueMark, axis: FingerAxis, v: Float, c: Color, t
             drawLine(c, centre, Offset(centre.x + cos(a) * r, centre.y + sin(a) * r), line, StrokeCap.Round)
         }
     }
+}
+
+/** One slider at [v] on [mk], inside its edge, as the pad draws it: for the Look settings' sample. */
+internal fun DrawScope.sliderSample(mk: ValueMark, axis: FingerAxis, v: Float, base: Color) {
+    val inset = FRAME_DP.dp.toPx()
+    clipPath(controlPath(mk.shape, mk.turn, mk.look.rounding ?: 0f, androidx.compose.ui.geometry.Rect(mk.left + inset, mk.top + inset, mk.right - inset, mk.bottom - inset))) {
+        bar(mk, axis, v, sliderColors(mk.look, base, false), if (mk.look.sliderTicks != false) snapTicks(mk.steps[axis], axis, mk) else emptyList())
+    }
+}
+
+/** A slider's colours: its look's, else the app's slider colour ([base]) to a lighter one; grey while [overridden]. */
+internal fun sliderColors(look: ButtonLook, base: Color, overridden: Boolean): SliderColors {
+    if (overridden) return SliderColors(OVERRIDDEN, OVERRIDDEN)
+    val from = look.sliderColor?.let(::argb) ?: base
+    return SliderColors(from, look.sliderColor2?.let(::argb) ?: shade(from, 0.4f))
 }
 
 /** The scale's ticks, as the Move ruler's (dp). */

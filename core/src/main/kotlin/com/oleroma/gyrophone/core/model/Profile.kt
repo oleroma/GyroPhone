@@ -16,8 +16,19 @@ import kotlin.math.roundToInt
 /** CURVE: a curve frame ([CurveFrame]), an acceleration curve edited on the pad. */
 enum class TouchKind { BUTTON, STICK, FULLSCREEN, DISPLAY, CURVE }
 
+/**
+ * A control's outline. Every one but CIRCLE lies in a rectangle [TouchControl.size] wide and
+ * [TouchControl.aspect] times as high ([ShapeOutline] has their corners); ARROW and TRIANGLE point
+ * up until turned ([TouchControl.turn]).
+ */
 @Serializable
-enum class TouchShape { CIRCLE, SQUARE }
+enum class TouchShape(val label: String, val turns: Boolean = false) {
+    CIRCLE("Circle"), SQUARE("Square"), PILL("Pill"), HEXAGON("Hexagon", turns = true), OCTAGON("Octagon"), DIAMOND("Diamond"),
+    ARROW("Arrow", turns = true), TRIANGLE("Triangle", turns = true), SHIELD("Shield", turns = true), SLANT("Slant", turns = true);
+
+    /** It has a width and a height of its own; a circle has one size. */
+    val rect: Boolean get() = this != CIRCLE
+}
 
 /** Where a control sits among overlapping ones: AUTO by size ([hitOrder]), or always in front / behind. */
 @Serializable
@@ -207,6 +218,10 @@ data class TouchControl(
     val haptics: HapticFeel? = null,
     /** BUTTON or STICK: when its ticks and Buzz chips play; null = the workspace's ([Workspace.hapticEdge]). */
     val hapticEdge: HapticEdge? = null,
+    /** BUTTON or STICK: how it looks; what it leaves open follows the workspace's ([Workspace.look]). */
+    val look: ButtonLook = ButtonLook.NOTHING,
+    /** A shape that points somewhere ([TouchShape.turns]): quarter turns clockwise, 0..3. */
+    val turn: Int = 0,
 ) {
     /** Finger position input [axis]'s settings. */
     fun fingerOf(axis: FingerAxis): FingerAxisSettings = fingers.fingerOf(axis)
@@ -644,7 +659,7 @@ fun TouchControl.surfaceSettings(pad: TouchpadSettings): TouchpadSettings =
 
 /** Height / width as drawn: [TouchControl.aspect] for a square button, else 1. */
 val TouchControl.heightRatio: Float
-    get() = if (shape == TouchShape.SQUARE && (kind == TouchKind.BUTTON || kind == TouchKind.DISPLAY || kind == TouchKind.CURVE)) aspect else 1f
+    get() = if (shape.rect && (kind == TouchKind.BUTTON || kind == TouchKind.DISPLAY || kind == TouchKind.CURVE)) aspect else 1f
 
 /** Resolved placement (allocates; editor use). */
 fun TouchControl.placement(inPortrait: Boolean): Placement =
@@ -666,15 +681,12 @@ fun TouchControl.contains(
     val dx = px - placeX(inPortrait) * screenW
     val dy = py - placeY(inPortrait) * screenH
     val half = placeSize(inPortrait) * min(screenW, screenH) / 2f
-    return when (shape) {
-        TouchShape.CIRCLE -> dx * dx + dy * dy <= half * half * slop * slop
-        // Slop as a margin from the shorter side, so a long strip is not enlarged a lot along its length.
-        TouchShape.SQUARE -> {
-            val halfH = half * heightRatio
-            val margin = min(half, halfH) * (slop - 1f)
-            abs(dx) <= half + margin && abs(dy) <= halfH + margin
-        }
-    }
+    if (shape == TouchShape.CIRCLE) return dx * dx + dy * dy <= half * half * slop * slop
+    // Slop as a margin from the shorter side, so a long strip is not enlarged a lot along its length.
+    val halfH = half * heightRatio
+    val margin = min(half, halfH) * (slop - 1f)
+    return abs(dx) <= half + margin && abs(dy) <= halfH + margin &&
+        (shape == TouchShape.SQUARE || ShapeOutline.contains(shape, turn, dx, dy, half, halfH, margin))
 }
 
 /**

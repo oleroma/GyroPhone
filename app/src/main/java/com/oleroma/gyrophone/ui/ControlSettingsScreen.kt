@@ -213,7 +213,7 @@ internal fun LookSettings(
         }
     }
     val size = control.placeSize(inPortrait)
-    if ((control.kind == TouchKind.BUTTON || control.kind == TouchKind.CURVE) && control.shape == TouchShape.SQUARE) {
+    if ((control.kind == TouchKind.BUTTON || control.kind == TouchKind.CURVE) && control.shape.rect) {
         // Width and height apart: each slider keeps the other side as it is.
         val height = size * control.aspect
         SizeSlider("Width", size) { onSize(it, height) }

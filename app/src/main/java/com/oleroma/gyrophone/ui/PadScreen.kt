@@ -137,7 +137,9 @@ import com.oleroma.gyrophone.core.engine.touchTarget
 import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.CurveFrame
 import com.oleroma.gyrophone.core.model.SliderOverrides
+import com.oleroma.gyrophone.core.model.ActionColors
 import com.oleroma.gyrophone.core.model.Bindings
+import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.ButtonHow
 import com.oleroma.gyrophone.core.model.ButtonLibrary
 import com.oleroma.gyrophone.core.model.ControlGroups
@@ -233,7 +235,6 @@ private const val LIVE_LINGER_MS = 700L
 
 /** How often the pad looks whether the PC's phone overlay is on (it then sends the frames). */
 private const val OVERLAY_ON_POLL_MS = 500L
-private val LIVE_LABEL_COLOR = Color(0xFFFFE08A)
 
 /** Edit mode: how much of a control (all of a smaller one) must stay on screen, in dp: about a fingertip. */
 private const val KEEP_ON_SCREEN_DP = 48f
@@ -646,6 +647,8 @@ fun PadScreen(
     val swipeLines = remember { SwipeLines() }
     val swipeLineOn by rememberUpdatedState(visuals.swipeLine)
     LaunchedEffect(swipeLineOn) { if (!swipeLineOn) swipeLines.clear() }
+    /** Where the last finger on each button landed (pad px), for its press effect. Read as the effect starts, not a state. */
+    val pressSpots = remember { HashMap<String, Offset>() }
     val moveRulers = remember { MoveRulers { id, out -> runtime.engine.moveTrack(id, out) } }
     val moveRulersOn by rememberUpdatedState(visuals.moveRulers)
     LaunchedEffect(moveRulersOn) { if (!moveRulersOn) moveRulers.clear() }
@@ -992,6 +995,7 @@ fun PadScreen(
         /** What the pad shows of its play fingers ([PadTouches]); [slop] is the system's touch slop. */
         fun padUi(slop: Float) = object : PadTouchUi {
             override fun swipeDown(pointer: Long, control: TouchControl, x: Float, y: Float) {
+                pressSpots[control.id] = Offset(x, y)
                 if (swipeLineOn) runtime.engine.swipeGuide(control.id)?.let { g ->
                     swipeLines.down(pointer, g, Offset(x, y), pxPerDp) { out -> runtime.engine.swipeOffset(control.id, out) }
                 }
@@ -1160,7 +1164,7 @@ fun PadScreen(
             val o = center(c)
             val hw = half(c)
             val hh = halfH(c)
-            val rect = (c.kind == TouchKind.BUTTON || c.kind == TouchKind.CURVE) && c.shape == TouchShape.SQUARE
+            val rect = (c.kind == TouchKind.BUTTON || c.kind == TouchKind.CURVE) && c.shape.rect
             val l = ((o.x - hw) / gx).roundToInt() * gx
             val r = max(((o.x + hw) / gx).roundToInt() * gx, l + gx)
             val t = ((o.y - hh) / gy).roundToInt() * gy
@@ -1495,7 +1499,7 @@ fun PadScreen(
                                             val floor = PINCH_AXIS_FLOOR_DP * pxPerDp
                                             val mid = (a.position + b.position) / 2f
                                             updateControl(id) { c ->
-                                                val rect = (c.kind == TouchKind.BUTTON || c.kind == TouchKind.CURVE) && c.shape == TouchShape.SQUARE
+                                                val rect = (c.kind == TouchKind.BUTTON || c.kind == TouchKind.CURVE) && c.shape.rect
                                                 val nw: Float
                                                 val nh: Float
                                                 if (rect) {
@@ -1552,7 +1556,7 @@ fun PadScreen(
                                                 editWorkspace { wk ->
                                                     wk.copy(touchControls = wk.touchControls.map { p ->
                                                         val (at, sw, sh) = syncStart[p.id] ?: return@map p
-                                                        val rect = (p.kind == TouchKind.BUTTON || p.kind == TouchKind.CURVE) && p.shape == TouchShape.SQUARE
+                                                        val rect = (p.kind == TouchKind.BUTTON || p.kind == TouchKind.CURVE) && p.shape.rect
                                                         val pw = (sw + dW).coerceIn(lo, hi)
                                                         val ph = if (rect) (sh + dH).coerceIn(lo, hi) else pw
                                                         val sized = p.withPlacement(portrait, p.placeX(portrait), p.placeY(portrait), pw / unit)
@@ -1756,7 +1760,7 @@ fun PadScreen(
         val valueBars = if (editing || covered || hidden || (!onScreen && !overlayOn) || !(frames || visuals.positionRuler)) null else {
             // Only the buttons and mappings decide the marks: a workspace edit that changes neither (a
             // slider's saved value) keeps the overlay as it is.
-            val valueMarks = remember(ws.touchControls, ws.mappings, ws.padFingers, ws.gyro.gameCountsPer360, w, h, portrait, frames, visuals.positionRuler) {
+            val valueMarks = remember(ws.touchControls, ws.mappings, ws.padFingers, ws.gyro.gameCountsPer360, w, h, portrait, frames, visuals.positionRuler, ws.look, shown.defaults.look) {
                 fun steps(fingers: List<FingerAxisSettings>) =
                     FingerAxis.entries.mapNotNull { a -> fingers.fingerOf(a).steps?.let { a to it } }.toMap()
                 val chips = ws.mappings.filter { m -> m.target.valueTarget && m.source.slides }
@@ -1783,7 +1787,8 @@ fun PadScreen(
                         val hw = c.placeSize(portrait) * minOf(w, h) / 2f
                         val round = c.shape == TouchShape.CIRCLE
                         val hh = if (round) hw else hw * c.heightRatio
-                        add(ValueMark(c.id, cx - hw, cy - hh, cx + hw, cy + hh, round, c.id in setIds, steps = steps(c.fingers), possible = lines))
+                        add(ValueMark(c.id, cx - hw, cy - hh, cx + hw, cy + hh, round, c.id in setIds, steps = steps(c.fingers), possible = lines,
+                            shape = c.shape, turn = c.turn, look = c.look.over(ws.look).over(shown.defaults.look).over(ButtonLook.BUILT_IN)))
                     }
                 }
             }
@@ -1853,14 +1858,17 @@ fun PadScreen(
             // Gyro displays are drawn elsewhere. No return inside key {}: D8 can't take a composable inline return.
             // Toggle-synced buttons are painted in their sync's own colour.
             val syncTints = remember(ws.touchControls) { toggleSyncTints(ws.touchControls) }
+            val looks = remember(ws.touchControls, ws.look, shown.defaults.look, labels, controlMappings) { shownLooks(ws, shown.defaults, controlMappings) }
             for (c in hitOrder(ws.touchControls, portrait).asReversed().filter { it.kind != TouchKind.DISPLAY }) key(c.id) {
                 val r = half(c)
                 val rh = halfH(c)
                 val ctr = center(c)
                 val isSelected = editing && (c.id in lit || c.id in syncLit)
                 // Pressed, latched and live label are read in the control itself: a press recomposes only it.
+                val look = looks[c.id] ?: PLAIN_LOOK
                 LiveControl(
                     control = c,
+                    shown = look,
                     editing = editing,
                     label = if (c.kind == TouchKind.CURVE) "" else labels[c.id] ?: "",
                     selectedTint = if (isSelected) litColor(c.id) else null,
@@ -1873,8 +1881,9 @@ fun PadScreen(
                     heightDp = with(density) { (rh * 2).toDp() },
                     knob = { stickPos[c.id] ?: Offset.Zero },
                     knobRadiusPx = r * 0.6f,
+                    spot = { pressSpots[c.id]?.let { it - Offset(ctr.x - r, ctr.y - rh) } },
                     modifier = Modifier
-                        .offset { IntOffset((ctr.x - r).roundToInt(), (ctr.y - rh).roundToInt()) }
+                        .offset { look.outside.toPx().let { o -> IntOffset((ctr.x - r - o).roundToInt(), (ctr.y - rh - o).roundToInt()) } }
                         // A control may be larger than the screen: measured unbounded from its top left,
                         // before the opacity layer, which would otherwise cut it to the screen's size.
                         .wrapContentSize(Alignment.TopStart, unbounded = true)
@@ -1936,6 +1945,7 @@ fun PadScreen(
                 val fades = !editing && (c.id == NavCorners.PREV || c.id == NavCorners.NEXT)
                 LiveControl(
                     control = c,
+                    shown = PLAIN_LOOK,
                     editing = editing,
                     label = c.label,
                     selectedTint = if (isSelected) SELECTED_COLOR else null,
@@ -3254,7 +3264,7 @@ private class LabelCache {
 /**
  * Label shown on a control: its own, else every mapping of its first card with any, its cards
  * taken in the order the mapping editor shows them ([cardsInOrder]), joined by " + ": in play
- * mode from [inUse] (its mappings in the set in use), while editing from Base ("?" for none).
+ * mode from [inUse] (each control's mappings in the set in use), while editing from Base ("?" for none).
  */
 private fun controlLabel(workspace: Workspace, c: TouchControl, editing: Boolean, inUse: List<Mapping>?): String {
     if (c.label.isNotBlank()) return c.label
@@ -3269,8 +3279,17 @@ private fun controlLabel(workspace: Workspace, c: TouchControl, editing: Boolean
     return targets?.joinToString(" + ") { Describe.shortTarget(it) } ?: if (editing) "?" else ""
 }
 
-private fun shapeOf(c: TouchControl): Shape =
-    if (c.shape == TouchShape.SQUARE) RoundedCornerShape(percent = 12) else CircleShape
+/** Every control of [ws] with its look resolved through [ws] and the [defaults], coloured by [inUse] (each control's mappings in the set in use) where it asks. */
+private fun shownLooks(ws: Workspace, defaults: Workspace, inUse: Map<String?, List<Mapping>>): Map<String, ShownLook> {
+    val base = ws.look.over(defaults.look).over(ButtonLook.BUILT_IN)
+    return ws.touchControls.associate { c ->
+        val sends = inUse[c.id]?.firstOrNull { !it.target.nothing }?.target ?: OutputTarget.NoOutput
+        c.id to ShownLook(c.look.over(base), Color(ActionColors.of(sends).toInt()))
+    }
+}
+
+/** The corners' look: controls from before looks. */
+private val PLAIN_LOOK = ShownLook(ButtonLook.BUILT_IN, null)
 
 /**
  * Ids a new control must not take: any control's or touch mapping's in [set], so it never picks
@@ -3380,104 +3399,6 @@ private fun NearControl(anchor: Offset, anchorHalfW: Float, anchorHalfH: Float, 
 }
 
 /**
- * A pad control in play or edit mode: lit in [selectedTint] while selected (edit mode), else as it is
- * [pressed] or [latched] now, labelled with what it sends now ([liveLabel]) or its [label]. Those
- * are read here (each through a derived state of its own), so a press or lift recomposes only
- * the controls it changes, not the pad.
- */
-@Composable
-private fun LiveControl(
-    control: TouchControl,
-    editing: Boolean,
-    label: String,
-    selectedTint: Color?,
-    pressed: () -> Boolean,
-    latched: () -> Boolean,
-    /** Its toggle sync's colour ([toggleSyncTints]): its outline, and its fill while on. */
-    syncTint: Color? = null,
-    liveLabel: () -> String?,
-    widthDp: Dp,
-    heightDp: Dp,
-    knob: () -> Offset,
-    knobRadiusPx: Float,
-    modifier: Modifier = Modifier,
-) {
-    val isPressed by remember(control.id, editing) { derivedStateOf { !editing && pressed() } }
-    val isLatched by remember(control.id, editing) { derivedStateOf { !editing && latched() } }
-    // The newest lambda: it holds the value bars of the last recomposition (none once "Show mappings on buttons" is off).
-    val liveLabelNow by rememberUpdatedState(liveLabel)
-    val live by remember(control.id, editing) { derivedStateOf { if (editing) null else liveLabelNow() } }
-    val tint = when {
-        selectedTint != null -> selectedTint
-        isPressed -> Color(0xFF7CC4FF)
-        isLatched -> syncTint ?: Color(0xFF8FE39A)
-        else -> syncTint?.copy(alpha = 0.8f) ?: Color(0x66FFFFFF)
-    }
-    PadControl(
-        control = control,
-        label = live ?: label,
-        live = live != null,
-        widthDp = widthDp,
-        heightDp = heightDp,
-        tint = tint,
-        filled = isPressed || selectedTint != null || isLatched,
-        knob = knob,
-        knobRadiusPx = knobRadiusPx,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun PadControl(
-    control: TouchControl,
-    label: String,
-    widthDp: Dp,
-    heightDp: Dp,
-    tint: Color,
-    filled: Boolean,
-    /** [label] is what the control sends right now (live mappings): shown highlighted. */
-    live: Boolean = false,
-    /** Read while placing the knob only, so stick motion does not recompose the pad. */
-    knob: () -> Offset,
-    knobRadiusPx: Float,
-    modifier: Modifier = Modifier,
-) {
-    val shape = shapeOf(control)
-    Box(
-        modifier
-            .size(widthDp, heightDp)
-            .border(2.dp, tint, shape)
-            .background(if (filled) tint.copy(alpha = 0.25f) else Color.Transparent, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (control.kind == TouchKind.STICK) {
-            Box(
-                Modifier
-                    .offset {
-                        val k = knob()
-                        IntOffset((k.x * knobRadiusPx).roundToInt(), (k.y * knobRadiusPx).roundToInt())
-                    }
-                    .size(widthDp / 2.5f)
-                    .background(tint.copy(alpha = 0.6f), CircleShape),
-            )
-        }
-        // The label shrinks to fit (a circle's inside is narrower than its width), so a long one
-        // ("Shift", "Ratchet") on a small key stays readable instead of ending in "…".
-        val inset = if (control.shape == TouchShape.SQUARE && control.kind != TouchKind.STICK) 4.dp else widthDp * 0.15f + 2.dp
-        val style = MaterialTheme.typography.labelLarge
-        BasicText(
-            label,
-            color = { if (live) LIVE_LABEL_COLOR else Color.White },
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-            style = if (live) style.copy(fontWeight = FontWeight.Bold) else style,
-            autoSize = TextAutoSize.StepBased(minFontSize = MIN_LABEL_SP.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
-            modifier = Modifier.padding(horizontal = inset),
-        )
-    }
-}
-
-/**
  * Each toggle sync's own colour ([TouchControl.toggleSync]), by control id: the syncs in order
  * of their ids take the colours in turn ([toggleSyncTint]), never the same one twice.
  */
@@ -3497,9 +3418,6 @@ private fun toggleSyncTint(i: Int): Color =
 private val TOGGLE_SYNC_COLORS = listOf(
     Color(0xFFB07CFF), Color(0xFFFFA14D), Color(0xFFFF6FAE), Color(0xFFFFE066), Color(0xFFC0EB75), Color(0xFFD9B8FF),
 )
-
-/** The smallest a control's label shrinks to. */
-private const val MIN_LABEL_SP = 7f
 
 /** Settings of a workspace corner, shown next to it. Corner settings change [profile]. */
 @Composable
@@ -3774,7 +3692,7 @@ private fun overlayLayout(ws: Workspace, shown: Profile, labels: Map<String, Str
     fun control(c: TouchControl, kind: Int, label: String, opacity: Float): OverlayControl {
         val half = c.placeSize(portrait) * unit / 2f
         return OverlayControl(
-            id = c.id, kind = kind, round = c.shape != TouchShape.SQUARE,
+            id = c.id, kind = kind, round = !c.shape.rect,
             x = c.placeX(portrait), y = c.placeY(portrait),
             w = 2f * half / w, h = 2f * (half * c.heightRatio) / h,
             label = label, opacity = opacity,

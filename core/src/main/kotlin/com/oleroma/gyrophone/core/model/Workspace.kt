@@ -95,6 +95,8 @@ data class Workspace(
      * preset's, a library button's, one brought back by Undo) never follows a new one.
      */
     val namedSensLastId: Int = 0,
+    /** How its touch controls look; what it leaves open follows the Defaults' (in [Profile.defaults], [ButtonLook.BUILT_IN]). */
+    val look: ButtonLook = ButtonLook.NOTHING,
 ) {
     /**
      * Some gyro mapping may be measured against gravity (World or Player space): the workspace's,
