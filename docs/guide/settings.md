@@ -171,14 +171,16 @@ Haptics play only while a PC is connected.
 Tap the capsule of the workspace you're on (**Easy to miss:** there is no Edit button). The [quick start](quick-start.md#5-change-the-layout) shows the menu. Besides what's there:
 
 - **Easy to miss:** tap a selected control again to open its mapping editor. Where controls overlap, a tap picks the next one underneath and a **double tap** opens it.
-- **Easy to miss:** hold a control (half a second) for its menu: **Mappings**, **Duplicate**, **Save as preset**, **Ungroup**, **Make global** / **Make local** and **Delete**.
+- **Easy to miss:** hold a control (half a second) for its menu: **Mappings**, **Select more**, **Duplicate**, **Save as preset**, **Copy look** / **Paste look**, **Ungroup**, **Make global** / **Make local** and **Delete**.
 - **Easy to miss:** a tap on empty space opens the touchpad's mapping editor.
 - Pinch with two fingers to resize the selected control; spread your fingers mostly one way to change only its width or height.
 - **Easy to miss:** a two-finger tap undoes, a three-finger tap redoes, here and in the mapping editor.
 - **Select** turns taps into picking several controls (a drag then moves them all), with **Group** / **Ungroup** to keep them together, and **Sync +**: **Size** (picked controls resize together), **Flip** (Toggle buttons turn on and off together) and **Never both** / **One at a time** (at most one of them on).
 - **Save as preset** (with a group picked) saves the group for **Add preset ★**.
 - **Add preset ★**: your saved buttons, sticks, displays and groups. Hold one still for a moment to pick it up and drag it onto the pad. Hold it in the list to rename or delete it.
-- **Snap: on/off**: snap edges to a grid.
+- **Snap**: tap it to go through **guides** (a dragged or pinched control sticks to lines, gaps and sizes it shares with others; keep pulling and it lets go), **grid** and **off**.
+- **Reach**: shows where your thumbs rest and how far they stretch.
+- **Easy to miss:** with nothing selected (or with **Select** on), drag from an empty spot to draw a box round several controls. A bar then lines them up, spaces them evenly, puts them on a circle or a thumb's arc, mirrors them, copies one's look to the rest, duplicates or deletes them. Drag the bar by its count.
 - **Devices: &lt;preset&gt;**: which [device preset](#controllers-the-devices-capsule) this workspace uses for attached controllers, keyboards and mice.
 - **Make global** puts a control in every workspace: a change to it anywhere changes it everywhere, and global controls show a small 🌐. The ← and → buttons are global. If they're gone, **Add preset ★ → Workspace arrows** brings them back.
 

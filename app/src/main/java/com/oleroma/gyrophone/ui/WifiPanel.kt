@@ -8,9 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,7 +54,18 @@ fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
         "Wi-Fi", "PC connection status scan QR code pair new phone paired PCs found on this network enter PC address IP connect disconnect forget",
         *paired.map { it.name }.toTypedArray(), *found.map { it.name }.toTypedArray(),
     ) { Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(statusLine(state))
+        // The link at a glance: lit while connected, amber while it needs something.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GpTick(
+                when (state) {
+                    is LinkState.Connected -> GpColor.accent
+                    is LinkState.HostSilent, is LinkState.Failed -> GpColor.warn
+                    LinkState.Off, LinkState.Searching, is LinkState.Pairing, is LinkState.Connecting -> GpColor.edge
+                },
+                height = 16.dp,
+            )
+            Text(statusLine(state))
+        }
         notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (sessionActive && pairedByKey) {
             // A key session has no row under Paired PCs, so it gets its own Disconnect.
@@ -92,8 +101,8 @@ fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
             )
         }
 
-        Text("Paired PCs", style = MaterialTheme.typography.titleSmall)
-        if (paired.isEmpty()) Text("None yet. Start GyroPhone Companion on the PC; it appears below.")
+        SettingsGroupTitle("Paired PCs")
+        if (paired.isEmpty()) Text("None yet. Start GyroPhone Companion on the PC; it appears below.", style = MaterialTheme.typography.bodySmall, color = GpColor.textDim)
         paired.forEach { host ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val inUse = sessionActive && current == host.hostIdHex
@@ -111,7 +120,7 @@ fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
             }
         }
 
-        Text("Found on this network", style = MaterialTheme.typography.titleSmall)
+        SettingsGroupTitle("Found on this network")
         if (found.isEmpty()) {
             Text(
                 if (nothingFound) {
@@ -147,7 +156,7 @@ fun WifiPanel(runtime: GamepadRuntime, modifier: Modifier = Modifier) {
             }
         }
 
-        Text("Enter PC address", style = MaterialTheme.typography.titleSmall)
+        SettingsGroupTitle("Enter PC address")
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = address,

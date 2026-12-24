@@ -122,6 +122,9 @@ object MappingPresets {
         is InputSource.TouchStickDiagonal -> s.copy(id = "")
         is InputSource.TouchSwipe -> s.copy(id = "")
         is InputSource.TouchArea -> s.copy(id = "")
+        // A slot's or a way's card fits any other.
+        is InputSource.WheelSlot -> InputSource.WheelSlot("", if (keepFingers) s.slot else 0)
+        is InputSource.Spin -> InputSource.Spin("", if (keepFingers) s.way else SpinWay.CLOCKWISE)
         is InputSource.Surface -> s.copy(id = "", fingers = if (keepFingers) s.fingers else 0)
         is InputSource.Gyro -> s.copy(id = "")
         is InputSource.Tilt -> s.copy(id = "")
@@ -213,7 +216,7 @@ object MappingPresets {
         "deadzone", "zones", "outerRing", "longPressMs", "zoneInterrupt", "zoneResume", "followLayers", "surface",
         "sharesTouches", "gyro", "fingers",
         "how", "repeat", "initialOn", "endsOnLetGo", "endsAfterMs", "endsOnNextInput", "endsOnSame",
-        "inherit", "haptics", "hapticEdge", "flick",
+        "inherit", "haptics", "hapticEdge", "flick", "slide", "wheel", "dial",
     )
 
     /** The settings of a touch control that belong to its card of kind [kind] ([kindOf]). */
@@ -246,6 +249,7 @@ object MappingPresets {
         FingerAxis.entries.map { c.fingerOf(it) },
         c.outerRing, c.how ?: How.HELD, c.repeat, c.initialOn, c.endsOnLetGo, c.endsAfterMs, c.endsOnNextInput, c.endsOnSame,
         c.inherit, c.haptics ?: w.haptics, c.hapticEdge ?: w.hapticEdge, c.flick,
+        c.slide, c.wheel, c.dial,
     )
 
     /**

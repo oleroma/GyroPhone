@@ -10,18 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -137,22 +130,25 @@ fun StatsScreen(runtime: GamepadRuntime, modifier: Modifier) {
     var confirmReset by remember { mutableStateOf(false) }
 
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Collect", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "${(data.seconds / 60).roundToInt()} min with the gyro on, in ${ws?.name.orEmpty()}",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+        GpPanel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Collect")
+                    Text(
+                        "${(data.seconds / 60).roundToInt()} min with the gyro on, in ${ws?.name.orEmpty()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = GpColor.textDim,
+                    )
+                }
+                Switch(collecting, onCheckedChange = { stats.setCollecting(it) })
             }
-            Switch(collecting, onCheckedChange = { stats.setCollecting(it) })
+            Text(
+                "Counts only while the gyro is on. Each workspace keeps its own stats. Shake is how far the aim was pushed " +
+                    "off the turn you were already making, so a steady track counts as none.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(
-            "Counts only while the gyro is on. Each workspace keeps its own stats. Shake is how far the aim was pushed " +
-                "off the turn you were already making, so a steady track counts as none.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         if (v != null) {
             val choices = listOf(StatKey.LEFT_CLICK, StatKey.RIGHT_CLICK) +
                 data.inputs.keys.filter { StatKey.kind(it) == StatKey.KEY || StatKey.kind(it) == StatKey.TRIGGER || StatKey.kind(it) == StatKey.TOUCH }.sortedBy { statName(it, ws) }
@@ -268,19 +264,16 @@ private fun PressLines(s: PressShake, what: String, release: Boolean = true) {
 
 @Composable
 private fun StatCard(title: String, content: @Composable () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(12.dp), color = c.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            content()
-        }
+    GpPanel(spacing = 4.dp) {
+        GpHeading(title, Modifier.padding(bottom = 4.dp))
+        content()
     }
 }
 
 @Composable
 private fun Line(name: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.4f))
+        Text(name, style = MaterialTheme.typography.bodyMedium, color = GpColor.textDim, modifier = Modifier.weight(0.4f))
         Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(0.6f))
     }
 }

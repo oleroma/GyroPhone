@@ -1,5 +1,7 @@
 package com.oleroma.gyrophone.ui
 
+import com.oleroma.gyrophone.core.model.slideInputs
+import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.NamedSens
 import android.content.res.Configuration
 import androidx.compose.material3.HorizontalDivider
@@ -7,7 +9,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.material3.Switch
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -49,10 +50,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
@@ -61,7 +59,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -118,7 +115,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import com.oleroma.gyrophone.core.hid.HidUsage
 import com.oleroma.gyrophone.core.model.BindableInput
+import com.oleroma.gyrophone.core.model.ActionColors
+import com.oleroma.gyrophone.core.model.ActionUses
 import com.oleroma.gyrophone.core.model.ButtonLibrary
+import com.oleroma.gyrophone.core.model.CheckKind
+import com.oleroma.gyrophone.core.model.ChipSpread
+import com.oleroma.gyrophone.core.model.MappingCheck
 import com.oleroma.gyrophone.core.model.LibraryButton
 import com.oleroma.gyrophone.core.model.MappingPreset
 import com.oleroma.gyrophone.core.model.MappingPresets
@@ -181,7 +183,12 @@ internal class EditedProfile(val shown: Profile, val index: Int, val read: () ->
 
 private const val MIN_SPLIT = 0.25f
 private const val MAX_SPLIT = 0.75f
+/** A button's list of its action wheel's slots or its dial's two ways, beside those by finger count. */
+private const val SLIDE_LIST = 5
 private const val PREF_SPLIT = "map.split"
+
+/** The library's view last used ([LibraryView]); Try it is not kept: the editor opens ready to map. */
+private const val PREF_VIEW = "map.view"
 private const val PREF_RECENT = "map.recent"
 internal const val PREF_ORDER = "map.order."
 /**
@@ -270,7 +277,7 @@ private class MapPreset(
 
 private enum class LibraryTab(val label: String) {
     RECENT("Recent"), PRESETS("Presets"), KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad"),
-    GYRO("Gyro"), SENSITIVITY("Sensitivity"), TOUCH("Touch"), PHONE("Phone"), LAYERS("Layers"), OTHER("Other"),
+    MACROS(Describe.MACROS), GYRO("Gyro"), SENSITIVITY("Sensitivity"), TOUCH("Touch"), PHONE("Phone"), LAYERS("Layers"), OTHER("Other"),
 }
 
 private fun group(name: String): List<OutputTarget> =
@@ -280,6 +287,7 @@ private fun tabTargets(tab: LibraryTab, extras: List<OutputTarget>): List<Output
     LibraryTab.KEYBOARD -> group("Keyboard")
     LibraryTab.MOUSE -> group("Mouse") + group("Mouse motion")
     LibraryTab.GAMEPAD -> group("Gamepad buttons") + group("Gamepad sticks & triggers")
+    LibraryTab.MACROS -> group(Describe.MACROS)
     LibraryTab.GYRO -> group("Gyro")
     LibraryTab.PHONE -> group("Phone")
     LibraryTab.TOUCH -> group("Touch")
@@ -292,7 +300,7 @@ private fun tabTargets(tab: LibraryTab, extras: List<OutputTarget>): List<Output
 }
 
 /** What [Describe.pickerGroups] reads of an input: inputs alike in these are offered the same targets. */
-private data class PickerKind(val analog: Boolean, val swipe: Boolean, val extra: List<OutputTarget>, val mouseMotion: Boolean)
+private data class PickerKind(val analog: Boolean, val swipe: Boolean, val extra: List<OutputTarget>, val mouseMotion: Boolean, val mouseSpeed: Boolean)
 
 /**
  * [allowedTargets] by [PickerKind] (main thread): a drag asks for it on every move, frame and
@@ -302,8 +310,8 @@ private val allowedByKind = HashMap<PickerKind, Set<OutputTarget>>()
 
 /** The targets [input]'s picker offers ([Describe.pickerGroups]). */
 private fun allowedTargets(input: BindableInput): Set<OutputTarget> =
-    allowedByKind.getOrPut(PickerKind(input.analog, input.swipe, input.extra, input.mouseMotion)) {
-        Describe.pickerGroups(input.analog, input.swipe, input.extra, input.mouseMotion).flatMapTo(HashSet()) { it.second }
+    allowedByKind.getOrPut(PickerKind(input.analog, input.swipe, input.extra, input.mouseMotion, input.mouseSpeed)) {
+        Describe.pickerGroups(input.analog, input.swipe, input.extra, input.mouseMotion, input.mouseSpeed).flatMapTo(HashSet()) { it.second }
     }
 
 /** Whether [t] may be mapped to an input offering [allowed]: haptics always, variants of an offered kind too. */
@@ -318,10 +326,11 @@ private fun allows(allowed: Set<OutputTarget>, t: OutputTarget): Boolean {
         is OutputTarget.TouchSens -> allowed.any { it is OutputTarget.TouchSens && it.axis == t.axis }
         OutputTarget.GyroHold -> OutputTarget.GyroPause in allowed
         // Layer actions, (Let go), Black screen, Set orientation, Clear displays, workspace switches,
-        // Fullscreen and Nothing go where button outputs do.
+        // Fullscreen, Nothing, sequences, typed text and camera turns go where button outputs do.
         is OutputTarget.Layer, OutputTarget.LayerBack, OutputTarget.LetGo, OutputTarget.BlackScreen,
         is OutputTarget.SetOrientation, OutputTarget.ClearDisplays, is OutputTarget.Calibrate, OutputTarget.NoOutput,
-        OutputTarget.PreviousWorkspace, OutputTarget.NextWorkspace, OutputTarget.Fullscreen ->
+        OutputTarget.PreviousWorkspace, OutputTarget.NextWorkspace, OutputTarget.Fullscreen,
+        is OutputTarget.Sequence, is OutputTarget.TypeText, is OutputTarget.Turn ->
             allowed.any { it is OutputTarget.Key }
         else -> false
     }
@@ -366,6 +375,8 @@ internal fun kindKey(c: TouchControl) = when {
 /** A card's key in the remembered order: its label, surface ones (and a swipe button's hold) without the finger count. */
 internal fun orderKey(control: TouchControl, input: BindableInput): String =
     when {
+        // The same place whatever the wheel's slot count or labels.
+        input.sources.first() is InputSource.WheelSlot -> "w:" + (input.sources.first() as InputSource.WheelSlot).slot
         isSurface(input) -> "f:" + input.label.replace(FINGERS_PREFIX, "")
         control.swipes && input.sources.first() is InputSource.Touch -> "f:" + SurfaceInput.HOLD.label
         else -> actionLabel(control, input)
@@ -441,7 +452,7 @@ private fun presetsFor(
  * [onStart] gets the root position. The screen follows the finger from there, so the drag goes on
  * when this element scrolls out of its list or moves under the finger.
  */
-private fun Modifier.dragSource(
+internal fun Modifier.dragSource(
     key: Any?,
     coords: Array<LayoutCoordinates?>,
     longPress: Boolean = true,
@@ -736,6 +747,7 @@ internal fun ControlMappingScreen(
     val presets = builtins + ownPresets + libraryPresets
     val extras = remember(inputs) { inputs.flatMap { it.extra }.distinct() }
 
+    // Which list shows: a finger count, 0 = gyro, [SLIDE_LIST] = its wheel or dial.
     var fingers by remember(control.id) { mutableIntStateOf(1) }
     // A touch button (or stick) keeps its own card order; the touchpad and physical controls one per kind.
     val ownOrder = onControlChange != null && !control.isTouchpadStandIn && control.physicalDevice == null && physicalInputs == null
@@ -788,6 +800,7 @@ internal fun ControlMappingScreen(
     // Every card of the list shown (the finger count's on a swipe button), before folding.
     val cardsAll = (if (!surfaceCards) (if (physicalMotionId != null && fingers == 0) Bindings.gyroInputs(physicalMotionId) else inputs)
     else if (fingers == 0) Bindings.gyroInputs(control.id) + Bindings.motionInputs(control.id)
+    else if (fingers == SLIDE_LIST) slideInputs(control)
     else Bindings.swipeInputs(control, fingers)).filterNot(Bindings::isTriggerOf)
 
     // A swipe button: one list per finger count (hold, taps, moves, swipes...); the button's own
@@ -907,6 +920,8 @@ internal fun ControlMappingScreen(
     // The buzz chip being set up: its input, target and which of that target's chips (n).
     var hapticDraft by remember { mutableStateOf<Triple<BindableInput, OutputTarget, Int>?>(null) }
     var layerDraft by remember { mutableStateOf<Pair<BindableInput, OutputTarget.Layer>?>(null) }
+    // An output that does nothing until it is set up (a sequence, typed text), and where it goes.
+    var actionDraft by remember { mutableStateOf<Pair<BindableInput, OutputTarget>?>(null) }
     var setMenu by remember { mutableStateOf<MappingSet?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var split by remember {
@@ -1010,10 +1025,11 @@ internal fun ControlMappingScreen(
         change(next, "Mapped " + ok.joinToString(" + ") { Describe.shortTarget(it) } + " to " + actionTitle(currentControl, input))
     }
 
-    /** Adds [t] to [input]; a layer action is set up first (a buzz is added as it is, its chip opens its settings). */
+    /** Adds [t] to [input]; a layer action, an empty sequence and an empty text are set up first (a buzz is added as it is, its chip opens its settings). */
     fun pick(input: BindableInput, t: OutputTarget) {
         when {
             t is OutputTarget.Layer && t.set < 0 -> layerDraft = input to t
+            ChipEdit.needsSetup(t) && allows(allowedTargets(input), t) -> actionDraft = input to t
             else -> assign(input, t)
         }
     }
@@ -1630,7 +1646,7 @@ internal fun ControlMappingScreen(
                     val w0 = (c as? RowItem.Chip)?.where ?: from?.let { whereOn(card, it.sources.first()) } ?: 0
                     val w = if (zone > 0 && !zoned(wheresOf(card).getOrNull(w0))) 0 else w0
                     val zi = wheresIn(card, zone).getOrNull(w) ?: zin(card, zone)
-                    if (from == null && (d.target as? OutputTarget.Layer)?.set?.let { it < 0 } == true) {
+                    if (from == null && ((d.target as? OutputTarget.Layer)?.set?.let { it < 0 } == true || ChipEdit.needsSetup(d.target))) {
                         pick(zi, d.target)
                     } else {
                         if (from == null) addRecent(d.target)
@@ -1771,6 +1787,30 @@ internal fun ControlMappingScreen(
         }
     }
 
+    // Worked out once per edit, while the editor is open.
+    val facts = rememberControlFacts(level ?: workspace ?: edited.shown.workspace(edited.index), control, editSet, mappings, parentView, control.physicalDevice, controlInputs, physicalTimings)
+
+    /** A tap on check [c]: selects and shows the card it is about; for a tap that waits also the card's Tap time. */
+    fun goTo(c: MappingCheck) {
+        c.set?.let { if (it != editSet && c.source == null) onEditSet(it) }
+        val src = c.source ?: return
+        val at = shown.indexOfFirst { card -> linesOf(card).any { whereOn(it, src) != null } }
+        if (at < 0) {
+            // On another finger count's list: that list, with it selected.
+            (src as? InputSource.Surface)?.let { fingers = it.fingers }
+            selectedSrc = src
+            return
+        }
+        val line = linesOf(shown[at]).first { whereOn(it, src) != null }
+        selectedSrc = line.sources.first()
+        if (c.kind == CheckKind.TAP_WAITS) gearOf(shown[at])?.invoke()
+        val heads = 1 + (if (control.kind == TouchKind.STICK && !physical) 1 else 0) + (if (surfaceCards || physicalMotionId != null) 1 else 0)
+        scope.launch { listState.animateScrollToItem(heads + at) }
+    }
+
+    /** Applies check [c]'s fix, as one Undo step. */
+    fun fix(c: MappingCheck) = step(c.fixLabel ?: c.text) { emit(allMappings + c.fix) }
+
     val colors = MaterialTheme.colorScheme
     val actionsPane: @Composable () -> Unit = {
         LazyColumn(
@@ -1782,6 +1822,9 @@ internal fun ControlMappingScreen(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item(key = "readout") {
+                ControlReadout(facts.summary, facts.checks, ::goTo, ::fix, Modifier.animateItem())
+            }
             if (control.kind == TouchKind.STICK && !physical) {
                 item(key = "presets") {
                     Row(
@@ -1837,6 +1880,21 @@ internal fun ControlMappingScreen(
                                 if (physicalInputs == null) {
                                     FilterChip(selected = fingers == 0, onClick = { fingers = 0 }, label = { Text("Gyro") })
                                 }
+                                if (ownOrder) {
+                                    FilterChip(selected = fingers == SLIDE_LIST, onClick = { fingers = SLIDE_LIST }, label = { Text("Wheel & dial") })
+                                }
+                            }
+                            if (fingers == SLIDE_LIST) {
+                                WheelDialHeader(
+                                    control, view, control.look.over(ButtonLook.BUILT_IN), selected?.sources?.first(),
+                                    onSlot = { s ->
+                                        selectedSrc = s
+                                        // The header is the list's first item.
+                                        val at = list.indexOfFirst { it.sources.first() == s }
+                                        if (at >= 0) scope.launch { listState.animateScrollToItem(at + 1) }
+                                    },
+                                    update = { change -> onControlChange?.invoke(change) },
+                                )
                             }
                             if (fingers == 0) {
                                 Text(
@@ -2095,6 +2153,63 @@ internal fun ControlMappingScreen(
             },
         )
     }
+    var libraryView by remember {
+        mutableStateOf(LibraryView.entries.firstOrNull { it.name == runtime.uiPref(PREF_VIEW) } ?: LibraryView.LIST)
+    }
+    val showView = { v: LibraryView ->
+        libraryView = v
+        if (v != LibraryView.TRY) runtime.setUiPref(PREF_VIEW, v.name)
+    }
+    val combo = remember(control.id, selectedSrc) { PictureCombo() }
+    // When what is tapped in the library fires on the selected card: On touch again with each card.
+    var addWhen by remember(control.id, selected?.sources?.first()) { mutableStateOf(Trigger.HOLD) }
+    val addTriggers = remember(selected) { selected?.let(Bindings::triggersOf).orEmpty() }
+    // The selected card's input a tap in the library adds to.
+    val addTo = remember(selected, addWhen) { selected?.let { trig(it, if (addWhen in addTriggers) addWhen else Trigger.HOLD) } }
+    // Where Try it's stage is: two fingers on it are no Undo.
+    var tryStage by remember { mutableStateOf(Rect.Zero) }
+    val libraryHead: @Composable () -> Unit = {
+        LibraryViewBar(libraryView, showView, Modifier.padding(horizontal = 8.dp))
+        if (libraryView != LibraryView.TRY && selected != null && addTriggers.size > 1) {
+            WhenStrip(addTriggers, addWhen, { trigLabel(selected, it) }, { addWhen = it }, Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+        }
+    }
+
+    /** The library as a drawing to pick from, or Try it. */
+    val otherLibrary: @Composable () -> Unit = {
+        if (libraryView == LibraryView.TRY) {
+            val ws = facts.workspace
+            val shortSide = LocalConfiguration.current.smallestScreenWidthDp
+            val sends = facts.watched.firstOrNull { it.set == editSet && !it.target.nothing }?.target ?: OutputTarget.NoOutput
+            val look = remember(control.look, ws.look, sends) {
+                ShownLook(control.look.over(ws.look.over(edited.shown.defaults.look)).over(ButtonLook.BUILT_IN), Color(ActionColors.of(sends).toInt()))
+            }
+            TryPane(
+                TryWhat(
+                    ws, edited.shown.defaults, control, facts.watched, control.isTouchpadStandIn,
+                    if (physical) inputs.flatMap { it.sources } else null, if (physical) mappings else emptyList(),
+                    facts.tapMs, editSet, control.size * shortSide,
+                ),
+                look, control.label.ifBlank { if (sends.nothing) "" else Describe.shortTarget(sends) },
+                Modifier.padding(horizontal = 8.dp), onStage = { tryStage = it },
+            )
+        } else {
+            val card = addTo?.let { to ->
+                val on = Bindings.targets(view, to).mapNotNullTo(HashSet()) { ActionUses.keyOf(it) }
+                PictureCard(to.analog, { allows(selectedAllowed, it) }, { ActionUses.keyOf(it) in on }, if (physical) null else control.id)
+            }
+            ActionPicture(
+                libraryView, card, facts.uses, combo,
+                onAdd = { ts -> addTo?.let { assignAll(it, ts) } },
+                onRemove = { t ->
+                    addTo?.let { to -> Bindings.targets(view, to).firstOrNull { ActionUses.keyOf(it) == ActionUses.keyOf(t) }?.let { remove(to, it) } }
+                },
+                onDrag = { t, at -> startDrag(Dragged.Target(t, null), at) },
+                Modifier.padding(horizontal = 8.dp),
+                dragging = (dragged as? Dragged.Target)?.takeIf { it.from == null }?.target,
+            )
+        }
+    }
     val chipCarried = (dragged as? Dragged.Target)?.let { it.from != null || it.sensFrom != null } == true
     // Read through derived state, so a moving finger doesn't recompose the panes every frame.
     val overLibrary by remember { derivedStateOf { (dragged as? Dragged.Target)?.let { it.from != null || it.sensFrom != null } == true && libraryBounds.contains(dragPos) } }
@@ -2116,12 +2231,19 @@ internal fun ControlMappingScreen(
             tab == LibraryTab.SENSITIVITY -> tabTargets(tab, extras) + namedTargets
             else -> tabTargets(tab, extras)
         }
-        val current = selected?.let { Bindings.targets(view, it) }.orEmpty()
+        val current = addTo?.let { Bindings.targets(view, it) }.orEmpty()
         Box(Modifier.fillMaxSize().onGloballyPositioned { c ->
             val b = c.boundsInRoot()
             if (b != libraryBounds) libraryBounds = b
         }) {
-            Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow).imePadding().padding(top = 8.dp)) {
+            if (libraryView != LibraryView.LIST) Column(
+                Modifier.fillMaxSize().background(colors.surfaceContainerLow).padding(top = 6.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                libraryHead()
+                otherLibrary()
+            } else Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow).imePadding().padding(top = 6.dp)) {
+                libraryHead()
                 SettingsSearchField(
                     query,
                     { query = it },
@@ -2148,7 +2270,7 @@ internal fun ControlMappingScreen(
                     when {
                         presetsTab -> "Tap to add or replace · long-press to drag onto a card"
                         selected == null -> "Long-press a target to drag it onto an action."
-                        else -> "Tap to add to " + actionTitle(control, selected) + " · long-press to drag"
+                        else -> "Tap to add to " + actionTitle(control, addTo ?: selected) + " · long-press to drag"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
@@ -2207,7 +2329,7 @@ internal fun ControlMappingScreen(
                                 preset = false,
                                 dragging = (dragged as? Dragged.Target)?.let { it.from == null && it.preset == null && it.target == t } == true,
                                 dragKey = t,
-                                onClick = { selected?.let { pick(it, t) } },
+                                onClick = { addTo?.let { pick(it, t) } },
                                 onDragStart = { at -> startDrag(Dragged.Target(t, null), at) },
                             )
                         }
@@ -2272,7 +2394,7 @@ internal fun ControlMappingScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     // A two-finger tap undoes, a three-finger tap redoes, as in edit mode.
-                    .fingerTaps(onTwo = { undoLast() }, onThree = { redoLast() })
+                    .fingerTaps(onTwo = { undoLast() }, onThree = { redoLast() }, skip = { libraryView == LibraryView.TRY && tryStage.contains(origin + it) })
                     .onGloballyPositioned { origin = it.positionInRoot() }
                     .pointerInput(Unit) {
                         // Once a source starts a drag, the finger is followed here, before the panes see it.
@@ -2640,6 +2762,8 @@ internal fun ControlMappingScreen(
         var granular by remember(chip) { mutableStateOf((chip.target as? OutputTarget.SetOrientation)?.granular == true) }
         // Calibrate's countdown and measuring time, applied with the rest.
         var calibrate by remember(chip) { mutableStateOf(chip.target as? OutputTarget.Calibrate) }
+        // A sequence's, typed text's, camera turn's or mouse stick's settings, applied with the rest.
+        var action by remember(chip) { mutableStateOf(chip.target.takeIf { hasActionOptions(it, zi) }) }
         // A button's touch card: a chip can move between its Touch, Area and Outside (Where); the Swipe
         // card's between its directions (Any, ↑ → ↓ ←), in its zone.
         val group = groupOf(input)
@@ -2670,9 +2794,12 @@ internal fun ControlMappingScreen(
             value = chipValue(chip.target, zi.sources.first(), Bindings.entry(view, ti, chip.target, chip.n), sensLevel().gyro),
             position = zi.sources.first() is InputSource.Finger,
             buttonHow = ti.sources.firstOrNull()?.let { chipButtonHow(it, chip.target) },
-            onApply = { tr, o, w, r, pd ->
+            cycleResetMs = ChipEdit.cycleReset(currentMappings, ti),
+            others = ChipSpread.others(view, ti, chip.target, chip.n),
+            onApply = { tr, o, w, r, pd, all ->
                 chipDialog = null
-                val target = (chip.target as? OutputTarget.SetOrientation)?.copy(granular = granular) ?: calibrate ?: chip.target
+                val target = (chip.target as? OutputTarget.SetOrientation)?.copy(granular = granular) ?: calibrate
+                    ?: action?.let(::settledAction)?.takeUnless(ChipEdit::needsSetup) ?: chip.target
                 val destInput = if (whereInputs.isEmpty()) zi else inputAt(w)
                 val dest = trig(destInput, if (tr in Bindings.triggersOf(destInput)) tr else Trigger.HOLD)
                 // Another trigger: it leaves this one's chips and joins that one's (keeping their order); one
@@ -2681,11 +2808,19 @@ internal fun ControlMappingScreen(
                 var k = -1
                 val at = es.indexOfFirst { it.target == chip.target && ++k == chip.n }
                 val now = Bindings.Entry(target, o, r, pd)
+                var next = if (dest == ti && at >= 0) Bindings.setEntries(currentMappings, ti, es.toMutableList().apply { set(at, now) })
+                else Bindings.removeEntry(currentMappings, ti, chip.target, chip.n).let { base ->
+                    Bindings.setEntries(base, dest, Bindings.entries(base, dest) + now)
+                }
+                // What its other axis, and the chips it takes turns with, share goes to them in the same step.
+                if (target is OutputTarget.MouseAxis && target.stick != (chip.target as OutputTarget.MouseAxis).stick) {
+                    next = ChipEdit.withStickSpeed(next, dest.sources.first(), target, target.stick)
+                }
+                if (o?.cycle == true) next = ChipEdit.withCycleReset(next, dest, o.cycleResetMs)
+                // Its combo's other keys take its When and How along.
+                if (all) next = ChipSpread.spread(next, ti, dest, o)
                 change(
-                    if (dest == ti && at >= 0) Bindings.setEntries(currentMappings, ti, es.toMutableList().apply { set(at, now) })
-                    else Bindings.removeEntry(currentMappings, ti, chip.target, chip.n).let { base ->
-                        Bindings.setEntries(base, dest, Bindings.entries(base, dest) + now)
-                    },
+                    next,
                     Describe.shortTarget(chip.target) + ": " + trigLabel(if (whereInputs.isEmpty()) input else inputAt(w), tr) +
                             if (o == null) "" else " with options",
                 )
@@ -2738,7 +2873,7 @@ internal fun ControlMappingScreen(
                             "must stay still for all of it. Pressing the button again while it counts or measures cancels.",
                     ) { v -> calibrate = c.copy(measureS = v.toInt()) }
                 } }
-            } else null,
+            } else action?.let { a -> { ActionOptions(a, sensLevel().gyro.gameCountsPer360, runtime) { action = it } } },
         )
     }
     val shared = settings?.shared
@@ -2766,6 +2901,18 @@ internal fun ControlMappingScreen(
                 assign(input, configured)
             },
             onCancel = { layerDraft = null },
+        )
+    }
+    actionDraft?.let { (input, t) ->
+        ActionDraftDialog(
+            start = t,
+            countsPer360 = sensLevel().gyro.gameCountsPer360,
+            runtime = runtime,
+            onOk = { configured ->
+                actionDraft = null
+                assign(input, configured)
+            },
+            onCancel = { actionDraft = null },
         )
     }
     setMenu?.let { st ->
@@ -2877,7 +3024,7 @@ internal fun ControlMappingScreen(
                     accepts = { t -> selected?.let { allows(allowedTargets(it), t) } == true },
                     onKeys = { ts ->
                         capturing = false
-                        selected?.let { assignAll(it, ts) }
+                        addTo?.let { assignAll(it, ts) }
                     },
                     onCancel = { capturing = false },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(16.dp),
@@ -2986,7 +3133,7 @@ private fun ActionCard(
             when {
                 lines != null -> CardLines(lines, ctx, hover)
                 nothing -> Text(
-                    if (hover) "Release to map" else "Drop here",
+                    if (hover) "Release to map" else if (selected) "Tap an output to add it, or drop one here" else "Nothing yet",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )

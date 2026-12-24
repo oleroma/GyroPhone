@@ -1,5 +1,14 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.layout.Box
@@ -8,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
@@ -18,6 +26,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -29,21 +38,17 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -146,10 +151,7 @@ internal fun Modifier.hiddenLayout(): Modifier = layout { measurable, constraint
     layout(0, 0) {}
 }
 
-/**
- * The app's search box (settings pages, the mapping editor's library): a low rounded field in the cards' colours, ⌕ in front and
- * ✕ (clear) at the end while it holds text.
- */
+/** The app's search box (settings pages, the mapping editor's library): a low field, a glass in front and ✕ (clear) at the end while it holds text. */
 @Composable
 internal fun SettingsSearchField(
     query: String,
@@ -158,36 +160,39 @@ internal fun SettingsSearchField(
     placeholder: String = "Search settings",
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    Surface(
-        modifier = modifier.fillMaxWidth().height(40.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
+    Row(
+        modifier.fillMaxWidth().height(40.dp).background(GpColor.surface1, GpShape.chip).border(GpDim.hairline, GpColor.edge, GpShape.chip),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("⌕", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) {
-                    Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                )
-            }
-            if (query.isNotEmpty()) {
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).clickable { onChange("") },
-                    contentAlignment = Alignment.Center,
-                ) { Text("✕", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
+        Canvas(Modifier.padding(horizontal = 12.dp).size(14.dp)) {
+            val r = size.width * 0.36f
+            val w = 1.5.dp.toPx()
+            drawCircle(GpColor.textDim, r, Offset(r + w / 2, r + w / 2), style = Stroke(w))
+            drawLine(GpColor.textDim, Offset(size.width * 0.68f, size.height * 0.68f), Offset(size.width, size.height), w)
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
+            BasicTextField(
+                value = query,
+                onValueChange = onChange,
+                modifier = Modifier.fillMaxSize(),
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = GpColor.text),
+                cursorBrush = SolidColor(GpColor.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                // Drawn around the text, so a tap anywhere in the box starts typing.
+                decorationBox = { text ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = GpColor.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        text()
+                    }
+                },
+            )
+        }
+        if (query.isNotEmpty()) {
+            Box(Modifier.size(GpDim.touch, 40.dp).clickable { onChange("") }, contentAlignment = Alignment.Center) { Text("✕", color = GpColor.textDim) }
         }
     }
 }
@@ -195,7 +200,7 @@ internal fun SettingsSearchField(
 /**
  * A settings page: the search box, then (not while searching) [header] (e.g. App and Defaults),
  * the page's own tabs ([PinnedScope]) and its category tabs ([ReorderableSections]), then
- * [content] (its categories), all scrolling together. At most 720 dp wide and centred, filtered by the search.
+ * [content] (its categories), all scrolling together. At most [GpDim.pageMaxWidth] wide and centred, filtered by the search.
  */
 @Composable
 internal fun SearchableSettings(
@@ -215,18 +220,27 @@ internal fun SearchableSettings(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             // The search box and tabs scroll away with the page: only the title row above stays.
-            Column(
-                Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SettingsSearchField(query, { query = it })
-                if (q.isEmpty()) {
-                    header()
-                    tabs.scope.content?.invoke()
-                    tabs.bar.content?.invoke()
+            // In landscape the search box shares a row with the first row of tabs, to leave more for the settings.
+            BoxWithConstraints(Modifier.widthIn(max = GpDim.pageMaxWidth).fillMaxWidth().padding(bottom = GpDim.gap)) {
+                val beside = maxWidth >= SEARCH_BESIDE_MIN && q.isEmpty()
+                Column(verticalArrangement = Arrangement.spacedBy(GpDim.gapS)) {
+                    val scope = tabs.scope.content
+                    val bar = tabs.bar.content
+                    if (beside) header()
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GpDim.gapL)) {
+                        if (beside) Box(Modifier.weight(1f)) { (scope ?: bar)?.invoke() }
+                        SettingsSearchField(query, { query = it }, if (beside) Modifier.width(SEARCH_BESIDE_WIDTH) else Modifier.weight(1f))
+                    }
+                    if (q.isEmpty()) {
+                        if (!beside) {
+                            header()
+                            scope?.invoke()
+                        }
+                        if (!beside || scope != null) bar?.invoke()
+                    }
                 }
             }
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.widthIn(max = GpDim.pageMaxWidth).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CompositionLocalProvider(
                     LocalSettingsQuery provides q,
                     LocalSearchHits provides listOf(hits),
@@ -247,6 +261,10 @@ internal fun SearchableSettings(
         }
     }
 }
+
+/** From this width the search box sits beside a page's tabs, [SEARCH_BESIDE_WIDTH] wide. */
+private val SEARCH_BESIDE_MIN = 600.dp
+private val SEARCH_BESIDE_WIDTH = 200.dp
 
 /** A settings page's scrolling list and where it shows on screen (root coordinates): dragged categories scroll it ([ReorderableSections]). */
 internal class SettingsScroll(val state: ScrollState) {
@@ -278,7 +296,7 @@ internal fun SettingsDialog(
             val wide = top != null && LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = GpDim.gapL, end = GpDim.gapS, top = 2.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(if (wide) Modifier.widthIn(max = 220.dp).padding(end = 12.dp) else Modifier.weight(1f)) {
@@ -298,9 +316,10 @@ internal fun SettingsDialog(
                     actions()
                     TextButton(onClick = onClose) { Text("Done") }
                 }
+                HorizontalDivider()
                 if (top != null && !wide) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) { top() }
                 SearchableSettings(
-                    Modifier.weight(1f).fillMaxWidth().imePadding().padding(horizontal = 12.dp, vertical = 4.dp),
+                    Modifier.weight(1f).fillMaxWidth().imePadding().padding(start = 12.dp, end = 12.dp, top = GpDim.gap),
                     content = content,
                 )
             }
@@ -342,13 +361,15 @@ internal fun ContextCard(title: String, onDismiss: () -> Unit, content: @Composa
                 .padding(horizontal = if (landscape) 20.dp else 8.dp, vertical = if (landscape) 8.dp else 24.dp)
                 .widthIn(max = 1000.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
+            shape = GpShape.dialog,
+            color = GpColor.surface2,
+            border = BorderStroke(GpDim.hairline, GpColor.edge),
         ) {
             Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GpTick(height = 14.dp)
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
+                }
                 Column(Modifier.weight(1f, fill = false).padding(top = 12.dp, end = 8.dp).verticalScroll(rememberScrollState()), content = content)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text("Done") }
@@ -378,17 +399,12 @@ internal fun category(
 @Composable
 internal fun SearchGroupLabel(text: String, hits: SearchHits) {
     if (LocalSettingsQuery.current.isNotEmpty() && hits.count > 0) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+        GpTag(text, Modifier.padding(start = 4.dp, top = 4.dp), GpColor.accent)
     }
 }
 
 /** A heading over a group of settings inside a category (e.g. the Touchpad's "Held swipes"); hidden while searching. */
 @Composable
 internal fun SettingsGroupTitle(text: String, first: Boolean = false) = NotSearching {
-    Text(
-        text,
-        Modifier.padding(top = if (first) 0.dp else 10.dp, bottom = 2.dp),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-    )
+    GpHeading(text, Modifier.padding(top = if (first) 2.dp else 14.dp, bottom = 4.dp))
 }

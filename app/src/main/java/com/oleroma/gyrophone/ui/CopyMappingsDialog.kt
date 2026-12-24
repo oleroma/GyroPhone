@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,11 +64,11 @@ internal fun CopyMappingsDialog(
                 Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("Workspace", style = MaterialTheme.typography.labelLarge)
+                GpHeading("Workspace")
                 for (w in others) {
                     Choice(w.name, null, selected = w.id == fromId) { fromId = w.id }
                 }
-                Text("What to copy", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 8.dp))
+                GpHeading("What to copy", Modifier.padding(top = 8.dp))
                 Choice(
                     "Buttons and mappings",
                     "Its buttons come too, with their places and mappings, replacing the $buttons here.",

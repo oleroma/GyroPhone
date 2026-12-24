@@ -19,9 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,7 +98,7 @@ class MainActivity : ComponentActivity() {
         if (!canStartService()) permissionRequest.launch(permissions)
 
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            GpTheme {
                 val orientation by runtime.screenOrientation.collectAsStateWithLifecycle()
                 LaunchedEffect(orientation, rotationOn) {
                     requestedOrientation = orientation.activityValue(rotationOn, displayDegrees())

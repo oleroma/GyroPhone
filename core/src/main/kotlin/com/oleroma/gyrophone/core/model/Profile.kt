@@ -222,6 +222,10 @@ data class TouchControl(
     val look: ButtonLook = ButtonLook.NOTHING,
     /** A shape that points somewhere ([TouchShape.turns]): quarter turns clockwise, 0..3. */
     val turn: Int = 0,
+    /** BUTTON: it opens an action wheel or is a dial; the settings of the one not in use are kept. */
+    val slide: SlideMode = SlideMode.OFF,
+    val wheel: WheelSettings = WheelSettings(),
+    val dial: DialSettings = DialSettings(),
 ) {
     /** Finger position input [axis]'s settings. */
     fun fingerOf(axis: FingerAxis): FingerAxisSettings = fingers.fingerOf(axis)

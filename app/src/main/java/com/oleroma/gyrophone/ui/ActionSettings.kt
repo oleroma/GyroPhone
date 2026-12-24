@@ -4,13 +4,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.oleroma.gyrophone.core.engine.GyroMouse
+import com.oleroma.gyrophone.core.model.layered
 import com.oleroma.gyrophone.core.model.SliderOverrides
 import com.oleroma.gyrophone.core.model.SensLink
 import com.oleroma.gyrophone.core.model.AxisGlide
@@ -377,6 +377,9 @@ internal fun touchControlSettings(
             category(runtime, "buttonTouchpad", "Touchpad", "Touchpad cursor speed while held", prefKey = "button.Touchpad") {
                 ButtonTouchpadSpeed(g, key)
             },
+            category(runtime, "buttonSlide", "Wheel and dial", "Hold and slide to a slot, or turn step by step", prefKey = "button.Slide") {
+                WheelDialSettings(control, key, update)
+            },
         )
     }
     // Its own haptic feel and edge, over the workspace's: for its haptic chips and Buzz cards.
@@ -417,6 +420,10 @@ internal fun touchControlSettings(
 
                 src is InputSource.Finger -> fingerGear(key, control.fingerOf(src.axis)) { s ->
                     update { it.copy(fingers = it.fingers.withFinger(s)) }
+                }
+
+                src is InputSource.WheelSlot -> ui {
+                    SlotSettings(control, src.slot, slotMaps(control, src.slot, layered(ws.mappings, set, emptyList())), update)
                 }
 
                 else -> null
@@ -791,7 +798,7 @@ private fun ButtonToggleRows(control: TouchControl, key: String, update: ((Touch
         check("Next input (another key or button pressed and let go)", control.endsOnNextInput) { c, v -> c.copy(endsOnNextInput = v) }
         check("Same keystroke (one of its keys pressed by another mapping)", control.endsOnSame) { c, v -> c.copy(endsOnSame = v) }
         var timer by remember(key, control.endsAfterMs) { mutableStateOf(control.endsAfterMs / 1000f) }
-        Text("Timer: " + if (timer <= 0f) "off" else "%.1f s".format(timer), style = MaterialTheme.typography.labelLarge)
+        SliderHeader("Timer", if (timer <= 0f) "off" else "%.1f s".format(timer))
         Slider(
             value = timer,
             onValueChange = { timer = (it * 10f).roundToInt() / 10f },

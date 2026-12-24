@@ -2,16 +2,14 @@ package com.oleroma.gyrophone.ui
 
 import com.oleroma.gyrophone.core.model.BindableInput
 import com.oleroma.gyrophone.core.model.InputSource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,13 +31,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,7 +44,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -129,14 +123,13 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
     // Clear of the camera cutout at the top (in portrait); in landscape the cutout side has nothing it would hide.
     Column(Modifier.fillMaxSize().background(colors.surface).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).heightIn(min = 48.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TextButton(onClick = onBack) { Text("← Pad") }
-            if (presets.isNotEmpty()) PresetTab("None", selected = preset == null, onClick = { use(null) }, onLongClick = {})
+            if (presets.isNotEmpty()) GpTab("None", selected = preset == null, onClick = { use(null) }, onLongClick = {})
             for (p in presets) {
-                PresetTab(
+                GpTab(
                     p.name,
                     selected = p.id == preset?.id,
                     onClick = { use(p.id) },
@@ -303,26 +296,6 @@ internal fun DevicePresetsScreen(runtime: GamepadRuntime, onBack: () -> Unit) {
     }
 
     menuFor?.let { p -> PresetMenu(runtime, p, using = { pr, id -> using(pr, id) }, onDismiss = { menuFor = null }) }
-}
-
-/** A preset's tab. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun PresetTab(name: String, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
-    Row(
-        Modifier
-            .clip(shape)
-            .background(if (selected) colors.secondaryContainer else colors.surface)
-            .border(1.dp, if (selected) colors.secondary else colors.outlineVariant, shape)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .heightIn(min = 36.dp)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-    }
 }
 
 /** A swap just made on [before], for its Undo: [swap] made it, and done again takes it back. */
@@ -635,7 +608,7 @@ private fun PressButtonDialog(
             runtime.learnListener = listener
             onDispose { if (runtime.learnListener === listener) runtime.learnListener = null }
         }
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp) {
+        Surface(shape = GpShape.dialog, color = GpColor.surface2, border = BorderStroke(GpDim.hairline, GpColor.edge)) {
             Column(
                 Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

@@ -56,9 +56,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -110,6 +108,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -134,6 +133,8 @@ import com.oleroma.gyrophone.core.engine.PadTouchUi
 import com.oleroma.gyrophone.core.engine.PadTouches
 import com.oleroma.gyrophone.core.engine.TouchStep
 import com.oleroma.gyrophone.core.engine.touchTarget
+import com.oleroma.gyrophone.core.model.slideInput
+import com.oleroma.gyrophone.core.model.SlideMode
 import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.CurveFrame
 import com.oleroma.gyrophone.core.model.SliderOverrides
@@ -142,7 +143,16 @@ import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.ButtonHow
 import com.oleroma.gyrophone.core.model.ButtonLibrary
+import com.oleroma.gyrophone.core.model.ArrangeOp
+import com.oleroma.gyrophone.core.model.ControlArrange
+import com.oleroma.gyrophone.core.model.ControlCopies
 import com.oleroma.gyrophone.core.model.ControlGroups
+import com.oleroma.gyrophone.core.model.CopiedLook
+import com.oleroma.gyrophone.core.model.EditPicking
+import com.oleroma.gyrophone.core.model.PadArea
+import com.oleroma.gyrophone.core.model.PadBox
+import com.oleroma.gyrophone.core.model.ThumbReach
+import com.oleroma.gyrophone.runtime.EditSnap
 import com.oleroma.gyrophone.core.model.ControlSizing
 import com.oleroma.gyrophone.core.model.ToggleRule
 import com.oleroma.gyrophone.core.model.Describe
@@ -258,6 +268,13 @@ private const val EDIT_DOUBLE_TAP_MS = 250L
 /** Edit mode: how long the "Double tap to open editor" hint shows after a tap on overlapping controls. */
 private const val OVERLAP_HINT_MS = 1500L
 
+/** Edit mode: a tap this near a control smaller than it still finds it (dp across, a fingertip). */
+private const val TAP_TARGET_DP = 44f
+
+/** The arrange bar's distance from the pad's edge and from the edit menu (dp). */
+private const val ARRANGE_BAR_GAP_DP = 8f
+private const val MM_PER_INCH = 25.4f
+
 /** Edit mode: an Add chip held still this long is picked up (lit, with a tick) and then drags out any way. */
 private const val ADD_PICK_UP_MS = 200L
 
@@ -282,7 +299,7 @@ private val DraftSaver = Saver<MutableState<Profile?>, String>(
  * PRESS: on a control, not yet moved; HELD: still pressed after a long press (its popup open; on empty space nothing);
  * TWO: two or three fingers down and still (lifted: undo, or redo for three; moved: a PINCH).
  */
-private enum class EditGesture { PRESS, HELD, MOVE, TWO, PINCH, EMPTY, NONE }
+private enum class EditGesture { PRESS, HELD, MOVE, TWO, PINCH, EMPTY, LASSO, NONE }
 
 /** Below this spread (dp) on one axis, a pinch sizes that axis by distance rather than by ratio. */
 private const val PINCH_AXIS_FLOOR_DP = 48f
@@ -291,7 +308,7 @@ private const val PINCH_AXIS_FLOOR_DP = 48f
 private val SELECTED_COLOR = Color(0xFFFFC857)
 
 /** Edit mode's Select: the controls picked, and the panel buttons that act on them. */
-private val PICKED_COLOR = Color(0xFFFF5A5A)
+private val PICKED_COLOR = HUD_ACCENT
 /** Edit mode: controls size-synced with the selected or picked ones (with Select on, every synced control). */
 private val SYNCED_COLOR = Color(0xFF3FD1C1)
 
@@ -443,7 +460,8 @@ internal object TouchStream {
  * as the tap lifts, tap it again to open its mapping editor (on overlapping controls a tap waits for a double
  * tap: alone it cycles through them, a double tap opens the selected one, held, its popup); long-press it for its full-screen
  * mapping screen, whose Settings opens the control's settings (a corner: a menu next to it). A drag anywhere moves the selected control
- * (with none selected, the one under the finger); a pinch or the size slider resizes it. The menu's 🔒 stops
+ * (with none selected, the one under the finger; from empty space, a lasso picks several, [ArrangeBar]); a pinch or
+ * the size slider resizes it, both pulled onto the guides of [EditHud]. The menu's 🔒 stops
  * drags and pinches from moving or resizing what was there when edit mode opened (what is added
  * meanwhile stays free until edit mode opens again); ↶ / ↷ undo and redo. Edits change the
  * current orientation's placement. Done saves (a builtin becomes a custom copy) and switches to the workspace being edited.
@@ -493,8 +511,8 @@ fun PadScreen(
 
     /** Something being dragged out of the edit menu: its label, where the finger is (window), and whether it is out on the pad. */
     var dropping by remember { mutableStateOf<Triple<String, Offset, Boolean>?>(null) }
-    // Edit mode: where a tap on overlapping controls was (and when), for the "Double tap to open editor" hint.
-    var overlapHint by remember { mutableStateOf<Pair<Offset, Long>?>(null) }
+    // Edit mode: where a tap on overlapping controls was, when, and which of them it selected ("2/3"), for the "Double tap to open editor" hint.
+    var overlapHint by remember { mutableStateOf<Triple<Offset, Long, String>?>(null) }
     val isFullscreen by rememberUpdatedState(fullscreen)
     val setFullscreen by rememberUpdatedState(onFullscreen)
 
@@ -526,6 +544,19 @@ fun PadScreen(
     /** The control whose Delete (in its long-press popup) is asking to be confirmed. */
     var confirmingDelete by remember { mutableStateOf<String?>(null) }
 
+    /** The picked controls whose Delete (in the arrange bar) is asking to be confirmed. */
+    var confirmingDeleteAll by remember { mutableStateOf<Set<String>?>(null) }
+
+    /** The look last copied (a control's popup, the arrange bar), for Paste look. */
+    var copiedLook by remember { mutableStateOf<CopiedLook?>(null) }
+
+    /** Guides, measures and the lasso of the gesture going on. */
+    val hud = remember { EditHud() }
+
+    /** Where the arrange bar was dragged to (px from its own place), and its size. */
+    var barOffset by remember { mutableStateOf(Offset.Zero) }
+    var barSize by remember { mutableStateOf(IntSize.Zero) }
+
     /** The floating edit menu: drag offset from its top-centre home, size, folded. */
     var menuOffset by remember { mutableStateOf(Offset.Zero) }
     var menuSize by remember { mutableStateOf(IntSize.Zero) }
@@ -553,7 +584,8 @@ fun PadScreen(
         dragging = false
         if (i >= 0 && i != runtime.workspaceIndex.value) runtime.switchWorkspace(i)
     }
-    var snap by remember { mutableStateOf(false) }
+    val snapMode by runtime.editAids.snap.collectAsStateWithLifecycle()
+    val reachOn by runtime.editAids.reach.collectAsStateWithLifecycle()
     val layoutLocked by runtime.editLayoutLocked.collectAsStateWithLifecycle()
 
     /**
@@ -572,6 +604,18 @@ fun PadScreen(
     val redoSteps = remember { mutableStateListOf<Profile>() }
     val undoBase = remember { arrayOfNulls<Profile>(1) }
 
+    /** A change still waiting to settle becomes its step now, so what comes next is a step of its own. */
+    fun settleStep() {
+        val d = draft ?: return
+        val base = undoBase[0]
+        if (base != null && d != base) {
+            undoSteps.add(base)
+            if (undoSteps.size > UNDO_MAX) undoSteps.removeAt(0)
+            redoSteps.clear()
+        }
+        undoBase[0] = d
+    }
+
     // A change becomes an undo step once the draft has been still for a moment and no finger is
     // moving or resizing a control, so one drag or pinch is one step.
     LaunchedEffect(draft, dragging) {
@@ -589,10 +633,7 @@ fun PadScreen(
         }
         if (dragging || d == base) return@LaunchedEffect
         delay(UNDO_SETTLE_MS)
-        undoSteps.add(base)
-        if (undoSteps.size > UNDO_MAX) undoSteps.removeAt(0)
-        redoSteps.clear()
-        undoBase[0] = d
+        settleStep()
     }
 
     /** Goes back one step (first dropping a change that hasn't become a step yet). */
@@ -938,6 +979,7 @@ fun PadScreen(
         val pxPerDp = density.density
         val portrait = h > w
         val unit = minOf(w, h) // control size base: the pad area's shorter side
+        val area = PadArea(w, h)
         // Where the engine measures finger positions on buttons (finger inputs).
         SideEffect { runtime.engine.setPadArea(w, h, portrait) }
 
@@ -1094,6 +1136,13 @@ fun PadScreen(
             })
         }
 
+        /** [change] as one undo step of its own, however soon after another. */
+        fun editStep(change: (Workspace) -> Workspace) {
+            settleStep()
+            editWorkspace(change)
+            settleStep()
+        }
+
         /** The edited workspace's layers changed; a removed one also goes from its pinned device preset ([Profile.withSets]). */
         fun editSets(sets: List<MappingSet>, removed: Int?) {
             editWorkspace { it.withSets(sets, removed) }
@@ -1175,9 +1224,9 @@ fun PadScreen(
             return place(sized, (l + r) / 2f / w, (t + b) / 2f / h)
         }
 
-        /** Places a control, with [snap] on with its edges on grid lines. */
+        /** Places a control, with Snap on the grid with its edges on grid lines. */
         fun placeSnapped(c: TouchControl, x: Float, y: Float): TouchControl =
-            place(c, x, y).let { if (snap) snapped(it) else it }
+            place(c, x, y).let { if (snapMode == EditSnap.GRID) snapped(it) else it }
 
         fun editControls(): List<TouchControl> = draft?.workspace(editIndex)?.touchControls ?: emptyList()
 
@@ -1185,11 +1234,42 @@ fun PadScreen(
         fun unitOf(id: String): Set<String> =
             if (selectMode && picked.isNotEmpty()) picked else ControlGroups.unitOf(editControls(), id)
 
+        /** Select, starting with the selected control (its whole group). */
+        fun startPicking() {
+            val s = findControl(selected)
+            picked = if (s != null && draft?.let { isCorner(it, s.id) } == false) ControlGroups.unitOf(editControls(), s.id) else emptySet()
+            selected = null
+            menu = EditMenu.NONE
+            selectMode = true
+        }
+
+        /** A drag or pinch of [id] starts: the change before it is a step of its own, and its guides know what stays still. */
+        fun beginDrag(id: String) {
+            settleStep()
+            dragging = true
+            val moving = unitOf(id) + ControlGroups.syncedOf(editControls(), id)
+            val still = (editControls() + draft?.shownCorners.orEmpty()).filter { it.id !in moving }
+            hud.begin(if (snapMode == EditSnap.GUIDES) still.map(area::box) else null, area, pxPerDp)
+        }
+
+        /** Shows the measures and guides of [id] (with its group, or everything picked) where it is now. */
+        fun showHud(id: String, sized: Boolean) {
+            val ids = unitOf(id)
+            val boxes = editControls().filter { it.id in ids }.ifEmpty { listOfNotNull(findControl(id)) }.map(area::box)
+            if (boxes.isNotEmpty()) hud.show(PadBox.around(boxes), sized)
+        }
+
+        /** Whether [p] is in the frame round what is picked: a drag from there moves it, from outside it lassos. */
+        fun inPicked(p: Offset): Boolean {
+            val boxes = editControls().filter { it.id in picked }.map(area::box)
+            return boxes.isNotEmpty() && PadBox.around(boxes).contains(p.x, p.y)
+        }
+
         /** Whether the lock keeps any of [id]'s group from being moved or sized. */
         fun unitLocked(id: String?) = id != null && unitOf(id).any { lockedOut(it) }
 
         /**
-         * The box around [members] (px of the pad area): a group's edges, which [snap] puts on grid lines.
+         * The box around [members] (px of the pad area): a group's edges, which Snap can put on grid lines.
          */
         fun boundsOf(members: List<TouchControl>): Rect = members.map {
             val o = center(it)
@@ -1199,20 +1279,25 @@ fun PadScreen(
         }
 
         /**
-         * Moves the controls [ids] together so that [anchor] lands at [x], [y] (with [snap], the
+         * Moves the controls [ids] together so that [anchor] lands at [x], [y] (with Snap on guides, the
+         * group's box is pulled onto them; on the grid, the
          * group's box has its left and top edges on grid lines; nothing is resized); the others keep
          * their places around it, and all stop where one would leave the screen.
          */
-        fun moveUnit(ids: Set<String>, anchor: String, x: Float, y: Float) {
+        fun moveUnit(ids: Set<String>, anchor: String, x: Float, y: Float, haptic: HapticFeedback) {
             val members = editControls().filter { it.id in ids }
             val a = members.firstOrNull { it.id == anchor } ?: return
             val to = place(a, x, y)
             var dx = to.placeX(portrait) - a.placeX(portrait)
             var dy = to.placeY(portrait) - a.placeY(portrait)
-            if (snap) {
-                val box = boundsOf(members)
+            val box = boundsOf(members)
+            if (snapMode == EditSnap.GRID) {
                 dx = (((box.left + dx * w) / (GRID * w)).roundToInt() * GRID * w - box.left) / w
                 dy = (((box.top + dy * h) / (GRID * h)).roundToInt() * GRID * h - box.top) / h
+            } else {
+                val on = hud.move(PadBox(box.left, box.top, box.right, box.bottom).moved(dx * w, dy * h), haptic)
+                dx = (on.left - box.left) / w
+                dy = (on.top - box.top) / h
             }
             for (m in members) {
                 val p = place(m, m.placeX(portrait) + dx, m.placeY(portrait) + dy)
@@ -1229,9 +1314,13 @@ fun PadScreen(
             }
         }
 
+        val editHaptic = LocalHapticFeedback.current
         val touchModifier = if (editing) {
             Modifier.pointerInput("edit", w, h) {
                 val slop = viewConfiguration.touchSlop
+                // Started afresh (the pad was turned mid-drag): nothing is being dragged.
+                dragging = false
+                hud.end()
                 // A tap on overlapping controls waiting for a second one: what it does if none comes,
                 // when it lifted and where.
                 var pendingTap: (() -> Unit)? = null
@@ -1302,10 +1391,10 @@ fun PadScreen(
                                 h,
                                 inPortrait = portrait
                             )
-                        }
+                        }.ifEmpty { listOfNotNull(EditPicking.near(controls, downPos.x, downPos.y, area, TAP_TARGET_DP * pxPerDp)) }
                         // Overlapping controls: a tap, a long press and a drag with nothing selected act
                         // on the selected one when it is under the finger (else the front one).
-                        // With Select on, corners can't be picked and a tap picks the front control.
+                        // With Select on, corners can't be picked; taps go through the overlapping ones.
                         val selecting = selectMode
                         val cornerHit = if (selecting) null else hit(corners, downPos)
                         val selectedUnder = under.indexOfFirst { it.id == selected }
@@ -1320,6 +1409,10 @@ fun PadScreen(
                             findControl(c?.id?.takeIf { it in picked } ?: picked.firstOrNull())
                         } else findControl(selected)
                         val selGrab = if (sel != null) downPos - center(sel) else Offset.Zero
+                        // A drag from empty space with nothing to move, or with Select on from outside what is picked.
+                        val lassos = c == null && if (selecting) !inPicked(downPos) else sel == null
+                        val pickedBefore = picked
+                        var lassoed = false
                         if (c != null) {
                             mode = EditGesture.PRESS
                             target = c.id
@@ -1356,10 +1449,11 @@ fun PadScreen(
                             // Two or three fingers: lifted still, they undo or redo; moved, they pinch-resize the
                             // selected control (and its group, or its size-synced partners), wherever they are.
                             if (down.size >= 2 && tapStart.isEmpty() && mode != EditGesture.PINCH) {
-                                fingerTap = mode != EditGesture.MOVE
+                                fingerTap = mode != EditGesture.MOVE && mode != EditGesture.LASSO
                                 mode = EditGesture.TWO
                                 // A drag that had started stops here (its move stays, as one undo step).
                                 dragging = false
+                                hud.end()
                             }
                             if (mode == EditGesture.TWO) {
                                 down.forEach { tapStart.getOrPut(it.id) { it.position } }
@@ -1371,7 +1465,7 @@ fun PadScreen(
                                         target = c.id
                                         menu = EditMenu.NONE
                                         // Holds the undo step until the pinch ends.
-                                        dragging = true
+                                        beginDrag(c.id)
                                     } else {
                                         mode = EditGesture.NONE
                                     }
@@ -1418,13 +1512,20 @@ fun PadScreen(
                                             grab = selGrab
                                         }
                                         // Locked (and there before this session): a drag moves nothing (and isn't a tap).
-                                        if (unitLocked(target) || target == null || (mode == EditGesture.EMPTY && sel == null)) {
+                                        if (lassos) {
+                                            mode = EditGesture.LASSO
+                                            lassoed = true
+                                            dragging = true
+                                            selected = null
+                                            menu = EditMenu.NONE
+                                            selectMode = true
+                                        } else if (unitLocked(target) || target == null || (mode == EditGesture.EMPTY && sel == null)) {
                                             mode = EditGesture.NONE
                                         } else {
                                             mode = EditGesture.MOVE
                                             if (!selecting) selected = target
                                             menu = EditMenu.NONE
-                                            dragging = true
+                                            beginDrag(target!!)
                                         }
                                     }
 
@@ -1436,16 +1537,31 @@ fun PadScreen(
                                     if (main == null || !main.pressed) {
                                         mode = EditGesture.NONE
                                         dragging = false
+                                        hud.end()
                                     } else {
                                         val id = target
                                         if (id != null) {
                                             val p = main.position - grab
                                             // A group (or what Select picked) moves as one.
                                             val ids = unitOf(id)
-                                            if (ids.size > 1) moveUnit(ids, id, p.x / w, p.y / h)
-                                            else updateControl(id) { placeSnapped(it, p.x / w, p.y / h) }
+                                            if (ids.size > 1) moveUnit(ids, id, p.x / w, p.y / h, editHaptic)
+                                            else updateControl(id) {
+                                                val placed = placeSnapped(it, p.x / w, p.y / h)
+                                                val box = area.box(placed)
+                                                val on = hud.move(box, editHaptic)
+                                                if (on == box) placed else place(placed, on.centerX / w, on.centerY / h)
+                                            }
+                                            showHud(id, sized = false)
                                         }
                                     }
+                                }
+
+                                EditGesture.LASSO -> if (main == null || !main.pressed) {
+                                    mode = EditGesture.NONE
+                                } else {
+                                    val box = PadBox.between(downPos.x, downPos.y, main.position.x, main.position.y)
+                                    hud.lasso = box
+                                    picked = pickedBefore + EditPicking.inside(controls, box, area)
                                 }
 
                                 EditGesture.PINCH -> {
@@ -1472,7 +1588,7 @@ fun PadScreen(
                                             var s = limit(dist / startDist)
                                             val mid = (a.position + b.position) / 2f
                                             var shift = Offset.Zero
-                                            if (snap && groupBox.width > 1f) {
+                                            if (snapMode == EditSnap.GRID && groupBox.width > 1f) {
                                                 val gx = GRID * w
                                                 val gy = GRID * h
                                                 val cells = max(1, (groupBox.width * s / gx).roundToInt())
@@ -1480,6 +1596,12 @@ fun PadScreen(
                                                 val left = mid.x + (groupBox.left - startMid.x) * s
                                                 val top = mid.y + (groupBox.top - startMid.y) * s
                                                 shift = Offset((left / gx).roundToInt() * gx - left, (top / gy).roundToInt() * gy - top)
+                                            } else {
+                                                // With guides, an edge or the size of the group's box, about its middle.
+                                                val at = mid + (groupBox.center - startMid) * s
+                                                val on = limit(s * hud.zoom(PadBox.around(at.x, at.y, groupBox.width * s, groupBox.height * s), editHaptic))
+                                                shift = (groupBox.center - startMid) * (s - on)
+                                                s = on
                                             }
                                             editWorkspace { wk ->
                                                 wk.copy(touchControls = wk.touchControls.map { c ->
@@ -1502,6 +1624,8 @@ fun PadScreen(
                                                 val rect = (c.kind == TouchKind.BUTTON || c.kind == TouchKind.CURVE) && c.shape.rect
                                                 val nw: Float
                                                 val nh: Float
+                                                var wide = false
+                                                var high = false
                                                 if (rect) {
                                                     val dx = abs(a.position.x - b.position.x)
                                                     val dy = abs(a.position.y - b.position.y)
@@ -1535,6 +1659,8 @@ fun PadScreen(
                                                         PinchLock.X -> false
                                                         PinchLock.UNDECIDED -> ddy > ddx
                                                     }
+                                                    wide = sizeX
+                                                    high = sizeY
                                                     nw = if (sizeX) (startW * axisScale(startDx, dx, floor)).coerceIn(lo, hi) else startW
                                                     nh = if (sizeY) (startH * axisScale(startDy, dy, floor)).coerceIn(lo, hi) else startH
                                                 } else {
@@ -1543,9 +1669,17 @@ fun PadScreen(
                                                 }
                                                 val cx = mid.x + (startCenter.x - startMid.x) * nw / startW
                                                 val cy = mid.y + (startCenter.y - startMid.y) * nh / startH
-                                                val sized = c.withPlacement(portrait, c.placeX(portrait), c.placeY(portrait), nw / unit)
-                                                    .let { if (rect) it.copy(aspect = nh / nw) else it }
-                                                placeSnapped(sized, cx / w, cy / h)
+                                                // With guides, a rectangle's edges stick one by one, a round one's size.
+                                                val on = if (rect) hud.stretch(PadBox.around(cx, cy, nw, nh), wide, high, editHaptic) else {
+                                                    val ratio = c.heightRatio
+                                                    val zoom = hud.zoom(PadBox.around(cx, cy, nw, nw * ratio), editHaptic)
+                                                    PadBox.around(cx, cy, nw * zoom, nw * zoom * ratio)
+                                                }
+                                                val fw = on.width.coerceIn(lo, hi)
+                                                val fh = on.height.coerceIn(lo, hi)
+                                                val sized = c.withPlacement(portrait, c.placeX(portrait), c.placeY(portrait), fw / unit)
+                                                    .let { if (rect) it.copy(aspect = fh / fw) else it }
+                                                placeSnapped(sized, on.centerX / w, on.centerY / h)
                                             }
                                             // Size-synced: every partner grows or shrinks by the same width and height
                                             // (a round one by the width), each about its own centre, within the size limits.
@@ -1566,6 +1700,7 @@ fun PadScreen(
                                                 }
                                             }
                                         }
+                                        showHud(id, sized = true)
                                     }
                                 }
 
@@ -1580,13 +1715,8 @@ fun PadScreen(
                             mode == EditGesture.TWO -> if (!fingerTap) Unit else if (tapStart.size >= 3) redoEdit() else undoEdit()
 
                             // With Select on, a tap picks a control (its whole group) or drops it; on empty space it drops all.
-                            selecting && mode == EditGesture.PRESS -> {
-                                val id = tapPick?.id
-                                if (id != null) {
-                                    val u = ControlGroups.unitOf(controls, id)
-                                    picked = if (id in picked) picked - u else picked + u
-                                }
-                            }
+                            // On overlapping ones each tap goes to the next one behind.
+                            selecting && mode == EditGesture.PRESS -> picked = EditPicking.tapped(controls, picked, under)
 
                             selecting -> if (mode == EditGesture.EMPTY) picked = emptySet()
 
@@ -1602,9 +1732,10 @@ fun PadScreen(
                                 pendingPos = downPos
                                 pendingTap = {
                                     val at = under.indexOfFirst { it.id == selected }
-                                    selected = (if (at >= 0) under[(at + 1) % under.size] else under.first()).id
+                                    val next = if (at >= 0) (at + 1) % under.size else 0
+                                    selected = under[next].id
                                     menu = EditMenu.NONE
-                                    overlapHint = downPos to SystemClock.uptimeMillis()
+                                    overlapHint = Triple(downPos, SystemClock.uptimeMillis(), "${next + 1}/${under.size}")
                                 }
                             }
 
@@ -1633,7 +1764,14 @@ fun PadScreen(
 
                             else -> Unit
                         }
+                        // A lasso that caught nothing, or one thing, is no Select: that thing is just selected.
+                        if (lassoed && !selecting && ControlGroups.units(controls, picked) <= 1) {
+                            selected = picked.firstOrNull()
+                            picked = emptySet()
+                            selectMode = false
+                        }
                         dragging = false
+                        hud.end()
                     }
                 }
             }
@@ -1690,8 +1828,8 @@ fun PadScreen(
         }
 
         // Gyro displays: under everything, only drawn. The runtime gathers data for the ones shown.
-        // Lit in edit mode: what Select picked (red), else the selected control (amber) and the rest
-        // of its group (red, to show they go together).
+        // Lit in edit mode: what Select picked (blue), else the selected control (amber) and the rest
+        // of its group (blue, to show they go together).
         val lit = remember(ws, selected, selectMode, picked) {
             if (selectMode) picked else selected?.let { ControlGroups.unitOf(ws.touchControls, it) } ?: emptySet()
         }
@@ -1767,7 +1905,8 @@ fun PadScreen(
                 val ids = chips.map { MappingProfiles.touchId(it.source) ?: "" }.toSet()
                 val setIds = chips.filter { it.setValue != null }.map { MappingProfiles.touchId(it.source) ?: "" }.toSet()
                 // Every line a frame could show, in any layer, with each chip's How from its button.
-                val all = ButtonHow.touch(ws, ws.mappings)
+                // A wheel shows its slots itself, and a dial's steps are too short to read.
+                val all = ButtonHow.touch(ws, ws.mappings).filterNot { it.source.slideInput }
                 val byId = ws.touchControls.associateBy { it.id }
                 fun toggles(m: Mapping): Boolean =
                     m.options?.mode == How.TOGGLE || ButtonHow.ownerOf(m.source)?.let(byId::get)?.let { ButtonHow.stateOf(it, m) } == true
@@ -1801,8 +1940,14 @@ fun PadScreen(
                 bars = visuals.positionRuler, frames = frames,
             )
         }
+        // Where the thumbs reach on this screen (edit mode only).
+        val reach = if (editing) {
+            val pxPerMm = LocalContext.current.resources.displayMetrics.xdpi / MM_PER_INCH
+            remember(area, pxPerMm) { ThumbReach(area, pxPerMm) }
+        } else null
         Box(Modifier.fillMaxSize().then(touchModifier)) {
-            if (editing && snap) {
+            if (reach != null && reachOn) ReachLayer(reach)
+            if (editing && snapMode == EditSnap.GRID) {
                 Canvas(Modifier.fillMaxSize()) {
                     val n = (1f / GRID).roundToInt()
                     for (i in 1 until n) {
@@ -1897,6 +2042,21 @@ fun PadScreen(
                             },
                         ),
                 )
+                if (c.kind == TouchKind.BUTTON && c.slide != SlideMode.OFF) {
+                    val fade = if (editing) null else fadeAlpha(c, ws) { c.id in pressedIds }
+                    val shownAlpha = max(controlAlpha(c, ws), MIN_EDIT_OPACITY)
+                    SlideOrnament(
+                        control = c,
+                        accent = slideAccent(look.look),
+                        pressed = { !editing && c.id in pressedIds },
+                        read = runtime.engine::dialNow,
+                        modifier = Modifier
+                            .offset { IntOffset((ctr.x - r).roundToInt(), (ctr.y - rh).roundToInt()) }
+                            .wrapContentSize(Alignment.TopStart, unbounded = true)
+                            .graphicsLayer { alpha = fade?.value ?: shownAlpha }
+                            .size(with(density) { (r * 2).toDp() }, with(density) { (rh * 2).toDp() }),
+                    )
+                }
                 if (c.kind == TouchKind.CURVE) {
                     CurveFrameGraph(
                         runtime = runtime,
@@ -1968,6 +2128,12 @@ fun PadScreen(
                             } else Modifier.alpha(a),
                         ),
                 )
+            }
+            if (reach != null) {
+                val marks = remember(ws, shown.corners, selected, selectMode, picked, area) {
+                    editMarks(ws.touchControls + shown.shownCorners, if (selectMode) picked else setOfNotNull(selected), selectMode, area)
+                }
+                EditHudLayer(hud, marks, reach.takeIf { reachOn })
             }
         }
 
@@ -2460,15 +2626,7 @@ fun PadScreen(
                                             onClick = { savingGroup = controls.filter { it.id in ControlGroups.expand(controls, picked) } }) { Text("Save as preset") }
                                     }
                                 } else {
-                                    PanelPill(outlined = true, onClick = {
-                                        val s = findControl(selected)
-                                        picked = if (s != null && draft?.let { isCorner(it, s.id) } == false) {
-                                            ControlGroups.unitOf(editControls(), s.id)
-                                        } else emptySet()
-                                        selected = null
-                                        menu = EditMenu.NONE
-                                        selectMode = true
-                                    }) { Text("Select") }
+                                    PanelPill(outlined = true, onClick = { startPicking() }) { Text("Select") }
                                 }
                                 // A selected control in a group: Ungroup (amber, like its other buttons).
                                 val grouped = if (selectMode) null else findControl(selected)?.takeIf { it.group != null }
@@ -2531,16 +2689,16 @@ fun PadScreen(
                             }
                         }
 
-                        /** Snap and the Devices preset. */
+                        /** Snap, Reach and the Devices preset. */
                         @Composable
                         fun LayoutPills() {
-                            if (snap) {
-                                PanelPill(
-                                    onClick = { snap = false }) { Text("Snap: on") }
-                            } else {
-                                PanelPill(outlined = true,
-                                    onClick = { snap = true }) { Text("Snap: off") }
-                            }
+                            PanelPill(
+                                outlined = snapMode == EditSnap.OFF,
+                                onClick = { runtime.editAids.setSnap(snapMode.next) }) { Text(snapMode.label) }
+                            // The thumbs' comfortable arcs, under the controls.
+                            PanelPill(
+                                outlined = !reachOn,
+                                onClick = { runtime.editAids.setReach(!reachOn) }) { Text("Reach") }
                             // The controller, keyboard and mouse preset this workspace uses, or none.
                             Box {
                                 var picking by remember { mutableStateOf(false) }
@@ -2846,6 +3004,77 @@ fun PadScreen(
                 }
             }
 
+            // Several picked: line them up, space them, copy them, one press each. Out of the way while something moves.
+            val pickedHere = if (selectMode) picked.filter { id -> ws.touchControls.any { it.id == id } } else emptyList()
+            if (pickedHere.isNotEmpty() && !dragging && reach != null) {
+                val gap = ARRANGE_BAR_GAP_DP * pxPerDp
+                val atBottom = h - gap - barSize.height
+                val underMenu = menuAt.y + menuSize.height
+                // At the bottom, or under the menu when that covers less of what is picked.
+                val home = remember(pickedHere, ws.touchControls, atBottom, underMenu, barSize) {
+                    val boxes = ws.touchControls.filter { it.id in pickedHere }.map(area::box)
+                    fun covers(top: Float) = boxes.count { it.top < top + barSize.height && it.bottom > top }
+                    if (covers(underMenu) < covers(atBottom)) underMenu else atBottom
+                }
+                fun clampBar(o: Offset): Offset {
+                    val mx = max(0f, (w - barSize.width) / 2f)
+                    return Offset(o.x.coerceIn(-mx, mx), (home + o.y).coerceIn(0f, max(0f, h - barSize.height)) - home)
+                }
+                val barAt = clampBar(barOffset)
+                val locked = pickedHere.any { lockedOut(it) }
+                val from = CopiedLook.of(ws.touchControls.first { it.id == pickedHere.first() })
+                ArrangeBar(
+                    count = pickedHere.size,
+                    can = { !locked && ControlArrange.can(ws.touchControls, pickedHere, it) },
+                    canDo = {
+                        when (it) {
+                            ArrangeAction.DUPLICATE, ArrangeAction.DELETE -> true
+                            ArrangeAction.COPY_LOOK -> from != null
+                            ArrangeAction.PASTE_LOOK -> copiedLook != null
+                        }
+                    },
+                    onArrange = { op -> editStep { it.copy(touchControls = ControlArrange.arrange(it.touchControls, pickedHere, op, reach)) } },
+                    onAction = { action ->
+                        when (action) {
+                            ArrangeAction.DUPLICATE -> editStep { wk ->
+                                val (next, ids) = ControlCopies.duplicate(wk, pickedHere, draft?.let(::takenIds) ?: emptySet(), area)
+                                picked = ids.toSet()
+                                next
+                            }
+                            ArrangeAction.COPY_LOOK -> copiedLook = from
+                            ArrangeAction.PASTE_LOOK -> copiedLook?.let { look -> editStep { ControlCopies.pasteLook(it, pickedHere, look) } }
+                            ArrangeAction.DELETE -> confirmingDeleteAll = pickedHere.toSet()
+                        }
+                    },
+                    onDrag = { by -> barOffset = clampBar(clampBar(barOffset) + by) },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset { IntOffset(barAt.x.roundToInt(), (home + barAt.y).roundToInt()) }
+                        // Not before it knows its size, which its place depends on.
+                        .alpha(if (barSize == IntSize.Zero) 0f else 1f)
+                        .padding(horizontal = ARRANGE_BAR_GAP_DP.dp)
+                        .onSizeChanged { barSize = it },
+                )
+            }
+            confirmingDeleteAll?.let { ids ->
+                AlertDialog(
+                    onDismissRequest = { confirmingDeleteAll = null },
+                    title = { Text(if (ids.size == 1) "Delete this control?" else "Delete ${ids.size} controls?") },
+                    text = {
+                        val global = ws.touchControls.any { it.id in ids && it.global }
+                        Text("They and their mappings are removed from this layout" + if (global) " (global ones from every workspace)." else ".")
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmingDeleteAll = null
+                            picked = picked - ids
+                            editStep { ControlCopies.delete(it, ids) }
+                        }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmingDeleteAll = null }) { Text("Cancel") } },
+                )
+            }
+
             // A tap on overlapping controls: a short hint above the finger on how to open the selected one.
             overlapHint?.let { hint ->
                 LaunchedEffect(hint) {
@@ -2854,7 +3083,7 @@ fun PadScreen(
                 }
                 val p = hint.first
                 Text(
-                    "Double tap to open editor",
+                    hint.third + " · Double tap to open editor",
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
@@ -3015,36 +3244,36 @@ fun PadScreen(
                 if (menu == EditMenu.POPUP) {
                     // A long press: what can be done to the control, right next to it.
                     NearControl(anchor = center(sel), anchorHalfW = half(sel), anchorHalfH = halfH(sel)) {
+                        fun close(act: () -> Unit) = { act(); menu = EditMenu.NONE }
+                        val look = CopiedLook.of(sel)
                         ControlPopup(
-                            mappings = sel.kind != TouchKind.DISPLAY && sel.kind != TouchKind.CURVE,
-                            grouped = sel.group != null,
-                            onMappings = { menu = EditMenu.MAPPING },
-                            onDuplicate = {
-                                duplicateSel()
-                                menu = EditMenu.NONE
-                            },
-                            onSavePreset = {
-                                runtime.addToLibrary(ButtonLibrary.save(ws, sel, library.map { it.id }))
-                                menu = EditMenu.NONE
-                            },
-                            onUngroup = {
-                                editWorkspace { ControlGroups.ungroup(it, listOf(sel.id)) }
-                                menu = EditMenu.NONE
-                            },
-                            onDelete = {
-                                confirmingDelete = sel.id
-                                menu = EditMenu.NONE
-                            },
-                            global = sel.global,
-                            onGlobal = {
+                            listOfNotNull(
+                                PopupItem(ArrangeIcons.Map, "Mappings") { menu = EditMenu.MAPPING }
+                                    .takeIf { sel.kind != TouchKind.DISPLAY && sel.kind != TouchKind.CURVE },
+                                PopupItem(ArrangeIcons.PickMore, "Select more", onClick = close { startPicking() }),
+                                PopupItem(ArrangeIcons.of(ArrangeAction.DUPLICATE), "Duplicate", onClick = close { duplicateSel() }),
+                                PopupItem(ArrangeIcons.Preset, "Save as preset", onClick = close {
+                                    runtime.addToLibrary(ButtonLibrary.save(ws, sel, library.map { it.id }))
+                                }),
+                                look?.let { PopupItem(ArrangeIcons.of(ArrangeAction.COPY_LOOK), "Copy look", onClick = close { copiedLook = it }) },
+                                copiedLook?.takeIf { look != null }?.let {
+                                    PopupItem(ArrangeIcons.of(ArrangeAction.PASTE_LOOK), "Paste look", onClick = close {
+                                        editStep { wk -> ControlCopies.pasteLook(wk, listOf(sel.id), it) }
+                                    })
+                                },
+                                PopupItem(ArrangeIcons.Ungroup, "Ungroup", onClick = close {
+                                    editWorkspace { ControlGroups.ungroup(it, listOf(sel.id)) }
+                                }).takeIf { sel.group != null },
                                 // Make global: the same control in every workspace; Make local: each keeps its own copy.
-                                val now = draft
-                                if (now != null) {
-                                    draft = if (sel.global) GlobalControls.makeLocal(now, sel.id)
-                                    else GlobalControls.makeGlobal(now, editIndex, sel.id)
-                                }
-                                menu = EditMenu.NONE
-                            },
+                                PopupItem(ArrangeIcons.Global, if (sel.global) "Make local" else "Make global", onClick = close {
+                                    val now = draft
+                                    if (now != null) {
+                                        draft = if (sel.global) GlobalControls.makeLocal(now, sel.id)
+                                        else GlobalControls.makeGlobal(now, editIndex, sel.id)
+                                    }
+                                }),
+                                PopupItem(ArrangeIcons.of(ArrangeAction.DELETE), "Delete", danger = true, onClick = close { confirmingDelete = sel.id }),
+                            ),
                         )
                     }
                 } else if (isCorner(d, sel.id)) {
@@ -3235,6 +3464,14 @@ fun PadScreen(
             // Toggle, the sliders icon on the buttons (and the touchpad). The values outside a button are behind the buttons.
             valueBars?.let { ValueBarsOverlay(it, Color(visuals.rulerColor.toInt()), Modifier.fillMaxSize()) }
         }
+        // Open action wheels, over what they cover.
+        if (!editing && !covered && !hidden && ws.touchControls.any { it.slide == SlideMode.WHEEL }) {
+            val marks = remember(ws.touchControls, ws.look, shown.defaults.look, controlMappings) {
+                val base = ws.look.over(shown.defaults.look).over(ButtonLook.BUILT_IN)
+                wheelMarks(ws.touchControls, { controlMappings[it].orEmpty() }) { id -> ws.touchControls.first { it.id == id }.look.over(base) }
+            }
+            WheelOverlay(marks, { fingersOnButtons > 0 }, runtime.engine::wheelNow, Modifier.fillMaxSize())
+        }
         // Last, over the top row and everything else.
         if (black) BlackScreen { black = false }
     }
@@ -3268,15 +3505,17 @@ private class LabelCache {
  */
 private fun controlLabel(workspace: Workspace, c: TouchControl, editing: Boolean, inUse: List<Mapping>?): String {
     if (c.label.isNotBlank()) return c.label
+    // A wheel or dial alone is told by its ring; its slots' labels are on the wheel.
+    val cards = cardsInOrder(c).filterNot { it.sources.first().slideInput }
     val targets = if (editing) {
-        cardsInOrder(c).firstNotNullOfOrNull { input -> Bindings.targets(workspace.mappings, input).takeIf { it.isNotEmpty() } }
+        cards.firstNotNullOfOrNull { input -> Bindings.targets(workspace.mappings, input).takeIf { it.isNotEmpty() } }
     } else {
         val ms = inUse.orEmpty().filter { !it.target.nothing }
-        cardsInOrder(c).firstNotNullOfOrNull { input ->
+        cards.firstNotNullOfOrNull { input ->
             ms.filter { m -> input.sources.any { Bindings.sameSource(it, m.source) } }.map { it.target }.distinct().takeIf { it.isNotEmpty() }
         }
     }
-    return targets?.joinToString(" + ") { Describe.shortTarget(it) } ?: if (editing) "?" else ""
+    return targets?.joinToString(" + ") { Describe.shortTarget(it) } ?: if (editing && c.slide == SlideMode.OFF) "?" else ""
 }
 
 /** Every control of [ws] with its look resolved through [ws] and the [defaults], coloured by [inUse] (each control's mappings in the set in use) where it asks. */
@@ -3336,6 +3575,19 @@ private fun newControl(
     val c = TouchControl(id, kind, "", 0.5f, 0.5f, size, TouchShape.CIRCLE)
     return if (other) c.copy(portrait = Placement(spot.first, spot.second, size))
     else c.copy(x = spot.first, y = spot.second, portrait = Placement(0.5f, 0.5f, size))
+}
+
+/**
+ * The brackets edit mode draws: round each of [ids], a group's round the whole group. With several picked
+ * ([picking]) the first is marked: Same size and Copy look take from it.
+ */
+private fun editMarks(controls: List<TouchControl>, ids: Set<String>, picking: Boolean, area: PadArea): List<HudMark> {
+    val color = if (picking) PICKED_COLOR else SELECTED_COLOR
+    val units = ids.map { ControlGroups.unitOf(controls, it) }.distinct()
+        .mapNotNull { u -> controls.filter { it.id in u }.takeIf { it.isNotEmpty() } }
+    val first = ids.firstNotNullOfOrNull { id -> controls.firstOrNull { it.id == id } }.takeIf { picking && ids.size > 1 }
+    return units.map { u -> HudMark(PadBox.around(u.map(area::box)), color, key = u.singleOrNull() == first && first != null) } +
+        listOfNotNull(first?.takeIf { it.group != null }?.let { HudMark(area.box(it), color, key = true) })
 }
 
 /** Copies a control and its mappings next to the original; returns the workspace and the new id. */
@@ -3638,50 +3890,6 @@ private fun TouchpadLabel(label: String, live: () -> String?) {
 }
 
 /**
- * A control's long-press popup in edit mode: open its [mappings] editor, duplicate it, save it as
- * a preset, ungroup it ([grouped] only), make it global (in every workspace) or local again
- * ([global]), or delete it (asked first).
- */
-@Composable
-private fun ControlPopup(
-    mappings: Boolean,
-    grouped: Boolean,
-    onMappings: () -> Unit,
-    onDuplicate: () -> Unit,
-    onSavePreset: () -> Unit,
-    onUngroup: () -> Unit,
-    onDelete: () -> Unit,
-    global: Boolean,
-    onGlobal: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shadowElevation = 8.dp,
-    ) {
-        Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 6.dp)) {
-            @Composable
-            fun Item(text: String, color: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) = Text(
-                text,
-                color = color,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-            )
-            if (mappings) Item("Mappings", onClick = onMappings)
-            Item("Duplicate", onClick = onDuplicate)
-            Item("Save as preset", onClick = onSavePreset)
-            if (grouped) Item("Ungroup", onClick = onUngroup)
-            Item(if (global) "Make local" else "Make global", onClick = onGlobal)
-            Item("Delete", MaterialTheme.colorScheme.error, onDelete)
-        }
-    }
-}
-
-/** [c]'s opacity in play: its own, else [ws]'s control opacity. */
-/**
  * The pad as the PC's phone overlay draws it ([w] x [h] px): [ws]'s controls back to front (gyro displays first)
  * with their [labels], then [shown]'s corners. Without what changes on a press (held corners and sticks, lit
  * controls, frames): those go to the overlay outside composition, so a press doesn't recompose the pad.
@@ -3720,6 +3928,7 @@ private fun overlayLayout(ws: Workspace, shown: Profile, labels: Map<String, Str
     )
 }
 
+/** [c]'s opacity in play: its own, else [ws]'s control opacity. */
 private fun controlAlpha(c: TouchControl, ws: Workspace): Float =
     (c.opacity ?: ws.controlOpacity).coerceIn(Profile.MIN_CONTROL_OPACITY, 1f)
 
@@ -3752,12 +3961,12 @@ val PAD_BACKGROUND = Color(0xFF101318)
  * away. Closed (either button), it never shows again.
  */
 @Composable
-private fun FirstStartDialog(onConnection: () -> Unit, onDone: () -> Unit) {
+internal fun FirstStartDialog(onConnection: () -> Unit, onDone: () -> Unit) {
     AlertDialog(
         onDismissRequest = {},
         title = { Text("Welcome to GP") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("1. On your Windows PC, install the GP companion: GyroPhoneCompanion.exe from github.com/oleroma/GyroPhone/releases. It gives the fastest link, a few milliseconds.")
                 Text("2. In the companion's tray menu choose Pair new phone… Then open Connection here, tap Scan QR code and point the camera at its code.")
                 Text("3. That's it: the phone connects by itself from now on. The workspaces at the top (← →) come with gyro mouse and touchpad ready.")
@@ -3768,7 +3977,7 @@ private fun FirstStartDialog(onConnection: () -> Unit, onDone: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onConnection) { Text("Open Connection") } },
+        confirmButton = { Button(onClick = onConnection) { Text("Open Connection") } },
         dismissButton = { TextButton(onClick = onDone) { Text("Got it") } },
     )
 }

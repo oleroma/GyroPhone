@@ -1,28 +1,26 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -268,29 +266,26 @@ internal fun CapsuleRow(
                         "Windows touchpad" to BuiltinProfiles.touchpadWorkspace(),
                     ) + BuiltinProfiles.presets.map { it.name to it }
                     for ((label, w) in choices) {
-                        Text(
-                            label,
-                            Modifier.fillMaxWidth().clickable {
-                                adding = false
-                                runtime.editActiveProfile { WorkspaceEdits.add(it, w, at = 0).first }
-                                runtime.switchWorkspace(0)
-                            }.padding(12.dp),
-                        )
+                        GpPickRow(label, onClick = {
+                            adding = false
+                            runtime.editActiveProfile { WorkspaceEdits.add(it, w, at = 0).first }
+                            runtime.switchWorkspace(0)
+                        })
                     }
                     // A workspace someone exported (Export in its settings): added last, never replacing one.
-                    Text(
-                        "From a file…",
-                        Modifier.fillMaxWidth().clickable {
-                            adding = false
-                            importFile()
-                        }.padding(12.dp),
-                    )
+                    GpPickRow("From a file…", onClick = {
+                        adding = false
+                        importFile()
+                    })
                 }
             },
             confirmButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
         )
     }
 }
+
+/** Lower than [GpDim.touch]: the row lies over the pad, and taller would take touches from the controls under it. */
+private val CAPSULE_HEIGHT = 40.dp
 
 @Composable
 private fun CapsuleChip(
@@ -307,21 +302,23 @@ private fun CapsuleChip(
     val tap by rememberUpdatedState(onTap)
     Surface(
         modifier = modifier.pointerInput(Unit) { detectTapGestures(onTap = { tap() }) },
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color(0xE02B313A),
+        shape = GpShape.button,
+        // A little of the pad shows through.
+        color = if (selected) GpColor.accentFill else GpColor.surface1.copy(alpha = 0.9f),
+        border = BorderStroke(GpDim.hairline, if (selected) GpColor.accent else GpColor.edge),
     ) {
         if (icons) {
             Row(
                 Modifier.semantics { contentDescription = text + if (iconsText.isEmpty()) "" else ", $iconsText" }
-                    .padding(start = 14.dp, end = if (iconsText.isEmpty()) 14.dp else 16.dp, top = 10.dp, bottom = 10.dp),
+                    .height(CAPSULE_HEIGHT).padding(start = 14.dp, end = if (iconsText.isEmpty()) 14.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DeviceIcons(Color.White)
+                DeviceIcons(GpColor.text)
                 if (iconsText.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         iconsText,
-                        color = Color.White,
+                        color = GpColor.text,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -331,9 +328,9 @@ private fun CapsuleChip(
             }
             return@Surface
         }
-        val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else Color.White
+        val fg = if (selected) GpColor.accentText else GpColor.text
         Row(
-            Modifier.padding(start = if (icon != null) 12.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.height(CAPSULE_HEIGHT).padding(start = if (icon != null) 12.dp else 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {

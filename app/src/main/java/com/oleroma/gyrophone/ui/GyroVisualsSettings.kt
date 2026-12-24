@@ -23,12 +23,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import com.oleroma.gyrophone.core.model.TRACKBALL_AS_CAMERA
@@ -628,7 +626,7 @@ private fun SphereLook(
 /** A group's title inside a section, as a card title on the PC. */
 @Composable
 private fun GroupTitle(text: String) = NotSearching {
-    Text(text, Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    GpHeading(text, Modifier.padding(top = 14.dp, bottom = 4.dp))
 }
 
 /** Colour [c] is drawn on [d] (a 3D shape only uses those of its shape). */
@@ -891,13 +889,13 @@ private fun ButtonPicker(title: String, selected: Int, hint: String, onPick: (In
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                androidx.compose.material3.OutlinedButton(onClick = { open = true }) { Text(name) }
+                OutlinedButton(onClick = { open = true }) { Text(name) }
             }
             Hint(hint)
         }
     }
     if (!open) return
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(title) },
         text = {
@@ -943,8 +941,9 @@ private fun SavedSlider(
 ) {
     var v by remember(value) { mutableFloatStateOf(value) }
     Searchable(format(v)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(format(v), Modifier.padding(end = 8.dp))
+        Column {
+            val (name, shown) = nameAndValue(format(v))
+            SliderHeader(name, shown)
             Slider(value = v, onValueChange = { v = snap(it) }, valueRange = range, onValueChangeFinished = { onDone(v) })
         }
     }

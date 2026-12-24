@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -7,10 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
@@ -35,7 +34,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The app's slider: a thin track and a round handle, in a short row. Dragging moves the handle
+ * The app's slider: a hairline track over fine ticks and an upright handle. Dragging moves the handle
  * from where it is (it does not jump to the finger); a tap without dragging opens a box to type
  * the exact value ([TypeValueDialog]), which may go past the track to [typedRange] (default
  * [valueRange]). Same parameters as the Material slider the screens used.
@@ -135,16 +134,14 @@ private fun HandleTrack(
     onDone: () -> Unit,
     onTap: (Int) -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val active = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.38f)
-    val inactive = colors.surfaceVariant
+    val active = if (enabled) GpColor.accent else GpColor.edge
     val current by rememberUpdatedState(values)
     val range by rememberUpdatedState(valueRange)
     val move by rememberUpdatedState(onMove)
     val done by rememberUpdatedState(onDone)
     val tap by rememberUpdatedState(onTap)
     val on by rememberUpdatedState(enabled)
-    val radius = with(LocalDensity.current) { 9.dp.toPx() }
+    val radius = with(LocalDensity.current) { HANDLE_MARGIN.toPx() }
     fun frac(v: Float): Float {
         val span = range.endInclusive - range.start
         return if (span <= 0f) 0f else ((v - range.start) / span).coerceIn(0f, 1f)
@@ -157,7 +154,7 @@ private fun HandleTrack(
         return r.start + ((c - r.start) / stepSize).roundToInt() * stepSize
     }
     Canvas(
-        modifier.fillMaxWidth().height(28.dp).pointerInput(Unit) {
+        modifier.fillMaxWidth().height(GpDim.touch).pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 if (!on) return@awaitEachGesture
@@ -192,17 +189,37 @@ private fun HandleTrack(
             }
         },
     ) {
-        val y = size.height / 2f
-        val h = 4.dp.toPx()
+        val y = (size.height / 2f - 2.dp.toPx()).roundToInt().toFloat()
         val usable = size.width - 2 * radius
-        drawLine(inactive, Offset(radius, y), Offset(size.width - radius, y), h, StrokeCap.Round)
+        val line = 1.dp.toPx()
         val xs = values.map { radius + frac(it) * usable }
         val lo = if (xs.size == 1) radius else xs.min()
         val hi = xs.max()
-        drawLine(active, Offset(lo, y), Offset(hi, y), h, StrokeCap.Round)
-        for (x in xs) drawCircle(active, radius, Offset(x, y))
+        // The scale: a mark each tenth, longer at the ends and the middle, lit up to the value.
+        val top = y + 7.dp.toPx()
+        for (k in 0..SCALE_MARKS) {
+            val x = radius + usable * k / SCALE_MARKS
+            val len = if (k % (SCALE_MARKS / 2) == 0) 6.dp.toPx() else 3.dp.toPx()
+            drawLine(if (x in lo..hi) active.copy(alpha = 0.6f) else GpColor.edge, Offset(x, top), Offset(x, top + len), line)
+        }
+        val hw = 4.dp.toPx()
+        val hh = 18.dp.toPx()
+        // The track stops short of a handle on both sides.
+        val gap = hw / 2 + 3.dp.toPx()
+        fun track(color: Color, from: Float, to: Float, h: Float) {
+            if (to > from) drawRect(color, Offset(from, y - h / 2), Size(to - from, h))
+        }
+        if (xs.size > 1) track(GpColor.edge, radius, lo - gap, line)
+        track(GpColor.edge, hi + gap, size.width - radius, line)
+        track(active, if (xs.size > 1) lo + gap else lo, hi - gap, 2.dp.toPx())
+        for (x in xs) drawRect(active, Offset(x - hw / 2, y - hh / 2), Size(hw, hh))
     }
 }
+
+/** From the slider's edge to its track, so the handle at an end stays inside. */
+private val HANDLE_MARGIN = 6.dp
+/** Parts of a slider's scale. */
+private const val SCALE_MARKS = 10
 
 /**
  * A box to type an exact value ([value] to start), kept inside [range]: Set takes it, Cancel or
@@ -237,11 +254,11 @@ internal fun TypeValueDialog(
                 keyboardActions = KeyboardActions(onDone = { set() }),
                 modifier = Modifier.focusRequester(focus),
             )
+            LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = { TextButton(onClick = { set() }, enabled = parsed != null) { Text("Set") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-    LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 /** A typed value as text: up to 3 decimals, no trailing zeros. */

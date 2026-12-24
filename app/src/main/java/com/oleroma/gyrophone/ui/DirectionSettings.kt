@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import androidx.compose.runtime.getValue
@@ -648,7 +647,7 @@ internal fun ChildOverrides(level: SurfaceLevel, f: DirField, dirs: List<Directi
 
 @Composable
 private fun SectionTitle(text: String) = NotSearching {
-    Text(text, Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    GpHeading(text, Modifier.padding(top = 14.dp, bottom = 4.dp))
 }
 
 /**
@@ -881,7 +880,8 @@ private fun DirSlider(
 ) {
     var v by remember(key, value) { mutableStateOf(value) }
     Column {
-        Text(format.format(v), style = MaterialTheme.typography.bodyMedium)
+        val (name, shown) = nameAndValue(format, v)
+        SliderHeader(name, shown.orEmpty())
         Slider(
             value = v,
             onValueChange = { v = (it / step).roundToInt() * step },

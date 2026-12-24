@@ -249,8 +249,9 @@ object ActionColors {
             else -> PAD
         }
         is OutputTarget.PadAxis -> PAD
-        is OutputTarget.Key -> KEY
-        is OutputTarget.Mouse, is OutputTarget.MouseAxis, is OutputTarget.Wheel, OutputTarget.Zoom, OutputTarget.SwitchApps -> MOUSE
+        is OutputTarget.Key, is OutputTarget.Sequence, is OutputTarget.TypeText -> KEY
+        is OutputTarget.Mouse, is OutputTarget.MouseAxis, is OutputTarget.Wheel, is OutputTarget.SideWheel,
+        is OutputTarget.Turn, OutputTarget.Zoom, OutputTarget.SwitchApps -> MOUSE
         OutputTarget.GyroPause, OutputTarget.GyroHold, OutputTarget.GyroToggle, is OutputTarget.GyroPauseAxis,
         is OutputTarget.GyroSens, is OutputTarget.GyroGlide, is OutputTarget.TiltRange, is OutputTarget.Calibrate,
         is OutputTarget.SetOrientation -> GYRO

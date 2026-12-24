@@ -174,7 +174,7 @@ val InputSource.isTouch: Boolean
             this is InputSource.TouchSwipe || this is InputSource.TouchRelease || this is InputSource.TouchDoubleTap ||
             this is InputSource.TouchTap || this is InputSource.TouchLongPress ||
             this is InputSource.TouchArea || this is InputSource.Surface || this is InputSource.Gyro ||
-            this is InputSource.Tilt || this is InputSource.Shake || this is InputSource.Finger
+            this is InputSource.Tilt || this is InputSource.Shake || this is InputSource.Finger || slideInput
 
 /** A source of the workspace touchpad ([InputSource.Surface] with no control id). */
 val InputSource.isTouchpad: Boolean

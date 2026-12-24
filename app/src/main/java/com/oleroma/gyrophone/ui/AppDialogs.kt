@@ -3,14 +3,27 @@ package com.oleroma.gyrophone.ui
 import android.app.Activity
 import android.view.View
 import android.view.Window
-import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -60,7 +73,11 @@ internal fun Dialog(
     content()
 }
 
-/** Material's AlertDialog, with the system bars hidden. */
+/**
+ * The app's dialog, with Material's parameters: [title], [text] (which scrolls itself when it is long)
+ * and the buttons on a raised panel, the system bars hidden.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AlertDialog(
     onDismissRequest: () -> Unit,
@@ -70,29 +87,39 @@ internal fun AlertDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    shape: Shape = AlertDialogDefaults.shape,
-    containerColor: Color = AlertDialogDefaults.containerColor,
-    iconContentColor: Color = AlertDialogDefaults.iconContentColor,
-    titleContentColor: Color = AlertDialogDefaults.titleContentColor,
-    textContentColor: Color = AlertDialogDefaults.textContentColor,
-    tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     properties: DialogProperties = DialogProperties(),
-) = androidx.compose.material3.AlertDialog(
-    onDismissRequest = onDismissRequest,
-    confirmButton = {
-        HideSystemBars()
-        confirmButton()
-    },
-    modifier = modifier,
-    dismissButton = dismissButton,
-    icon = icon,
-    title = title,
-    text = text,
-    shape = shape,
-    containerColor = containerColor,
-    iconContentColor = iconContentColor,
-    titleContentColor = titleContentColor,
-    textContentColor = textContentColor,
-    tonalElevation = tonalElevation,
-    properties = properties,
-)
+) = Dialog(onDismissRequest, properties) {
+    Column(
+        modifier
+            .padding(vertical = GpDim.gap)
+            .widthIn(min = DIALOG_MIN, max = DIALOG_MAX)
+            .dialogPanel()
+            .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp),
+    ) {
+        CompositionLocalProvider(LocalContentColor provides GpColor.text) {
+            icon?.invoke()
+            if (title != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GpTick(height = 14.dp)
+                ProvideTextStyle(MaterialTheme.typography.titleMedium, title)
+            }
+            if (text != null) Box(Modifier.weight(1f, fill = false).padding(top = GpDim.gapL)) {
+                ProvideTextStyle(MaterialTheme.typography.bodyMedium, text)
+            }
+            FlowRow(
+                Modifier.align(Alignment.End).padding(top = GpDim.gap),
+                horizontalArrangement = Arrangement.spacedBy(GpDim.gap, Alignment.End),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                dismissButton?.invoke()
+                confirmButton()
+            }
+        }
+    }
+}
+
+private val DIALOG_MIN = 280.dp
+private val DIALOG_MAX = 560.dp
+
+/** What floats over a page: raised, with a stronger edge, two corners cut. */
+internal fun Modifier.dialogPanel(): Modifier =
+    clip(GpShape.dialog).background(GpColor.surface2).border(GpDim.hairline, GpColor.edge, GpShape.dialog)

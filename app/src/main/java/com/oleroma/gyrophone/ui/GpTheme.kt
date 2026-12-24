@@ -1,0 +1,142 @@
+package com.oleroma.gyrophone.ui
+
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/*
+ * GP's design tokens (docs/spec/phone-design.md): a precise instrument, calm and dark. One accent,
+ * hairlines instead of filled cards, cut or nearly square corners, small spaced caps for tags and
+ * monospace digits for values. The parts drawn with them are in GpComponents.kt.
+ */
+
+/** GP's colours. Every text colour keeps at least 4.5:1 on every surface step. */
+internal object GpColor {
+    /** Behind everything. */
+    val bg = Color(0xFF0A0E13)
+    /** Panels. */
+    val surface1 = Color(0xFF0F151B)
+    /** Raised: fields, menus, dialogs. */
+    val surface2 = Color(0xFF151D25)
+    /** Pressed, dragged, the off part of a track. */
+    val surface3 = Color(0xFF1E2832)
+
+    val text = Color(0xFFE2E8ED)
+    val textDim = Color(0xFF9AA9B6)
+    /** Disabled text only. */
+    val textOff = Color(0xFF7F8E9B)
+
+    /** Panel edges and dividers. */
+    val hairline = Color(0xFF25313C)
+    /** The edge of something you can press, and corner brackets. */
+    val edge = Color(0xFF576A7A)
+
+    val accent = Color(0xFF63C7DC)
+    /** Text on [accentFill]. */
+    val accentText = Color(0xFFBDEAF4)
+    /** What is picked or on. */
+    val accentFill = Color(0xFF12303A)
+    val onAccent = Color(0xFF041419)
+
+    /** Warnings only. */
+    val warn = Color(0xFFE5B455)
+    /** Errors and deleting only. */
+    val error = Color(0xFFF0808A)
+}
+
+/** The theme's shapes by role. */
+internal object GpShape {
+    /** Chips, fields, tracks. */
+    val chip = RoundedCornerShape(2.dp)
+    /** Buttons and capsules: two opposite corners cut. */
+    val button = CutCornerShape(topStart = 6.dp, bottomEnd = 6.dp)
+    val panel = RoundedCornerShape(2.dp)
+    val dialog = CutCornerShape(topStart = 12.dp, bottomEnd = 12.dp)
+}
+
+/** Spacing steps and sizes shared by every page. */
+internal object GpDim {
+    val gapS = 4.dp
+    val gap = 8.dp
+    val gapL = 12.dp
+    val hairline = 1.dp
+    /** The smallest thing to tap, also where it draws smaller. */
+    val touch = 44.dp
+    val pageMaxWidth = 760.dp
+}
+
+/** How long a section, tab or switch takes to change: short enough never to be waited for. */
+internal const val GP_MOTION_MS = 120
+
+private val SANS: FontFamily = FontFamily.SansSerif
+/** Values and codes, so their digits don't jump. */
+internal val GP_MONO: FontFamily = FontFamily.Monospace
+
+/** Equal-width digits, wherever a number changes inside a sentence. */
+private const val TABULAR = "tnum"
+
+private fun sans(size: Float, line: Float, weight: FontWeight = FontWeight.Normal, spacing: Float = 0.1f) = TextStyle(
+    fontFamily = SANS, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = spacing.sp, fontFeatureSettings = TABULAR,
+)
+
+/** Text styles beyond Material's roles. */
+internal object GpText {
+    /** Tags, headers and units: draw the text in capitals ([GpTag]). */
+    val tag = sans(11f, 16f, FontWeight.SemiBold, 1.3f)
+    /** A page's name. */
+    val page = sans(13f, 18f, FontWeight.SemiBold, 1.8f)
+    /** A setting's value beside its name. */
+    val value = TextStyle(fontFamily = GP_MONO, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp)
+}
+
+private val GpTypography = Typography(
+    displayLarge = sans(40f, 48f), displayMedium = sans(34f, 42f), displaySmall = sans(28f, 36f),
+    headlineLarge = sans(24f, 30f), headlineMedium = sans(21f, 28f), headlineSmall = sans(18f, 24f, FontWeight.Medium),
+    titleLarge = sans(17f, 22f, FontWeight.Medium),
+    titleMedium = sans(15f, 20f, FontWeight.Medium),
+    titleSmall = sans(14f, 19f, FontWeight.Medium),
+    bodyLarge = sans(14f, 20f), bodyMedium = sans(14f, 19f), bodySmall = sans(12f, 17f),
+    labelLarge = sans(13f, 18f, FontWeight.Medium, 0.3f),
+    labelMedium = sans(12f, 16f, FontWeight.Medium, 0.4f),
+    labelSmall = sans(11f, 15f, FontWeight.Medium, 0.5f),
+)
+
+private val GpColors = with(GpColor) {
+    darkColorScheme(
+        primary = accent, onPrimary = onAccent, primaryContainer = accentFill, onPrimaryContainer = accentText, inversePrimary = Color(0xFF0B5566),
+        secondary = textDim, onSecondary = bg, secondaryContainer = surface3, onSecondaryContainer = text,
+        // No second accent: what Material draws in tertiary is only quieter than text.
+        tertiary = Color(0xFFA9BDCB), onTertiary = bg, tertiaryContainer = surface3, onTertiaryContainer = text,
+        background = bg, onBackground = text, surface = bg, onSurface = text, surfaceVariant = surface3, onSurfaceVariant = textDim,
+        // No tint over raised surfaces.
+        surfaceTint = bg,
+        inverseSurface = text, inverseOnSurface = bg,
+        error = error, onError = bg, errorContainer = Color(0xFF3A181D), onErrorContainer = Color(0xFFFFD9DC),
+        outline = edge, outlineVariant = hairline, scrim = Color.Black,
+        surfaceBright = surface3, surfaceDim = bg,
+        surfaceContainerLowest = bg, surfaceContainerLow = surface1, surfaceContainer = surface2,
+        surfaceContainerHigh = surface2, surfaceContainerHighest = surface3,
+    )
+}
+
+private val GpShapes = Shapes(
+    extraSmall = GpShape.chip, small = GpShape.chip, medium = GpShape.panel, large = GpShape.dialog, extraLarge = GpShape.dialog,
+)
+
+/** GP's look for everything inside [content]. */
+@Composable
+fun GpTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = GpColors, shapes = GpShapes, typography = GpTypography) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides GpDim.touch, content = content)
+}

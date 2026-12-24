@@ -98,7 +98,7 @@ Every button, stick, the touchpad and every key of an attached controller have t
 7. **Buzz** makes the phone tick each time this card presses something.
 8. Faded chips come from the workspace or the Defaults. Tap one to turn it off here or make your own copy. On a button they show only on cards with **Inherit** on (the pill beside the card's title, off on a new button).
 9. Drag the divider to give the cards or the library more room.
-10. The library's tabs: Recent, Presets, Keyboard, Mouse, Gamepad, Gyro, Sensitivity, Touch, Phone, Layers, Other.
+10. The library's tabs: Recent, Presets, Keyboard, Mouse, Gamepad, Macros (sequences, typed text, camera turns), Gyro, Sensitivity, Touch, Phone, Layers, Other.
 11. **⌨ Press a key** maps whatever you press next, on a keyboard, mouse or controller attached to the phone or to the PC. Hold several together for a combo (Ctrl + C): it's set when you let go.
 
 ## 7. Next steps

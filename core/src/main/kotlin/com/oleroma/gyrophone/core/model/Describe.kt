@@ -50,6 +50,8 @@ object Describe {
             }
         } + if (s.id.isEmpty()) "" else " on ${s.id}"
 
+        is InputSource.WheelSlot -> (if (s.slot == WheelSettings.CENTER) "Wheel middle" else "Wheel slot ${s.slot + 1}") + " on ${s.id}"
+        is InputSource.Spin -> s.way.label.substringBeforeLast(' ') + " on ${s.id}"
         is InputSource.Shake -> "Shake" + if (s.id.isEmpty()) "" else " on ${s.id}"
         is InputSource.Finger -> s.axis.label + if (s.id.isEmpty()) " on the touchpad" else " on ${s.id}"
     }
@@ -60,6 +62,13 @@ object Describe {
         is OutputTarget.Key -> "Key " + HidUsage.labelOrHex(t.usage) + keyMode(t.mode)
         is OutputTarget.Mouse -> "Mouse ${t.button.name.lowercase()}"
         is OutputTarget.Wheel -> if (t.step > 0) "Wheel up" else "Wheel down"
+        is OutputTarget.SideWheel -> if (t.step > 0) "Wheel right" else "Wheel left"
+        is OutputTarget.Turn -> "Turn the camera ${degrees(t)} " + (if (t.way.x) t.way.label.lowercase() else "to look " + t.way.label.lowercase()) +
+            (if (t.overMs > 0) " over ${t.overMs} ms" else " at once")
+        is OutputTarget.Sequence -> if (t.steps.isEmpty()) "Sequence (one press plays a list of key presses and waits)"
+        else "Sequence" + (if (t.name.isBlank()) "" else " ${t.name}") + ": " + t.steps.joinToString(", ") { step(it) }
+        is OutputTarget.TypeText -> if (t.text.isEmpty()) "Type text (one press types it on the PC)"
+        else "Type \"${t.text}\"" + if (t.enter) " and Enter" else ""
         is OutputTarget.MouseAxis -> t.motion.label + if (t.scale < 0) ", reversed" else ""
         OutputTarget.GyroHold -> "Ratchet (flip gyro while held)"
         OutputTarget.GyroToggle -> "Toggle gyro (swap what a ratchet does)"
@@ -102,6 +111,27 @@ object Describe {
             StickAxis.Y -> ", forward and back"
         } + " (how far you tilt for full)"
     }
+
+    private fun degrees(t: OutputTarget.Turn): String =
+        (if (t.degrees % 1f == 0f) t.degrees.toInt().toString() else t.degrees.toString()) + "°"
+
+    /** One sequence step in words: "tap E 50 ms", "press Left Shift", "wait 100 ms". */
+    fun step(s: SequenceStep): String {
+        val what = s.target?.let { " " + shortTarget(it).removePrefix("Key ") }.orEmpty()
+        return s.kind.label.lowercase() + what + if (s.kind == StepKind.WAIT || (s.kind == StepKind.TAP && SequenceStep.holds(s.target))) " ${s.ms} ms" else ""
+    }
+
+    /** A sequence's chip: its name, else its first outputs in order ("Shift › E › Q…"). */
+    private fun sequenceText(t: OutputTarget.Sequence): String {
+        if (t.name.isNotBlank()) return t.name
+        val outs = t.steps.filter { it.target != null && it.kind != StepKind.RELEASE }
+        if (outs.isEmpty()) return "Sequence"
+        return outs.take(SEQUENCE_SHOWN).joinToString(" › ") { shortTarget(it.target!!).removePrefix("Key ") } + if (outs.size > SEQUENCE_SHOWN) "…" else ""
+    }
+
+    /** How many of a sequence's outputs, and of a text's letters, its chip shows. */
+    private const val SEQUENCE_SHOWN = 3
+    private const val TEXT_SHOWN = 14
 
     /** "Gyro sensitivity", "Gyro sensitivity, yaw" or a named one's name ("Aim, gyro sensitivity"). */
     fun gyroSens(t: OutputTarget.GyroSens): String =
@@ -194,6 +224,16 @@ object Describe {
         }
 
         is OutputTarget.Wheel -> if (t.step > 0) "Wheel ↑" else "Wheel ↓"
+        is OutputTarget.SideWheel -> if (t.step > 0) "Wheel →" else "Wheel ←"
+        is OutputTarget.Turn -> "Turn " + when (t.way) {
+            Direction.LEFT -> "← "
+            Direction.RIGHT -> "→ "
+            Direction.UP -> "↑ "
+            Direction.DOWN -> "↓ "
+        } + degrees(t)
+        is OutputTarget.Sequence -> sequenceText(t)
+        is OutputTarget.TypeText -> if (t.text.isEmpty()) "Type text"
+        else "“" + (if (t.text.length > TEXT_SHOWN) t.text.take(TEXT_SHOWN) + "…" else t.text) + "”" + if (t.enter) " ⏎" else ""
         is OutputTarget.MouseAxis -> when (t.motion) {
             MouseMotion.MOVE_X -> "Mouse X"
             MouseMotion.MOVE_Y -> "Mouse Y"
@@ -258,6 +298,9 @@ object Describe {
         addAll(0x53..0x63) // keypad
     }
 
+    /** The picker group of the outputs that do more than one thing: sequences, typed text, camera turns. */
+    const val MACROS = "Macros"
+
     /** Picker targets in display groups. */
     val targetGroups: List<Pair<String, List<OutputTarget>>> = listOf(
         "Gamepad buttons" to GamepadButton.entries.map { OutputTarget.Pad(it) },
@@ -269,7 +312,9 @@ object Describe {
         },
         "Mouse" to MouseButton.entries.map { OutputTarget.Mouse(it) } + listOf(
             OutputTarget.Wheel(1),
-            OutputTarget.Wheel(-1)
+            OutputTarget.Wheel(-1),
+            OutputTarget.SideWheel(-1),
+            OutputTarget.SideWheel(1),
         ),
         "Mouse motion" to MouseMotion.entries.flatMap {
             listOf(
@@ -277,6 +322,12 @@ object Describe {
                 OutputTarget.MouseAxis(it, -1f)
             )
         },
+        // The empty ones are set up as they are added.
+        MACROS to listOf(
+            OutputTarget.Sequence(), OutputTarget.TypeText(),
+            OutputTarget.Turn(180f, Direction.RIGHT), OutputTarget.Turn(90f, Direction.LEFT), OutputTarget.Turn(90f, Direction.RIGHT),
+            OutputTarget.Turn(45f, Direction.UP), OutputTarget.Turn(45f, Direction.DOWN),
+        ),
         "Gyro" to listOf(OutputTarget.GyroPause) +
             MotionAxis.shown.map { OutputTarget.GyroPauseAxis(it) } +
             OutputTarget.GyroToggle + OutputTarget.Calibrate() + OutputTarget.SetOrientation() +
@@ -309,18 +360,20 @@ object Describe {
     /**
      * Targets of the picker for [analog] / [swipe] inputs; mouse motion only follows swipes.
      * [extra]: targets only this input offers (switching apps, zoom), in a group of their own.
+     * [mouseSpeed]: a stick or tilt axis, which moves the mouse as fast as it is pushed ([movesMouseAtSpeed]).
      */
     fun pickerGroups(
         analog: Boolean,
         swipe: Boolean,
         extra: List<OutputTarget> = emptyList(),
         mouseMotion: Boolean = false,
+        mouseSpeed: Boolean = false,
     ): List<Pair<String, List<OutputTarget>>> {
         // Haptics follow any input.
         val allowed: (OutputTarget) -> Boolean = when {
             mouseMotion -> { t -> t is OutputTarget.MouseAxis }
             swipe -> { t -> t is OutputTarget.MouseAxis || t.valueTarget || isHaptic(t) }
-            analog -> { t -> t.valueTarget || isHaptic(t) }
+            analog -> { t -> t.valueTarget || isHaptic(t) || (mouseSpeed && t is OutputTarget.MouseAxis) }
             else -> { t -> t !is OutputTarget.MouseAxis }
         }
         val groups = targetGroups.map { (name, list) -> name to list.filter(allowed) }.filter { it.second.isNotEmpty() }

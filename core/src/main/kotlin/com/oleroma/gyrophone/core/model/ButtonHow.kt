@@ -17,6 +17,8 @@ object ButtonHow {
         is InputSource.TouchRelease -> s.id
         is InputSource.Surface -> s.id.takeIf { it.isNotEmpty() }
         is InputSource.TouchArea -> s.id
+        is InputSource.WheelSlot -> s.id
+        is InputSource.Spin -> s.id
         else -> null
     }
 

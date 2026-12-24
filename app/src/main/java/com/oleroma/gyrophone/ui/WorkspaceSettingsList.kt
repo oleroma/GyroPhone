@@ -1,19 +1,17 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.Column
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
 import com.oleroma.gyrophone.core.engine.GyroMouse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -177,6 +175,8 @@ internal fun WorkspaceSettings(
     key: String,
     extra: List<SectionItem> = emptyList(),
     onSetOrientation: () -> Unit = { runtime.setOrientation(granular = false) },
+    /** What following and overriding mean at this level, beside Reset all. */
+    hint: String? = null,
 ) {
     val ws = level.ws
     fun editWs(change: (Workspace) -> Workspace) = level.edit(change)
@@ -195,7 +195,16 @@ internal fun WorkspaceSettings(
     NotSearching {
         // The jitter cutoff and smoothing are no longer shown or used here, so an old own value of theirs does not light the button.
         val retired = setOf(g("tighteningThreshold"), g("smoothingThreshold"))
-        ResetAllButton(level.parentName, WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) }) { level.resetAll() }
+        val anyOwn = WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) }
+        if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { if (hint != null) Hint(hint) }
+                ResetAllButton(level.parentName, anyOwn) { level.resetAll() }
+            }
+        } else Column {
+            if (hint != null) Hint(hint)
+            ResetAllButton(level.parentName, anyOwn) { level.resetAll() }
+        }
     }
     val items = ArrayList(extra)
     items += SectionItem("gyro", "Gyro") { card, header ->
@@ -281,7 +290,7 @@ internal fun WorkspaceSettings(
                             }, label = { Text("Flipped") })
                         }
                     }
-                    TextButton(onClick = onSetOrientation) { Text("Set orientation") }
+                    OutlinedButton(onClick = onSetOrientation) { Text("Set orientation") }
                 }
             }
             if (level.shows(g("padYaw"))) {
@@ -448,16 +457,7 @@ private fun GyroCalibration(runtime: GamepadRuntime) {
     val gp by runtime.gpDrift.collectAsState()
     if (runtime.gpDriftOffered) {
         Searchable("Drift correction", "gyro drift calibration android uncalibrated") {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(false to "Android", true to "GP").forEachIndexed { i, (v, label) ->
-                    SegmentedButton(
-                        selected = gp == v,
-                        onClick = { runtime.setGpDrift(v) },
-                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 2),
-                        label = { Text(label) },
-                    )
-                }
-            }
+            GpSegments(listOf("Android", "GP"), if (gp) 1 else 0, { runtime.setGpDrift(it == 1) })
         }
     }
     if (!gp) {

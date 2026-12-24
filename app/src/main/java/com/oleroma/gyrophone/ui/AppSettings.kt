@@ -1,8 +1,8 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,10 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,10 +58,6 @@ fun DefaultsSettingsScreen(runtime: GamepadRuntime, modifier: Modifier) {
 private fun DefaultsTab(runtime: GamepadRuntime) {
     val profile by runtime.activeProfile.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Hint(
-            "Every workspace uses these, except where it sets its own (its settings): those show highlighted " +
-                    "there, with ↺ to follow these again. Long press a tab to move it.",
-        )
         var mapping by remember { mutableStateOf(false) }
         NotSearching {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -73,14 +66,18 @@ private fun DefaultsTab(runtime: GamepadRuntime) {
                             "Presets has Windows touchpad and Gyro mouse). A workspace maps an action itself to override one.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f).padding(4.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                 )
                 OutlinedButton(onClick = { mapping = true }) { Text("Mappings") }
             }
         }
         // Kept while the profile is: its own keys and children are worked out once, not per recomposition.
         val level = remember(profile) { defaultsLevel(runtime, profile) }
-        WorkspaceSettings(runtime, level, profile.id + "/defaults")
+        WorkspaceSettings(
+            runtime, level, profile.id + "/defaults",
+            hint = "Every workspace uses these, except where it sets its own (its settings): those show highlighted " +
+                "there, with ↺ to follow these again. Long press a tab to move it.",
+        )
         if (mapping) NoSearch {
             ControlMappingScreen(
                 control = TOUCHPAD_STAND_IN,
@@ -114,7 +111,7 @@ private fun AutoBackups(runtime: GamepadRuntime) {
     val fmt = remember { java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()) }
     Searchable("Automatic backups", "backup restore undo lost settings wiped automatic copy") {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Automatic backups", style = MaterialTheme.typography.labelLarge)
+            GpHeading("Automatic backups", Modifier.padding(top = 10.dp))
             Text(
                 "GP keeps the last 20 copies of your setup by itself: one every 10 minutes while you change things, " +
                     "and one before every update, import or restore. They stay on this phone.",
@@ -227,7 +224,7 @@ private fun AppTab(runtime: GamepadRuntime) {
             ) { runtime.setDoubleBackPanel(it) }
             if (doubleBack) Searchable("Double Back time", "back twice mistouch fast milliseconds") {
                 Column {
-                    Text("Double Back time", style = MaterialTheme.typography.titleSmall)
+                    Text("Double Back time")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GamepadRuntime.DOUBLE_BACK_MS.forEach { ms ->
                             FilterChip(
@@ -252,7 +249,7 @@ private fun AppTab(runtime: GamepadRuntime) {
             ) { runtime.setBlackScreenIdle(it) }
             if (blackIdle) Searchable("Black screen after", "idle timeout seconds minutes") {
                 Column {
-                    Text("Black screen after", style = MaterialTheme.typography.titleSmall)
+                    Text("Black screen after")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GamepadRuntime.BLACK_SCREEN_SECONDS.forEach { s ->
                             FilterChip(
@@ -267,7 +264,7 @@ private fun AppTab(runtime: GamepadRuntime) {
                 "Screen rotation", "Auto Landscape Portrait rotation lock turn", *ScreenOrientation.entries.map { it.label }.toTypedArray(),
             ) {
                 Column {
-                    Text("Screen rotation", style = MaterialTheme.typography.titleSmall)
+                    Text("Screen rotation")
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ScreenOrientation.entries.forEach { o ->
                             FilterChip(
@@ -316,14 +313,12 @@ private fun AppTab(runtime: GamepadRuntime) {
                 var fadePart by remember(visuals.trailFade) { mutableStateOf(visuals.trailFade) }
                 Searchable("Trail fade", "How much of the trail, from its end, fades out.") {
                     Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Trail fade %.0f%%".format(fadePart * 100), Modifier.padding(end = 8.dp))
-                            Slider(
-                                value = fadePart,
-                                onValueChange = { fadePart = (it * 20).roundToInt() / 20f },
-                                onValueChangeFinished = { runtime.setTouchVisuals(visuals.copy(trailFade = fadePart)) },
-                            )
-                        }
+                        SliderHeader("Trail fade", "%.0f%%".format(fadePart * 100))
+                        Slider(
+                            value = fadePart,
+                            onValueChange = { fadePart = (it * 20).roundToInt() / 20f },
+                            onValueChangeFinished = { runtime.setTouchVisuals(visuals.copy(trailFade = fadePart)) },
+                        )
                         Hint("How much of the trail, from its end, fades out.")
                     }
                 }
@@ -449,7 +444,7 @@ private fun AppTab(runtime: GamepadRuntime) {
                     TextButton(onClick = { runtime.usbPads.askNow() }) { Text("Allow") }
                 }
             }
-            Text("Debug", style = MaterialTheme.typography.titleSmall)
+            SettingsGroupTitle("Debug")
             SwitchRow(
                 "Diagnostics", diagOn,
                 hint = "Every log at once, here and on the PC (switching it on either side switches both): what you press and " +
@@ -462,16 +457,14 @@ private fun AppTab(runtime: GamepadRuntime) {
             var keep by remember(diagKeep) { mutableStateOf(diagKeep.toFloat()) }
             Searchable("Keep", "How many minutes Diagnostics keeps and Save writes, 1 to 30.") {
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Keep %.0f min".format(keep), Modifier.padding(end = 8.dp))
-                        Slider(
-                            value = keep,
-                            onValueChange = { keep = it.roundToInt().toFloat() },
-                            valueRange = PhoneDebug.MIN_KEEP.toFloat()..PhoneDebug.MAX_KEEP.toFloat(),
-                            steps = PhoneDebug.MAX_KEEP - PhoneDebug.MIN_KEEP - 1,
-                            onValueChangeFinished = { runtime.debug.setKeepMinutes(keep.roundToInt()) },
-                        )
-                    }
+                    SliderHeader("Keep", "%.0f min".format(keep))
+                    Slider(
+                        value = keep,
+                        onValueChange = { keep = it.roundToInt().toFloat() },
+                        valueRange = PhoneDebug.MIN_KEEP.toFloat()..PhoneDebug.MAX_KEEP.toFloat(),
+                        steps = PhoneDebug.MAX_KEEP - PhoneDebug.MIN_KEEP - 1,
+                        onValueChangeFinished = { runtime.debug.setKeepMinutes(keep.roundToInt()) },
+                    )
                     Hint("How many minutes Diagnostics keeps and Save writes. More only takes memory (a few MB at 30).")
                 }
             }
@@ -529,26 +522,24 @@ private fun AppTab(runtime: GamepadRuntime) {
 private fun MsSlider(title: String, ms: Int, range: IntRange, hint: String? = null, onChange: (Int) -> Unit) = Searchable(title, hint) {
     var v by remember(ms) { mutableStateOf(ms.toFloat()) }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$title %.0f ms".format(v), Modifier.padding(end = 8.dp))
-            Slider(
-                value = v,
-                onValueChange = { v = (it / 10f).roundToInt() * 10f },
-                valueRange = range.first.toFloat()..range.last.toFloat(),
-                onValueChangeFinished = { onChange(v.roundToInt()) },
-            )
-        }
+        SliderHeader(title, "%.0f ms".format(v))
+        Slider(
+            value = v,
+            onValueChange = { v = (it / 10f).roundToInt() * 10f },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            onValueChangeFinished = { onChange(v.roundToInt()) },
+        )
         if (hint != null) Hint(hint)
     }
 }
 
 @Composable
 internal fun SwitchRow(title: String, checked: Boolean, hint: String? = null, onChange: (Boolean) -> Unit) = Searchable(title, hint) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Switch(checked = checked, onCheckedChange = onChange)
+    Row {
+        Column(Modifier.weight(1f).heightIn(min = GpDim.touch).padding(top = 11.dp, bottom = 5.dp)) {
+            Text(title)
+            if (hint != null) Hint(hint)
         }
-        if (hint != null) Hint(hint)
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

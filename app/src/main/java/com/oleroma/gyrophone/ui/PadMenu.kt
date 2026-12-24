@@ -1,15 +1,12 @@
 package com.oleroma.gyrophone.ui
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.foundation.layout.heightIn
 import androidx.activity.compose.BackHandler
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,9 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,12 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.oleroma.gyrophone.core.model.MappingSet
@@ -154,7 +147,7 @@ private fun KeptUnder(hidden: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun PadMenu(
+internal fun PadMenu(
     runtime: GamepadRuntime,
     stack: List<PadMenuPage>,
     onNavigate: (List<PadMenuPage>) -> Unit,
@@ -177,11 +170,11 @@ private fun PadMenu(
     val actions = page == PadMenuPage.Root
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = { leave(back) }) { Text(if (stack.size > 1) "← Back" else "← Pad") }
-            Text(
+            GpPageTitle(
                 when (page) {
                     PadMenuPage.Devices -> "Controller"
                     PadMenuPage.Root -> "Workspace settings"
@@ -190,16 +183,13 @@ private fun PadMenu(
                     PadMenuPage.DefaultsSettings -> "Defaults"
                     PadMenuPage.Stats -> "Stats"
                 },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (actions && wide) Modifier.padding(end = 12.dp) else Modifier.weight(1f),
+                if (actions && wide) Modifier.padding(end = 12.dp) else Modifier.weight(1f),
             )
             if (actions && wide) Box(Modifier.weight(1f)) { RootActions(runtime, onWorkspaceDeleted) }
         }
         if (actions && !wide) Box(Modifier.padding(horizontal = 12.dp)) { RootActions(runtime, onWorkspaceDeleted) }
         HorizontalDivider()
-        val content = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)
+        val content = Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp)
         when (page) {
             PadMenuPage.Root -> MenuList(runtime, content)
             PadMenuPage.Connection -> ConnectScreen(runtime, onRetry)
@@ -267,12 +257,12 @@ internal fun WorkspaceTopBar(
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         WorkspaceActions(profile, current, onProfileChange) {
             if (profile.workspaces.size > 1) {
-                OutlinedButton(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), onClick = { copying = true }) {
+                OutlinedButton(onClick = { copying = true }) {
                     Text("Copy mappings from…")
                 }
             }
             // The workspace as saved: edit mode's changes go in once saved.
-            OutlinedButton(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp), onClick = {
+            OutlinedButton(onClick = {
                 val w = profile.workspace(current)
                 val text = runtime.exportWorkspace(w.id)
                 if (text == null) note(context, "Save this workspace first") else export(ProfileExport.fileName(w.name), text)
@@ -315,16 +305,15 @@ internal fun WorkspaceSettingsPage(
     if (ws.sets.isNotEmpty()) NotSearching {
         PinnedScope { LayerPicker(ws, shown, onSet) }
     }
-    Hint(
+    val hint =
         if (shown == MappingSet.BASE) "Each setting follows the Defaults (the Defaults pill) unless it is set here: those are " +
                 "highlighted, with ↺ to follow the Defaults again. Long press a tab to move it."
         else "While this layer is in use. Each setting follows Base unless it is set here: those are " +
-                "highlighted, with ↺ to follow Base again.",
-    )
+                "highlighted, with ↺ to follow Base again."
     // Kept while the workspace and Defaults are: its own keys and children are worked out once, not per recomposition.
     val update by rememberUpdatedState(onWorkspaceChange)
     val level = remember(ws, profile.defaults, shown) { setLevel(ws, profile.defaults, shown) { change -> update(change) } }
-    WorkspaceSettings(runtime, level, profile.id + "/" + ws.id + "/" + shown, onSetOrientation = onSetOrientation)
+    WorkspaceSettings(runtime, level, profile.id + "/" + ws.id + "/" + shown, onSetOrientation = onSetOrientation, hint = hint)
 }
 
 @Composable
@@ -333,42 +322,22 @@ internal fun Hint(text: String) = NotSearching {
         text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        modifier = Modifier.padding(vertical = 2.dp),
     )
 }
 
-/** Which of [ws]'s layers (or Base) a workspace page shows: a band in the accent colour, "Layers" then a chip each. */
+/** Which of [ws]'s layers (or Base) a workspace page shows: "Layers" then a chip each, so they don't read as more tabs. */
 @Composable
 private fun LayerPicker(ws: Workspace, shown: Int, onSet: (Int) -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(12.dp), color = c.tertiaryContainer.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Layers", style = MaterialTheme.typography.labelLarge, color = c.tertiary)
-            val colors = FilterChipDefaults.filterChipColors(
-                labelColor = c.onTertiaryContainer,
-                selectedContainerColor = c.tertiary,
-                selectedLabelColor = c.onTertiary,
-            )
-            @Composable
-            fun chip(id: Int, label: String) {
-                FilterChip(
-                    selected = shown == id,
-                    onClick = { onSet(id) },
-                    label = { Text(label) },
-                    colors = colors,
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = shown == id,
-                        borderColor = c.tertiary.copy(alpha = 0.6f),
-                    ),
-                )
-            }
-            chip(MappingSet.BASE, "Base")
-            ws.sets.forEach { st -> chip(st.id, st.label) }
-        }
+    val scroll = rememberScrollState()
+    Row(
+        Modifier.fillMaxWidth().moreFade(scroll).horizontalScroll(scroll),
+        horizontalArrangement = Arrangement.spacedBy(GpDim.gap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GpTick()
+        GpTag("Layers", Modifier.padding(end = GpDim.gapS))
+        FilterChip(shown == MappingSet.BASE, onClick = { onSet(MappingSet.BASE) }, label = { Text("Base") })
+        ws.sets.forEach { st -> FilterChip(shown == st.id, onClick = { onSet(st.id) }, label = { Text(st.label) }) }
     }
 }

@@ -1,5 +1,8 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -27,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -422,7 +424,7 @@ internal fun BoxScope.BoardOverlay(
         val gap = with(density) { 8.dp.roundToPx() }
         Layout(
             content = {
-                Surface(shape = RoundedCornerShape(12.dp), color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
+                Surface(shape = GpShape.panel, color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
                     Column(Modifier.widthIn(min = 150.dp, max = 260.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
                         val rows = lines(sel)
                         if (rows.isEmpty()) {
@@ -459,7 +461,7 @@ internal fun BoxScope.BoardOverlay(
             onUndoGone()
         }
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = GpShape.panel,
             color = colors.inverseSurface,
             shadowElevation = 6.dp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
@@ -478,26 +480,21 @@ private const val UNDO_MS = 5000L
 @Composable
 internal fun <T> DeviceSwitch(items: List<T>, selected: T, label: (T) -> String, icon: (T) -> DeviceGlyph, onPick: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(50)
-    Row(Modifier.border(1.dp, colors.outline, shape).background(colors.surface, shape)) {
-        for ((i, it) in items.withIndex()) {
+    Row(Modifier.border(1.dp, colors.outline, GpShape.chip).background(colors.surface, GpShape.chip).padding(1.dp).horizontalScroll(rememberScrollState())) {
+        for (it in items) {
             val on = it == selected
-            val segment = when (i) {
-                0 -> RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
-                items.lastIndex -> RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
-                else -> RoundedCornerShape(0)
-            }
             Row(
                 Modifier
-                    .background(if (on) colors.secondaryContainer else Color.Transparent, segment)
+                    .background(if (on) GpColor.accentFill else Color.Transparent)
                     .clickable { onPick(it) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                val tint = if (on) colors.onSecondaryContainer else colors.onSurfaceVariant
+                val tint = if (on) GpColor.accentText else colors.onSurfaceVariant
                 Glyph(icon(it), tint)
-                Text(label(it), style = MaterialTheme.typography.labelLarge, color = tint)
+                Text(label(it), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
             }
         }
     }
