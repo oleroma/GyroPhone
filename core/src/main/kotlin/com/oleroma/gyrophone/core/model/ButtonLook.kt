@@ -202,6 +202,16 @@ data class ButtonLook(
     val lightNear: Float? = null,
     /** null at every level: the control's own colour. */
     val lightColor: Long? = null,
+    /** How many [Backlight.WAVE]s or [Backlight.SHAPE] outlines a press sends, one behind the other. */
+    val waveCount: Int? = null,
+    /** 0..1: from fine lines to broad, blurred light. */
+    val waveSoft: Float? = null,
+    /** Times the usual speed. */
+    val waveSpeed: Float? = null,
+    /** How far they run, dp. */
+    val waveReach: Int? = null,
+    /** Sends one more now and then for as long as it is held. */
+    val waveHold: Boolean? = null,
     /** 0..1: light under a finger on the touchpad. A workspace's and the Defaults' only. */
     val touchLight: Float? = null,
 ) {
@@ -221,6 +231,11 @@ data class ButtonLook(
         const val MAX_OUTLINE_DP = 8f
         const val MIN_PRESS_MS = 100
         const val MAX_PRESS_MS = 1500
+        const val MAX_WAVES = 6
+        const val MIN_WAVE_SPEED = 0.4f
+        const val MAX_WAVE_SPEED = 3f
+        const val MIN_WAVE_REACH = 40
+        const val MAX_WAVE_REACH = 500
         const val MIN_LIGHT_MS = 150
         const val MAX_LIGHT_MS = 1500
         const val MIN_LABEL_SCALE = 0.5f
@@ -238,6 +253,7 @@ data class ButtonLook(
             labelScale = 1f, labelBold = false, labelStyle = LabelStyle.PLAIN,
             slider = SliderFill.GAUGE, sliderHandle = SliderHandle.LINE, sliderTicks = true,
             edgeLight = EdgeLight.RUN, backlight = Backlight.PULSE, lightAmount = 0.6f, lightMs = 450, lightNear = 0.5f, touchLight = 0.35f,
+            waveCount = 2, waveSoft = 0.35f, waveSpeed = 1f, waveReach = 160, waveHold = true,
         )
     }
 }
@@ -281,6 +297,11 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
     LIGHT_MS({ it.lightMs }, { t, f -> t.copy(lightMs = f.lightMs) }),
     LIGHT_NEAR({ it.lightNear }, { t, f -> t.copy(lightNear = f.lightNear) }),
     LIGHT_COLOR({ it.lightColor }, { t, f -> t.copy(lightColor = f.lightColor) }),
+    WAVE_COUNT({ it.waveCount }, { t, f -> t.copy(waveCount = f.waveCount) }),
+    WAVE_SOFT({ it.waveSoft }, { t, f -> t.copy(waveSoft = f.waveSoft) }),
+    WAVE_SPEED({ it.waveSpeed }, { t, f -> t.copy(waveSpeed = f.waveSpeed) }),
+    WAVE_REACH({ it.waveReach }, { t, f -> t.copy(waveReach = f.waveReach) }),
+    WAVE_HOLD({ it.waveHold }, { t, f -> t.copy(waveHold = f.waveHold) }),
     TOUCH_LIGHT({ it.touchLight }, { t, f -> t.copy(touchLight = f.touchLight) });
 
     fun isSet(look: ButtonLook): Boolean = get(look) != null
@@ -292,12 +313,15 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
     fun reset(look: ButtonLook): ButtonLook = take(look, ButtonLook.NOTHING)
 
     companion object {
-        /** The fields a [LookTheme] leaves alone and a [LightPreset] sets. */
+        /** What a [LightPreset] sets. */
         val LIGHT = listOf(EDGE_LIGHT, BACKLIGHT, LIGHT_AMOUNT, LIGHT_MS, LIGHT_NEAR, TOUCH_LIGHT)
+
+        /** All of the light, which a [LookTheme] leaves alone: a preset leaves its colour and how its waves are. */
+        val ALL_LIGHT = LIGHT + listOf(LIGHT_COLOR, WAVE_COUNT, WAVE_SOFT, WAVE_SPEED, WAVE_REACH, WAVE_HOLD)
     }
 }
 
-/** How lively the pad's light is, in one tap. It sets every field of [LookField.LIGHT]; the light's colour stays. */
+/** How lively the pad's light is, in one tap. It sets every field of [LookField.LIGHT]; the light's colour and how its waves are stay. */
 enum class LightPreset(val label: String, private val look: ButtonLook) {
     OFF("Off", ButtonLook(edgeLight = EdgeLight.NONE, backlight = Backlight.NONE, lightAmount = 0f, lightMs = 450, lightNear = 0f, touchLight = 0f)),
     CALM("Calm", ButtonLook(edgeLight = EdgeLight.FOLLOW, backlight = Backlight.GLOW, lightAmount = 0.4f, lightMs = 350, lightNear = 0.25f, touchLight = 0.2f)),

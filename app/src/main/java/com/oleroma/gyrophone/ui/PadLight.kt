@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import com.oleroma.gyrophone.core.model.Backlight
@@ -98,9 +100,11 @@ internal class PadLights {
             if (s.waves) {
                 // Those already out step back, so quick presses don't pile up into a tangle.
                 for (w in waves) w.dim *= OLDER
-                send(Wave(s, dp))
-                // A fainter one close behind it.
-                if (s.look.backlight == Backlight.SHAPE) send(Wave(s, dp, ECHO_MS, ECHO_ALPHA))
+                // Each a little fainter than the one ahead of it.
+                var by = 1f
+                // Broad ones overlap: many of them share the light one would have.
+                if (s.look.backlight == Backlight.SHAPE) by /= 1 + 0.3f * (s.count - 1) * (s.look.waveSoft ?: 0f)
+                for (i in 0 until s.count) { send(Wave(s, dp, i * ECHO_MS, by)); by *= ECHO_ALPHA }
             }
         }
         for (id in held) if (id !in ids) spots[id]?.release()
@@ -187,7 +191,7 @@ internal class PadLights {
         for (w in waves) if (w.on(now)) {
             val t = w.run(now)
             if (w.outline != null) {
-                w.outline.draw(this, w.color, w.front(t), w.amount * w.strength(t), dp)
+                w.outline.draw(this, w.tone, w.front(t), w.amount * w.strength(t), w.soft, dp)
                 continue
             }
             val r = w.front(t)
@@ -263,17 +267,20 @@ internal class PadLights {
 }
 
 /**
- * [path]'s outline as it grows evenly outward: points along it, each with the way it moves. It
- * is left open where the shape is hollow (a wheel slot's inner edge: light goes out from the wheel, not
- * into its hub), so a grown outline never crosses itself; at a sharp corner the points fan out to a curve.
+ * [path]'s outline as it grows evenly outward: points along it, each with the way it moves. Where
+ * the shape is hollow (a wheel slot's inner edge) it is left open until it has grown past the wheel's hub,
+ * then bridged straight, so it never crosses itself; at a sharp corner the points fan out to a curve.
  */
 internal class GrowingOutline(path: Path) {
     /** x, y, then the way out from there, for each point. */
     private val points: FloatArray
-    private val grown = Path()
 
-    /** It has no hollow. */
-    private val closed: Boolean
+    /** While open, the points left out at the start and the end; none = it has no hollow. */
+    private var skipFirst = 0
+    private var skipLast = 0
+
+    /** From here on (px out) the hollow is bridged: under the slot across the hub, where the bridge starts out of sight. */
+    private val bridged: Float
 
     init {
         val m = PathMeasure().apply { setPath(path, false) }
@@ -284,18 +291,14 @@ internal class GrowingOutline(path: Path) {
             val mid = (round[i] + round[(i + 1) % round.size]) / 2f
             all.minOf { (it - mid).getDistance() } > m.length * HOLLOW
         }
-        closed = gap == null
+        bridged = if (gap == null) 0f else BRIDGED * path.getBounds().let { min(it.width, it.height) }
         val hull = if (gap == null) round else List(round.size) { round[(gap + 1 + it) % round.size] }
         val out = ArrayList<Float>()
         val n = hull.size
         // Each side's outward direction; the hull runs clockwise on the screen.
         val sides = FloatArray(n) { val d = hull[(it + 1) % n] - hull[it]; atan2(-d.x, d.y) }
         for (i in 0 until n) {
-            if (!closed && (i == 0 || i == n - 1)) {
-                val a = sides[if (i == 0) 0 else n - 2]
-                out += hull[i].x; out += hull[i].y; out += cos(a); out += sin(a)
-                continue
-            }
+            val before = out.size
             val from = sides[(i + n - 1) % n]
             val turn = (sides[i] - from).mod(2 * PI.toFloat()).let { if (it > PI) it - 2 * PI.toFloat() else it }
             val steps = 1 + (abs(turn) / FAN).toInt()
@@ -304,30 +307,52 @@ internal class GrowingOutline(path: Path) {
                 val a = from + turn * if (steps == 1) 0.5f else k / steps.toFloat()
                 out += hull[i].x; out += hull[i].y; out += cos(a); out += sin(a)
             }
+            // Of the two corners at the bridge only the direction away from it.
+            if (gap != null && i == 0) skipFirst = (out.size - before) / 4 - 1
+            if (gap != null && i == n - 1) skipLast = (out.size - before) / 4 - 1
         }
         points = out.toFloatArray()
     }
 
-    /** The outline [by] px further out. */
-    fun at(by: Float): Path = grown.apply {
-        reset()
-        for (i in points.indices step 4) {
-            val x = points[i] + points[i + 2] * by
-            val y = points[i + 1] + points[i + 3] * by
-            if (i == 0) moveTo(x, y) else lineTo(x, y)
+    // One mesh: for each point a row of [ACROSS] corners from the light's inner side to its outer one. Smooth and
+    // drawn once, where strokes over each other would show steps and, faint, a wrong tint.
+    private val rows = points.size / 4
+    private val xy = FloatArray(rows * ACROSS.size * 2)
+    private val colors = IntArray(rows * ACROSS.size)
+
+    /** Two triangles for each square of the mesh, the ones between the last point and the first at the end. */
+    private val squares = ShortArray(rows * (ACROSS.size - 1) * 6).also { t ->
+        var k = 0
+        for (i in 0 until rows) for (j in 0 until ACROSS.size - 1) {
+            val a = i * ACROSS.size + j
+            val b = (i + 1) % rows * ACROSS.size + j
+            t[k++] = a.toShort(); t[k++] = b.toShort(); t[k++] = (a + 1).toShort()
+            t[k++] = b.toShort(); t[k++] = (b + 1).toShort(); t[k++] = (a + 1).toShort()
         }
-        if (closed) close()
     }
+    private val shades = IntArray(ACROSS.size)
 
-    private var strokesFor = 0f
-    private var strokes: List<Stroke> = emptyList()
-
-    /** A fine line of light [by] px out with a soft one round it. */
-    fun draw(scope: DrawScope, light: Brush, by: Float, a: Float, dp: Float) {
+    /** Light in [c] along the outline [by] px further out: [soft] 0 a fine line, 1 broad and blurred. */
+    fun draw(scope: DrawScope, c: Color, by: Float, a: Float, soft: Float, dp: Float) {
         if (a <= SEEN) return
-        if (strokesFor != dp) { strokes = OUTLINE_DP.map { Stroke(it * dp, join = StrokeJoin.Round) }; strokesFor = dp }
-        val p = at(by)
-        for (i in strokes.indices) scope.drawPath(p, light, alpha = (a * OUTLINE_ALPHA[i]).coerceIn(0f, 1f), style = strokes[i])
+        val wide = (2.5f + 30 * soft) * dp
+        val peak = a * (0.7f - 0.35f * soft)
+        for (j in ACROSS.indices) shades[j] = c.copy(alpha = (peak * LIT[j]).coerceIn(0f, 1f)).toArgb()
+        var v = 0
+        for (i in points.indices step 4) for (j in ACROSS.indices) {
+            // Never back over the control's own edge: a new wave comes out from under it.
+            val d = max(0f, by + ACROSS[j] * wide)
+            xy[v * 2] = points[i] + points[i + 2] * d
+            xy[v * 2 + 1] = points[i + 1] + points[i + 3] * d
+            colors[v++] = shades[j]
+        }
+        val open = by < bridged
+        val row = (ACROSS.size - 1) * 6
+        val first = if (open) skipFirst else 0
+        val count = if (open) rows - 1 - skipFirst - skipLast else rows
+        scope.drawContext.canvas.nativeCanvas.drawVertices(
+            android.graphics.Canvas.VertexMode.TRIANGLES, xy.size, xy, 0, null, 0, colors, 0, squares, first * row, count * row, MESH_PAINT,
+        )
     }
 
     private companion object {
@@ -336,10 +361,16 @@ internal class GrowingOutline(path: Path) {
         /** A bridge's middle is at least this far from the edge, of the outline's length: more than half the way between two samples. */
         const val HOLLOW = 0.012f
 
+        /** Of the shape's short side. */
+        const val BRIDGED = 1.12f
+
         /** Points at a corner are at most this far apart in direction (radians). */
         const val FAN = 0.12f
-        val OUTLINE_DP = floatArrayOf(26f, 14f, 6f, 1.5f).toList()
-        val OUTLINE_ALPHA = floatArrayOf(0.05f, 0.08f, 0.14f, 0.45f)
+
+        /** Across the light: where the mesh's corners are (of its half width) and how lit. */
+        val ACROSS = floatArrayOf(-1f, -0.62f, -0.36f, -0.14f, 0f, 0.14f, 0.36f, 0.62f, 1f)
+        val LIT = floatArrayOf(0f, 0.12f, 0.45f, 0.88f, 1f, 0.88f, 0.45f, 0.12f, 0f)
+        val MESH_PAINT by lazy(LazyThreadSafetyMode.NONE) { android.graphics.Paint() }
 
         /** The convex outline round [all], clockwise on the screen. */
         fun hull(all: List<Offset>): List<Offset> {
@@ -369,18 +400,27 @@ private class Wave(s: LightSpot, dp: Float, private val late: Float = 0f, by: Fl
     val center = s.rect.center
     val outline = if (s.look.backlight == Backlight.SHAPE) s.outline else null
     private val rect = s.rect
-    val color = SolidColor(s.color)
+    val tone = s.color
+    val color = SolidColor(tone)
     val amount = s.amount * by
     val near = s.look.lightNear ?: 0f
     var dim = 1f
     private var at = SOON
     private val from = if (outline != null) 0f else min(s.rect.width, s.rect.height) / 2
-    private val far = from + (if (outline != null) SHAPE_DP else WAVE_DP) * dp
-    private val lasts = s.lasts * WAVE_LASTS
-    val ring: Brush by lazy(LazyThreadSafetyMode.NONE) { Brush.radialGradient(
-        0.35f to s.color.copy(alpha = 0f), 0.62f to s.color.copy(alpha = 0.18f), 0.78f to s.color.copy(alpha = 0.55f), 0.88f to s.color.copy(alpha = 0.3f), 1f to s.color.copy(alpha = 0f),
-        center = Offset.Zero, radius = UNIT,
-    ) }
+    private val reach = (s.look.waveReach ?: 1).coerceIn(1, ButtonLook.MAX_WAVE_REACH).toFloat()
+    private val far = from + reach * dp
+    private val lasts = reach / (WAVE_DP_S * (s.look.waveSpeed ?: 1f).coerceAtLeast(ButtonLook.MIN_WAVE_SPEED)) * 1000
+    val soft = (s.look.waveSoft ?: 0f).coerceIn(0f, 1f)
+    val ring: Brush by lazy(LazyThreadSafetyMode.NONE) {
+        val out = 0.03f + 0.5f * soft
+        val peak = 1 - out
+        val inside = peak - min(peak, 0.06f + 0.9f * soft)
+        fun at(k: Float) = s.color.copy(alpha = k)
+        Brush.radialGradient(
+            inside to at(0f), (inside + 2 * peak) / 3 to at(0.18f), peak to at(0.8f - 0.35f * soft), peak + out * 0.45f to at(0.28f), 1f to at(0f),
+            center = Offset.Zero, radius = UNIT,
+        )
+    }
 
     fun start(now: Long) {
         if (at < 0) at = now + (late * 1e6f).toLong()
@@ -419,11 +459,13 @@ private class LightSpot(place: LitPlace, private val dp: Float) {
     /** It sends light out over the pad. */
     val waves = lights && (look.backlight == Backlight.WAVE || look.backlight == Backlight.SHAPE)
     val outline: GrowingOutline by lazy(LazyThreadSafetyMode.NONE) { GrowingOutline(controlPath(shape, turn, look.rounding ?: 0f, rect)) }
+    val count = (look.waveCount ?: 1).coerceIn(1, ButtonLook.MAX_WAVES)
+    private val more = waves && look.waveHold != false
     private var sent = 0
 
     /** Held long enough for one more outline; asked once a frame. */
     fun sendsMore(now: Long): Boolean {
-        if (!held || pressed < 0 || !waves || look.backlight != Backlight.SHAPE) return false
+        if (!held || pressed < 0 || !more) return false
         val due = (ms(pressed, now) / AGAIN_MS).toInt()
         return (due > sent).also { sent = due }
     }
@@ -499,7 +541,7 @@ private class LightSpot(place: LitPlace, private val dp: Float) {
 
     fun runs(now: Long): Boolean = when {
         !lights || pressed < 0 -> false
-        held -> ms(pressed, now) < max(lasts, RISE_MS) || look.backlight == Backlight.BEAT || look.backlight == Backlight.SHAPE
+        held -> ms(pressed, now) < max(lasts, RISE_MS) || look.backlight == Backlight.BEAT || more
         released < 0 -> true
         else -> ms(released, now) < lasts
     }
@@ -694,16 +736,16 @@ private const val EDGE_STAYS = 0.5f
 private const val TAIL = 4
 private const val START_STEPS = 72
 private const val STICK_REST = 0.35f
-private const val WAVE_DP = 300f
 private const val WAVE_WIDE_DP = 42f
-private const val WAVE_LASTS = 1.6f
 private const val WAVE_ALPHA = 0.4f
-/** How far an outline travels, when the second follows, and how often a held control sends one. */
-private const val SHAPE_DP = 140f
+/** A wave's usual speed, dp a second (quick at first, slower as it fades). */
+private const val WAVE_DP_S = 220f
+
+/** When the next wave follows, and how often a held control sends one. */
 private const val OLDER = 0.5f
 private const val ECHO_MS = 130f
-private const val ECHO_ALPHA = 0.5f
+private const val ECHO_ALPHA = 0.7f
 private const val AGAIN_MS = 900f
 private const val AGAIN_ALPHA = 0.7f
-private const val MAX_WAVES = 12
+private const val MAX_WAVES = 24
 private const val SEEN = 0.01f

@@ -298,7 +298,7 @@ private fun ThemeRow(level: LookLevel, accent: Color) {
 }
 
 /** What a ready look leaves as it is: the light is chosen apart. */
-private val KEPT_LIGHT = LookField.LIGHT + LookField.LIGHT_COLOR
+private val KEPT_LIGHT = LookField.ALL_LIGHT
 
 /** Only the colour choice of [look]; none when it came with a theme. */
 private fun colourOf(look: ButtonLook): ButtonLook =
@@ -395,6 +395,15 @@ private class LookRows(private val level: LookLevel, private val live: (ButtonLo
         Hint("Press the samples above to see it. It runs only while something is pressed or fading, and never delays a mapping.")
         Choice("Light on the edge", EdgeLight.entries, eff.edgeLight, LookField.EDGE_LIGHT, { it.label }) { e -> set { it.copy(edgeLight = e) } }
         Choice("Backlight", Backlight.entries, eff.backlight, LookField.BACKLIGHT, { it.label }) { b -> set { it.copy(backlight = b) } }
+        if (eff.backlight == Backlight.WAVE || eff.backlight == Backlight.SHAPE) {
+            Amount("Waves per press: %.0f", eff.waveCount?.toFloat(), 1f..ButtonLook.MAX_WAVES.toFloat(), 1f, LookField.WAVE_COUNT) { l, v -> l.copy(waveCount = v.roundToInt()) }
+            Percent("Softness of the waves", eff.waveSoft, LookField.WAVE_SOFT) { l, v -> l.copy(waveSoft = v) }
+            Percent("Speed of the waves", eff.waveSpeed, LookField.WAVE_SPEED, ButtonLook.MIN_WAVE_SPEED * 100..ButtonLook.MAX_WAVE_SPEED * 100, 10f) { l, v -> l.copy(waveSpeed = v) }
+            Amount(
+                "They run %.0f dp far", eff.waveReach?.toFloat(), ButtonLook.MIN_WAVE_REACH.toFloat()..ButtonLook.MAX_WAVE_REACH.toFloat(), 20f, LookField.WAVE_REACH,
+            ) { l, v -> l.copy(waveReach = v.roundToInt()) }
+            OverrideSwitch("More waves while held", null, eff.waveHold != false, own(LookField.WAVE_HOLD), reset(LookField.WAVE_HOLD)) { b -> set { it.copy(waveHold = b) } }
+        }
         Percent("Brightness", eff.lightAmount, LookField.LIGHT_AMOUNT) { l, v -> l.copy(lightAmount = v) }
         Percent("Lights up its neighbours", eff.lightNear, LookField.LIGHT_NEAR) { l, v -> l.copy(lightNear = v) }
         Amount("Lasts %.0f ms", eff.lightMs?.toFloat(), ButtonLook.MIN_LIGHT_MS.toFloat()..ButtonLook.MAX_LIGHT_MS.toFloat(), 50f, LookField.LIGHT_MS) { l, v -> l.copy(lightMs = v.roundToInt()) }
@@ -432,8 +441,9 @@ private class LookRows(private val level: LookLevel, private val live: (ButtonLo
         }
 
     @Composable
-    private fun Percent(title: String, value: Float?, field: LookField, put: (ButtonLook, Float) -> ButtonLook) =
-        Amount("$title %.0f%%", (value ?: 0f) * 100, 0f..100f, 5f, field) { l, v -> put(l, v / 100) }
+    private fun Percent(
+        title: String, value: Float?, field: LookField, range: ClosedFloatingPointRange<Float> = 0f..100f, step: Float = 5f, put: (ButtonLook, Float) -> ButtonLook,
+    ) = Amount("$title %.0f%%", (value ?: 0f) * 100, range, step, field) { l, v -> put(l, v / 100) }
 
     @Composable
     private fun Amount(
