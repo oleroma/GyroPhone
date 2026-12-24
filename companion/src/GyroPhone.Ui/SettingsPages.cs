@@ -69,7 +69,7 @@ internal sealed class PhonesPage : Page
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var icon = Parts.Glyph("", "AccentBrush", 20);
+        var icon = Parts.Glyph("", "DimBrush", 20);
         icon.Margin = new Thickness(0, 0, 14, 0);
         g.Children.Add(icon);
         var sub = new List<string> { p.ByKey ? "Paired by key" : "Paired with a code" };

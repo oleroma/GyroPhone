@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 
 /*
  * The parts of edit mode's floating menu and of the pad's small notes, drawn as the rest of edit
- * mode (EditHud.kt): dark panels, hairlines, cut corners, the app's accent.
+ * mode (EditHud.kt): dark panels with round corners, the app's accent.
  */
 
 /** A row of the menu, and every pill in it: tall enough for a thumb. */

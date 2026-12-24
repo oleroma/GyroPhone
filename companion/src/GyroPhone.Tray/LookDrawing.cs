@@ -11,7 +11,7 @@ namespace GyroPhone.Tray;
 internal static class LookDrawing
 {
     /// <summary>An outline in the control's own colour is a little quieter than its corners, and a frame's line between them quieter still.</summary>
-    private const float RestAlpha = 0.75f, DialAlpha = 0.5f, Faint = 0.45f;
+    private const float RestAlpha = 0.75f, DialAlpha = 0.34f, Faint = 0.45f;
     /// <summary>The even wash under a pattern, of the pattern's own strength.</summary>
     private const float UnderPattern = 0.25f;
     /// <summary>Controls up to this wide (dp) light up fully when pressed.</summary>
@@ -19,7 +19,7 @@ internal static class LookDrawing
     /// <summary>Controls up to this wide (dp) take the full light of a Deep fill.</summary>
     private const float PourDp = 110f;
     /// <summary>The glass of a Deep fill, and its label's colour at rest.</summary>
-    internal static readonly Color DeepDark = Color.FromArgb(0x07, 0x0B, 0x11), DeepLabel = Color.FromArgb(0xC6, 0xD2, 0xE0);
+    internal static readonly Color DeepDark = Color.FromArgb(0x14, 0x18, 0x1C), DeepLabel = Color.FromArgb(0xC3, 0xC9, 0xCF);
     private const float GlowDp = 14f, EdgeDp = 16f, LockDp = 5f, LockFromDp = 16f, RingDp = 7f, PulseDp = 22f;
     private const int Halo = 7, Charges = 20, RingPieces = 3;
     /// <summary>A sink of 1 makes a pressed control this much smaller.</summary>
@@ -138,12 +138,11 @@ internal static class LookDrawing
 
         Outline(at, geo, rim, k, c, light > 0f ? Mix(c.Line, lit, light) : null, held, Lines);
         if (geo.Inner is { } inner) g.DrawPolygon(at.C(Alpha(light > 0f ? Mix(c.Line, lit, light) : c.Line, 0.6f)), Math.Max(dp, width * 0.5f) * s, To(inner));
-        if (k.Outline == LookOutline.Dial && geo.Dial is { } dial)
+        if (k.Outline == LookOutline.Dial && geo.Dial is { Fine.Count: > 0 } dial)
         {
             var color = light > 0f ? Mix(c.Main, lit, light) : c.Main;
-            if (dial.Inner is { } hair) g.DrawPolygon(at.C(Alpha(color, 0.16f + 0.14f * light)), dp * s, To(hair));
-            g.FillQuads(at.C(Alpha(color, 0.26f + 0.2f * light)), [.. To(dial.Fine)]);
-            g.FillQuads(at.C(Alpha(color, 0.55f + 0.35f * light)), [.. To(dial.Coarse)]);
+            g.FillQuads(at.C(Alpha(color, 0.12f + 0.1f * light)), [.. To(dial.Fine)]);
+            g.FillQuads(at.C(Alpha(color, 0.30f + 0.2f * light)), [.. To(dial.Coarse)]);
         }
         Over(at, geo, rim, k, lit, light, held, run, k1);
     }
@@ -218,7 +217,7 @@ internal static class LookDrawing
     {
         float along = geo.Facing.X == 0f ? geo.H : geo.W;
         at.G.FillRadial(edge, at.Q(-geo.Facing.X * along * 0.62f, -geo.Facing.Y * along * 0.62f), along * 1.14f * at.Scale,
-            at.C(With(lit, 0.10f * light)), at.C(With(lit, 0.34f * light)), at.C(With(lit, 0.80f * light)), 0.30f, 0.62f);
+            at.C(With(lit, 0.16f * light)), at.C(With(lit, 0.32f * light)), at.C(With(lit, 0.56f * light)), 0.30f, 0.65f);
     }
 
     /// <summary>The effects within the edge, under the outline: they run on after a short tap.</summary>
@@ -329,7 +328,7 @@ internal static class LookDrawing
             }
             case LookFill.Deep:
                 g.FillRadial(edge, at.Q(-geo.Facing.X * geo.Short * 0.12f, -geo.Facing.Y * geo.Short * 0.12f), Math.Max(geo.W, geo.H) * 0.6f * at.Scale,
-                    at.C(With(DeepDark, a)), at.C(With(Mix(DeepDark, c.Main, 0.05f), a)), at.C(With(Mix(DeepDark, c.Main, 0.19f), a)), 0f, 0.6f);
+                    at.C(With(DeepDark, a)), at.C(With(Mix(DeepDark, c.Main, 0.015f), a)), at.C(With(Mix(DeepDark, c.Main, 0.06f), a)), 0f, 0.6f);
                 break;
             case LookFill.Scanlines or LookFill.Hatch or LookFill.Dots:
                 g.FillPolygon(at.C(With(c.Main, a * UnderPattern)), edge);
@@ -435,33 +434,24 @@ internal static class LookDrawing
     }
 
     /// <summary>
-    /// A Deep stick's shapes, pushed straight up (pad pixels from the stick's middle, or the hub's): a hub with a small
-    /// reticle and a pointer, and the slot of the ring that lights up on the side it is pushed to.
+    /// A Deep stick's shapes, pushed straight up (pad pixels from the stick's middle, or the hub's): a hub with a
+    /// pointer, and the slot of the ring that lights up on the side it is pushed to.
     /// </summary>
     internal sealed class DeepStick
     {
         /// <summary>The hub's radius of the stick's, and the degrees of ring a push lights.</summary>
         private const float HubSize = 0.4f, SlotDegrees = 62f;
-        private const int ArcSteps = 10, HubPoints = 48;
+        private const int ArcSteps = 10;
 
         public readonly float R, Hub;
-        public readonly PointF[] Rim, Ring, Slot, Pointer;
-        /// <summary>The reticle's four marks, as quads.</summary>
-        public readonly PointF[] Marks = new PointF[16];
+        public readonly PointF[] Rim, Slot, Pointer;
 
         public DeepStick(float size, float dp)
         {
             R = Math.Max(size, 0.01f) / 2;
             Hub = R * HubSize;
             Rim = LookGeometry.Shape(TouchShape.Circle, 0, 0f, 2 * Hub, 2 * Hub);
-            Ring = LookGeometry.Shape(TouchShape.Circle, 0, 0f, 2 * (Hub - 4 * dp), 2 * (Hub - 4 * dp));
             Pointer = [new(0, -Hub - 1.5f * dp), new(4 * dp, -Hub + 5 * dp), new(-4 * dp, -Hub + 5 * dp)];
-            for (int i = 0; i < 4; i++)
-            {
-                var (sin, cos) = i switch { 0 => (0f, 1f), 1 => (1f, 0f), 2 => (0f, -1f), _ => (-1f, 0f) };
-                ReadOnlySpan<(float X, float Y)> mark = [(-dp / 2, -Hub + 4 * dp), (dp / 2, -Hub + 4 * dp), (dp / 2, -Hub + 9 * dp), (-dp / 2, -Hub + 9 * dp)];
-                for (int j = 0; j < 4; j++) Marks[4 * i + j] = new PointF(mark[j].X * cos - mark[j].Y * sin, mark[j].X * sin + mark[j].Y * cos);
-            }
 
             // The slot at the top of the ring (the phone's WheelPainter.segmentPath): even gaps beside it, its outer corners cut.
             float inner = Hub + 6 * dp, outer = Math.Max(R - 7 * dp, inner + 0.01f), gap = 4 * dp, corner = Math.Min(5 * dp, (outer - inner) / 2);
@@ -494,15 +484,12 @@ internal static class LookDrawing
         if (pushed)
         {
             var slot = Turned(at, stick.Slot, sin, cos);
-            g.FillRadial(slot, at.Q(0, 0), stick.R * s, at.C(With(c.Hub, 0.06f * push)), at.C(With(c.Hub, 0.34f * push)), at.C(With(c.Hub, 0.62f * push)), 0.4f, 0.7f);
-            g.DrawPolygon(at.C(With(bright, push)), 1.5f * dp * s, slot);
+            g.FillRadial(slot, at.Q(0, 0), stick.R * s, at.C(With(c.Hub, 0.06f * push)), at.C(With(c.Hub, 0.24f * push)), at.C(With(c.Hub, 0.42f * push)), 0.4f, 0.7f);
         }
         var hub = at.Moved(x * 0.6f * stick.R, y * 0.6f * stick.R);
         var rim = hub.To(stick.Rim);
-        g.FillRadial(rim, hub.Q(0, 0), stick.Hub * s, at.C(DeepDark), at.C(Mix(DeepDark, With(c.Hub, 1f), 0.08f)), at.C(Mix(DeepDark, With(c.Hub, 1f), 0.3f)), 0f, 0.7f);
-        g.DrawPolygon(at.C(pushed ? bright : Alpha(c.Hub, 0.7f)), 1.25f * dp * s, rim);
-        g.DrawPolygon(at.C(Alpha(c.Hub, 0.22f)), dp * s, hub.To(stick.Ring));
-        g.FillQuads(at.C(Alpha(c.Hub, 0.6f)), [.. hub.To(stick.Marks)]);
+        g.FillRadial(rim, hub.Q(0, 0), stick.Hub * s, at.C(DeepDark), at.C(Mix(DeepDark, With(c.Hub, 1f), 0.07f)), at.C(Mix(DeepDark, With(c.Hub, 1f), 0.14f)), 0f, 0.5f);
+        g.DrawPolygon(at.C(pushed ? bright : Alpha(c.Hub, 0.5f)), 1.25f * dp * s, rim);
         if (pushed) g.FillPolygon(at.C(bright), Turned(hub, stick.Pointer, sin, cos));
     }
 

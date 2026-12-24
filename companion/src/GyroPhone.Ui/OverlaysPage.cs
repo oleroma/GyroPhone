@@ -1379,6 +1379,7 @@ internal sealed class OverlaysPage : Page
                 {
                     Width = 34,
                     Height = 22,
+                    CornerRadius = new CornerRadius(6),
                     BorderThickness = new Thickness(1),
                     Margin = new Thickness(0, 0, 10, 0),
                 };

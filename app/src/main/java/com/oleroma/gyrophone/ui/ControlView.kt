@@ -286,7 +286,7 @@ private fun StickKnob(shown: ShownLook, state: ControlState, knob: () -> Offset,
 }
 
 /**
- * A stick in the Dial look: a hub with a small reticle, and while it is pushed the slot of the ring on
+ * A stick in the Dial look: a hub, and while it is pushed the slot of the ring on
  * that side lit as an action wheel's is, with a pointer on the hub.
  */
 @Composable

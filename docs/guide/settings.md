@@ -33,7 +33,7 @@ Pages that belong to a workspace add a few things:
 1. The workspace's actions, always on top: **Rename**, **Duplicate**, **Delete** and **Copy mappings from…** (both only with more than one workspace; Copy brings in another workspace's mappings, with its buttons or onto yours by name), and **Export** (save this workspace to a file to share or keep).
 2. **Layers**: pick **Base** or one of this workspace's layers. A layer's page shows only what a layer may change, and its values apply while that layer is in use.
 3. Category tabs, as above.
-4. A setting this level sets itself is highlighted, with **↺ Reset** to follow the level above again. **↺ Reset all to Defaults** above the card does that for every setting on the page (it asks first).
+4. A setting this level sets itself is highlighted, with **↺ Reset** to follow the level above again. **↺ Reset all to Defaults** above the card does that for every setting on the page, the colour, backdrop and look included (it asks first).
 5. The pink line lists the levels below that set their own value, such as a layer or a button ("1 own: Aim Ratchet enables"). When it lists more than a few, tap it to see them all; **Reset children** makes them all follow this value again (it asks first).
 
 ## Who follows whom
@@ -148,7 +148,7 @@ How the empty space of the pad (and every button that swipes) moves the mouse an
 ### Buttons (Base only)
 
 - **Colour**: the whole app and pad turn this colour while you're in this workspace, so you see at once which one you're in. Not set, it follows the Defaults, then **Colour** on the App page. **+** opens a picker for any colour.
-- **Backdrop** (on): soft light and rings behind the controls.
+- **Backdrop** (on): soft light behind the controls, and shade under the sticks and wheels.
 - **Control opacity** (100 %): how see-through the workspace's buttons and sticks are.
 - **The look** of every button and stick here (Dial until you pick another). Tap a ready look, or change parts of it in the tabs below: the same as a control's [Style page](#style). Set it in the Defaults to change every workspace that has no look of its own.
 
@@ -247,7 +247,7 @@ The [quick start](quick-start.md#6-choose-what-a-button-does) shows the mapping 
 
 Elsewhere in the editor:
 
-- **Pictures**: the switch above the library changes it from **List** to a **Keyboard**, **Controller** or **Mouse** you tap on. Tap to add to the picked card, tap a lit one to remove it, hold one to drag it. A filled corner means something else in this workspace sends it. **Easy to miss:** on the keyboard, tap Ctrl and then C to add Ctrl + C.
+- **Pictures**: the switch above the library changes it from **List** to a **Keyboard**, **Controller** or **Mouse** you tap on. Tap to add to the picked card, tap a lit one to remove it, hold one to drag it. A dot means something else in this workspace sends it. **Easy to miss:** on the keyboard, tap Ctrl and then C to add Ctrl + C.
 - **Adds as**: whether what you tap next fires On touch, on a Tap, a Long press, a Double tap or on Release.
 - **Try it**: a live copy of the control with a timeline of the last 3 seconds. Nothing reaches the PC.
 - **Layers**: **+ Layer** adds one (up to 9). A **Layer** chip (Layers tab) **switches** to it, lays it **over** Base, or uses it only **while held**. **Layer back** returns to the one before. **Easy to miss:** hold a layer chip to rename or delete it.

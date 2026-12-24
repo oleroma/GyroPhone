@@ -125,7 +125,7 @@ internal sealed class PerformancePage : Page
         gb.Children.Add(_diag);
         _keep = new SliderRow("Keep", HostSettings.MinKeepMinutes, DebugTrace.MaxKeepMinutes, 1, v => $"{v:0} min", v => app.SetDiagnosticsMinutes((int)v));
         gb.Children.Add(_keep.View);
-        var recordTitle = Parts.Text("Record", "Caps");
+        var recordTitle = Parts.Text("Record", "CardTitle");
         recordTitle.Margin = new Thickness(0, 10, 0, 0);
         gb.Children.Add(recordTitle);
         gb.Children.Add(Parts.Text("The link, the phone's numbers and each press are always recorded. Every second of a record is the same whole second " +
@@ -151,7 +151,7 @@ internal sealed class PerformancePage : Page
         gb.Children.Add(_diagSub);
 
         // A/B test: one thing switched back and forth in the same session, each phase marked in the log
-        var abTitle = Parts.Text("A/B test", "Caps");
+        var abTitle = Parts.Text("A/B test", "CardTitle");
         abTitle.Margin = new Thickness(0, 14, 0, 0);
         gb.Children.Add(abTitle);
         gb.Children.Add(Parts.Text("Switches one thing back and forth every few minutes while you play, and marks each switch in the log, " +

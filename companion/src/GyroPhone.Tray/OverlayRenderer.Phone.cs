@@ -295,7 +295,7 @@ internal static partial class OverlayRenderer
         {
             /// <summary>The pad's label size and the smallest it shrinks to (sp, at the usual font size), and its text colour on a styled control.</summary>
             private const float LabelSp = 14f, MinLabelSp = 7f;
-            private static readonly Color StyledText = Color.FromArgb(0xE2, 0xE8, 0xED);
+            private static readonly Color StyledText = Color.FromArgb(0xDD, 0xE1, 0xE5);
             private static readonly OverlaySettings DefaultColors = new() { Kind = OverlayKind.Phone };
 
             private readonly PhonePicture p;

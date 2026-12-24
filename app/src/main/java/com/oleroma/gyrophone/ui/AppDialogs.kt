@@ -3,8 +3,6 @@ package com.oleroma.gyrophone.ui
 import android.app.Activity
 import android.view.View
 import android.view.Window
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,6 +117,6 @@ internal fun AlertDialog(
 private val DIALOG_MIN = 280.dp
 private val DIALOG_MAX = 560.dp
 
-/** What floats over a page: raised, with a stronger edge, two corners cut. */
+/** What floats over a page: raised, with a stronger edge. */
 internal fun Modifier.dialogPanel(): Modifier =
     clip(GpShape.dialog).gpPanelGlass(20.dp, solid = true)

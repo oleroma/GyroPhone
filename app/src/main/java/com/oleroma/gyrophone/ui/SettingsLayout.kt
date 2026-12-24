@@ -7,9 +7,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.background
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.layout.Box

@@ -67,7 +67,7 @@ public sealed class PairWindow : Window
         qrRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _qr = new Image { Width = 196, Height = 196, Stretch = Stretch.Uniform };
         RenderOptions.SetBitmapScalingMode(_qr, BitmapScalingMode.NearestNeighbor);
-        var qrFrame = new Border { Background = Brushes.White, Padding = new Thickness(10), Child = _qr, Margin = new Thickness(0, 0, 20, 0) };
+        var qrFrame = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(10), Padding = new Thickness(10), Child = _qr, Margin = new Thickness(0, 0, 20, 0) };
         qrRow.Children.Add(qrFrame);
         var steps = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         steps.Children.Add(Parts.Text("Scan with the phone", "H2"));
@@ -97,16 +97,16 @@ public sealed class PairWindow : Window
         _question = Parts.Text("", "H1");
         prompt.Children.Add(_question);
         var (codeBox, pb) = Parts.Card();
-        pb.Children.Add(Parts.Text("Code on this PC", "Caps"));
+        pb.Children.Add(Parts.Text("Code on this PC", "Tag"));
         _code = new TextBlock
         {
             FontFamily = (FontFamily)FindResource("MonoFont"),
             FontSize = 44,
-            FontWeight = FontWeights.Bold,
+            FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 8, 0, 8),
         };
-        _code.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+        _code.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         pb.Children.Add(_code);
         pb.Children.Add(Parts.Text("Allow only if the phone shows exactly the same code, then tap Confirm on the phone.", "Hint"));
         var allow = Parts.Button("Allow", () => Answer(true), "Accent");
@@ -140,7 +140,7 @@ public sealed class PairWindow : Window
         bottom.Children.Add(_reopen);
         root.Children.Add(bottom);
 
-        Content = DialBackdrop.Behind(root);
+        Content = root;
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _timer.Tick += (_, _) => RefreshNow();
@@ -158,15 +158,14 @@ public sealed class PairWindow : Window
         var g = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var badge = new CutBorder { Width = 22, Height = 22, Cut = 5, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
-        badge.SetResourceReference(CutBorder.BorderBrushProperty, "GlassEdgeBrush");
-        badge.SetResourceReference(CutBorder.BackgroundProperty, "GlassRestBrush");
+        var badge = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+        badge.SetResourceReference(Border.BackgroundProperty, "RestBrush");
         var num = Parts.Text(n);
         num.FontSize = 12;
         num.FontWeight = FontWeights.SemiBold;
         num.HorizontalAlignment = HorizontalAlignment.Center;
         num.VerticalAlignment = VerticalAlignment.Center;
-        num.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+        num.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
         badge.Child = num;
         g.Children.Add(badge);
         var t = Parts.Text(text);

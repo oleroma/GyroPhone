@@ -96,7 +96,7 @@ public sealed class OverlayDrawingTests
     public void APressEffectRunsOnce(PressEffect effect)
     {
         var (scene, settings) = Scene.All["phone-looks"]();
-        scene.Layout = scene.Layout! with { Controls = [new(OverlayControlKind.Button, false, 0.5f, 0.5f, 0.1f, 0.2f, 1f, "A") { Skin = new(TouchShape.Chamfer, 0, new() { Press = effect, PressMs = 200 }) }] };
+        scene.Layout = scene.Layout! with { Controls = [new(OverlayControlKind.Button, false, 0.5f, 0.5f, 0.1f, 0.2f, 1f, "A") { Skin = new(effect == PressEffect.Arc ? TouchShape.Circle : TouchShape.Chamfer, 0, new() { Press = effect, PressMs = 200 }) }] };
         var seen = new List<string>();
         foreach (int at in (ReadOnlySpan<int>)[0, 100, 150, 200, 300, 1000])
         {
@@ -110,6 +110,19 @@ public sealed class OverlayDrawingTests
         }
         Assert.True(seen.Distinct().Count() >= 4); // a Pulse starts as it ends: with no ring
         Assert.Equal(seen[4], seen[5]);
+    }
+
+    /// <summary>Only a round control and a wheel's slot have the Arc's bow, and only a large round one the Dial's scale.</summary>
+    [Theory]
+    [InlineData(TouchShape.Circle, 200f, true, true)]
+    [InlineData(TouchShape.Circle, 60f, true, false)]
+    [InlineData(TouchShape.Segment, 200f, true, false)]
+    [InlineData(TouchShape.Square, 200f, false, false)]
+    public void DialPartsStandOnlyWhereTheyShow(TouchShape shape, float size, bool bow, bool scale)
+    {
+        var dial = new LookGeometry(shape, 0, new() { Outline = LookOutline.Dial, Press = PressEffect.Arc }, size, size, 1f).Dial;
+        Assert.Equal(bow, dial != null);
+        Assert.Equal(scale, dial is { Fine.Count: > 0, Coarse.Count: > 0 });
     }
 
     /// <summary>A layout with sizes no pad has (nothing wide, huge, a hundredth of a pixel to the dp) still draws, soon.</summary>
@@ -342,7 +355,7 @@ internal static class Scene
     /// <summary>The phone's built-in look (ButtonLook.BUILT_IN).</summary>
     private static readonly OverlayLook DialLook = new()
     {
-        Fill = LookFill.Deep, Outline = LookOutline.Dial, OutlineWidth = 1f, Rounding = 0.12f, Press = PressEffect.Arc, PressMs = 200, PressGlow = 0.35f, Slider = SliderFill.Gauge,
+        Fill = LookFill.Deep, Outline = LookOutline.Dial, OutlineWidth = 1f, Rounding = 0.3f, Press = PressEffect.Arc, PressMs = 200, PressGlow = 0.1f, Slider = SliderFill.Gauge,
     };
 
     /// <summary>The phone's Dial controller (BuiltinProfiles.dialWorkspace) on an 860 × 390 dp pad: at rest, or LT, A, → and both sticks held.</summary>
@@ -368,10 +381,10 @@ internal static class Scene
         Add("RS", 0.63f, 0.70f, 0.32f, 0.32f, TouchShape.Circle, kind: OverlayControlKind.Stick);
         Wheel("↑→↓←", 0.37f, 0.70f, 0.175f);
         Wheel("YBAX", 0.855f, 0.55f, 0.25f);
-        Add("LT", 0.075f, 0.24f, 0.20f, 0.10f, TouchShape.Slant);
-        Add("LB", 0.185f, 0.24f, 0.20f, 0.10f, TouchShape.Slant);
-        Add("RB", 0.815f, 0.21f, 0.20f, 0.10f, TouchShape.Slant);
-        Add("RT", 0.925f, 0.21f, 0.20f, 0.10f, TouchShape.Slant);
+        Add("LT", 0.075f, 0.24f, 0.20f, 0.10f, TouchShape.Square);
+        Add("LB", 0.185f, 0.24f, 0.20f, 0.10f, TouchShape.Square);
+        Add("RB", 0.815f, 0.21f, 0.20f, 0.10f, TouchShape.Square);
+        Add("RT", 0.925f, 0.21f, 0.20f, 0.10f, TouchShape.Square);
         Add("View", 0.44f, 0.13f, 0.12f, 0.12f, TouchShape.Circle);
         Add("Menu", 0.56f, 0.13f, 0.12f, 0.12f, TouchShape.Circle);
         Add("Gyro", 0.50f, 0.36f, 0.18f, 0.18f, TouchShape.Circle);

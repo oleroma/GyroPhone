@@ -281,7 +281,7 @@ private fun PicturePage(
     }
 }
 
-/** One key or button of a drawing: dim where the action can't take it, lit when it has it, bracketed while [held] for a combo. */
+/** One key or button of a drawing: dim where the action can't take it, lit when it has it, with an accent edge while [held] for a combo. */
 @Composable
 private fun PictureKey(
     spot: DrawnAction,

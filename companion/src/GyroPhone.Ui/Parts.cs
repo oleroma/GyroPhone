@@ -1,5 +1,4 @@
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -19,69 +18,14 @@ internal static class Parts
     public static TextBlock Text(string text, string? style = null, double? size = null)
     {
         var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
-        if (style is "Caps" or "PageTitle")
-        {
-            t.Text = Spaced(text, style == "PageTitle" ? WideGap : Gap);
-            AutomationProperties.SetName(t, text); // a screen reader would spell the spaced letters out
-        }
         if (style != null) t.Style = Style(style);
         else t.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
         if (size is { } s) t.FontSize = s;
         return t;
     }
 
-    /// <summary>Between the letters of a tag, and of a page's name: hair spaces.</summary>
-    private const string Gap = "\u200A", WideGap = "\u200A\u200A\u200A";
-
-    /// <summary>Capitals with a <paramref name="gap"/> after each letter: WPF has no letter spacing.</summary>
-    private static string Spaced(string text, string gap = Gap) =>
-        string.Join(gap, text.ToUpperInvariant().ToCharArray()).Replace($"{gap} {gap}", $" {gap} ", StringComparison.Ordinal);
-
-    /// <summary>Shows <paramref name="text"/> in a tag made with the style Caps.</summary>
-    public static void SetTag(TextBlock tag, string text)
-    {
-        var spaced = Spaced(text);
-        if (tag.Text == spaced) return;
-        tag.Text = spaced;
-        AutomationProperties.SetName(tag, text);
-    }
-
-    /// <summary>A page's name, over a line that goes out toward its end.</summary>
-    public static StackPanel PageTitle(string name)
-    {
-        var line = Rule();
-        line.Margin = new Thickness(0, 10, 0, 0);
-        var title = Column(Text(name, "PageTitle"), line);
-        title.Margin = new Thickness(0, 0, 0, 18);
-        return title;
-    }
-
-    private static Border Rule()
-    {
-        var line = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center };
-        line.SetResourceReference(Border.BackgroundProperty, "RuleBrush");
-        return line;
-    }
-
-    /// <summary>An accent tick, <paramref name="text"/>, and a line that goes out toward the end.</summary>
-    private static Grid Heading(TextBlock text, double tickHeight, Thickness margin)
-    {
-        var g = new Grid { Margin = margin };
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var tick = new Border { Width = 2, Height = tickHeight, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        tick.SetResourceReference(Border.BackgroundProperty, "AccentBrush");
-        g.Children.Add(tick);
-        text.Margin = new Thickness(0, 0, 10, 0);
-        text.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(text, 1);
-        g.Children.Add(text);
-        var line = Rule();
-        Grid.SetColumn(line, 2);
-        g.Children.Add(line);
-        return g;
-    }
+    /// <summary>A page's name.</summary>
+    public static TextBlock PageTitle(string name) => Text(name, "PageTitle");
 
     public static TextBlock Glyph(string glyph, string brush = "TextBrush", double size = 16)
     {
@@ -90,17 +34,12 @@ internal static class Parts
         return t;
     }
 
-    /// <summary>A card with an optional title in spaced capitals; returns the card and the panel its rows go into.</summary>
+    /// <summary>A card with an optional title; returns the card and the panel its rows go into.</summary>
     public static (Border Card, StackPanel Body) Card(string? title = null)
     {
         var body = new StackPanel();
-        if (title != null)
-        {
-            var name = Text(title, "Caps");
-            name.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            body.Children.Add(Heading(name, 10, new Thickness(0, 0, 0, 10)));
-        }
-        var card = new HudPanel { Style = Style("Card"), Child = body };
+        if (title != null) body.Children.Add(Text(title, "CardTitle"));
+        var card = new Border { Style = Style("Card"), Child = body };
         return (card, body);
     }
 
@@ -570,7 +509,7 @@ internal sealed class ButtonPick
         DockPanel.SetDock(top, Dock.Top);
         dock.Children.Add(top);
         dock.Children.Add(scroll);
-        w.Content = DialBackdrop.Behind(dock);
+        w.Content = dock;
         w.ShowDialog();
     }
 }

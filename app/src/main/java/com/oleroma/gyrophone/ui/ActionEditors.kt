@@ -3,7 +3,6 @@ package com.oleroma.gyrophone.ui
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -115,28 +114,12 @@ internal fun ActionDraftDialog(
 
 // ---- The drawn parts they share ----
 
-private val CUT = 7.dp
+private val PLATE_CORNER = 10.dp
 
-/** A readout's frame: a hairline with one cut corner, brackets at the others and a dim fill. */
-internal fun Modifier.hudFrame(line: Color, fill: Color = Color.Transparent): Modifier = drawBehind {
-    val cut = CUT.toPx()
-    val w = size.width
-    val h = size.height
-    val shape = Path().apply {
-        moveTo(0f, 0f); lineTo(w - cut, 0f); lineTo(w, cut); lineTo(w, h); lineTo(0f, h); close()
-    }
-    drawPath(shape, fill)
-    drawPath(shape, line.copy(alpha = line.alpha * 0.35f), style = Stroke(1.dp.toPx()))
-    val b = 1.5.dp.toPx()
-    fun corner(x: Float, y: Float, dx: Float, dy: Float) {
-        drawLine(line, Offset(x, y), Offset(x + dx * cut, y), b)
-        drawLine(line, Offset(x, y), Offset(x, y + dy * cut), b)
-    }
-    corner(0f, 0f, 1f, 1f); corner(0f, h, 1f, -1f); corner(w, h, -1f, -1f)
-    drawLine(line, Offset(w - cut, 0f), Offset(w, cut), b)
-}
+/** A readout's plate: rounded, in [fill], with a faint edge in [line]. */
+internal fun Modifier.hudFrame(line: Color, fill: Color = Color.Transparent): Modifier = paneBox(fill, line.copy(alpha = line.alpha * 0.22f), PLATE_CORNER)
 
-/** A small spaced caption. */
+/** A small caption. */
 @Composable
 internal fun HudTag(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) = Text(
     text, modifier, color = color, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.2.sp, fontWeight = FontWeight.Medium, maxLines = 1,
@@ -339,18 +322,16 @@ private fun TextOptions(t: OutputTarget.TypeText, onChange: (OutputTarget) -> Un
 
 private fun spaced(chars: String) = chars.toList().joinToString(" ")
 
-/** A tappable cell of a sequence's editor: an outlined cut-corner box around [text]. */
+/** A tappable cell of a sequence's editor: an outlined box around [text]. */
 @Composable
 internal fun HudCell(text: String, modifier: Modifier = Modifier, on: Boolean = false, error: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val c = if (error) colors.error else if (on) colors.primary else colors.onSurfaceVariant
+    val c = colors.error
     Box(
         modifier
             .heightIn(min = 40.dp)
-            .background(if (on) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .drawBehind {
-                drawRect(c.copy(alpha = if (on || error) 0.9f else 0.35f), style = Stroke(1.dp.toPx()))
-            }
+            .gpGlass(GpShape.chip, on || error, accent = c.takeIf { error })
+            .clip(GpShape.chip)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,

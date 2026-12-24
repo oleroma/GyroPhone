@@ -10,7 +10,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
@@ -77,13 +76,6 @@ internal fun Modifier.gpPage(): Modifier = drawWithCache {
         drawRect(GpColor.bg)
         drawRect(light)
     }
-}
-
-/** A small hub, as a stick's or a wheel's: a ring round dark glass, [lit] with a bright core. */
-internal fun DrawScope.hub(at: Offset, r: Float, c: Color, lit: Boolean = true) {
-    drawCircle(GpColor.glass, r, at)
-    drawCircle(c, r, at, style = Stroke(1.5.dp.toPx()))
-    if (lit) drawCircle(lerp(c, Color.White, 0.35f), r * 0.36f, at)
 }
 
 /** A bar along the top of a page, a hairline under it. */

@@ -92,7 +92,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -106,6 +105,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -3737,22 +3738,19 @@ private fun LibraryChip(
             .gpGlass(CHIP_SHAPE, lit)
             .clip(CHIP_SHAPE)
             .clickable(enabled = enabled, onClick = onClick)
+            .semantics { if (mapped) stateDescription = "Mapped" }
             .heightIn(min = 36.dp)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Mapped already: its mark gives way to a tick, so the chip keeps its width.
-        when {
-            mapped -> GpIcon(GpIcons.Check, size = 14.dp, tint = mark, label = "Mapped")
-            level != null -> PresetIcon(level, mark, Modifier.size(14.dp))
-        }
+        if (level != null) PresetIcon(level, mark, Modifier.size(14.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
     }
 }
 
 /**
- * A preset level's icon: a chip (a small cut box), a card (a panel holding a chip), a whole button (a
+ * A preset level's icon: a chip (a small box), a card (a panel holding a chip), a whole button (a
  * round button with a card in it).
  */
 @Composable

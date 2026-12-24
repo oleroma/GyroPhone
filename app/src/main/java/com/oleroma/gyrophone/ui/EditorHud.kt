@@ -11,17 +11,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -36,14 +34,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /*
- * The mapping editor's drawn parts share one look: hairlines, dim fills, two cut corners, corner brackets and
- * small spaced capitals, in the theme's own colours.
+ * The mapping editor's drawn parts share one look: quiet panes with round corners and small captions, with
+ * colour and an edge only on what is picked, in the theme's own colours.
  */
 
 /** The lines' thickness. */
 internal val EDITOR_LINE = 1.dp
 
-/** Small spaced capitals: what a part is called, never something to read. */
+/** A small caption: what a part is called, never something to read. */
 internal val EDITOR_TAG = TextStyle(fontSize = 11.sp, letterSpacing = 0.2.sp, fontWeight = FontWeight.Medium, lineHeight = 12.sp)
 
 /** The outline of a part [size] large at [at], its corners round by [corner]. */
@@ -61,7 +59,7 @@ internal fun DrawScope.paneBox(fill: Color, line: Color, corner: Dp, width: Dp =
 
 internal fun Modifier.paneBox(fill: Color, line: Color, cut: Dp = 6.dp): Modifier = drawBehind { paneBox(fill, line, cut) }
 
-/** A name in small spaced capitals ([EDITOR_TAG]). */
+/** A name as a small caption ([EDITOR_TAG]). */
 @Composable
 internal fun EditorTag(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(text, modifier, color = color, style = EDITOR_TAG, maxLines = 1, softWrap = false)
@@ -84,6 +82,7 @@ internal fun EditorSegment(
         modifier
             .height(height)
             .then(if (chosen) Modifier.gpGlass(GpShape.chip, true, touchBox = 40.dp) else Modifier)
+            .clip(GpShape.chip)
             .clickable(onClick = onClick)
             .semantics { role = Role.Tab; selected = chosen }
             .padding(horizontal = 6.dp),

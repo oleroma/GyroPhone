@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using GyroPhone.Protocol;
 
 namespace GyroPhone.Ui;
@@ -14,8 +15,8 @@ namespace GyroPhone.Ui;
 /// </summary>
 internal sealed class HomePage : Page
 {
-    private const double BigNumber = 26;
-    private const double MarkSize = 12;
+    private const double BigNumber = 32;
+    private const double MarkSize = 8;
     /// <summary>The ends of the readings' scales, and from where each is a warning.</summary>
     private const double SlowScaleMs = 40, SlowWarnMs = 25, LossScalePct = 5, LossWarnPct = 1, JitterScaleMs = 10, JitterWarnMs = 5;
 
@@ -23,13 +24,13 @@ internal sealed class HomePage : Page
     private readonly StackPanel _root = new();
     private readonly StackPanel _problems = new();
     private string _problemsKey = "\0";
-    private readonly Hub _mark;
+    private readonly Ellipse _mark;
     private readonly TextBlock _state, _name, _next, _delay;
     private readonly Grid _delayBox;
     private readonly DelayDial _dial = new();
     private readonly Button _pair, _pairFirst, _check, _resume;
     private readonly Node _phoneNode, _linkNode, _inputNode, _outputNode;
-    private readonly HudPanel _readings;
+    private readonly Border _readings;
     private readonly Reading _slow, _loss, _jitter, _rate;
     private readonly TextBlock _padSub, _pcSub;
     private readonly Seg<OutputMode> _output;
@@ -50,8 +51,8 @@ internal sealed class HomePage : Page
         var (hero, hb) = Parts.Card();
         hero.Padding = new Thickness(20, 18, 20, 18);
         var top = Columns(new GridLength(1, GridUnitType.Star), GridLength.Auto);
-        _mark = new Hub { Width = MarkSize, Height = MarkSize, Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
-        _state = Parts.Text("", "Caps");
+        _mark = new Ellipse { Width = MarkSize, Height = MarkSize, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+        _state = Parts.Text("", "Tag");
         _state.Margin = default;
         var stateRow = new StackPanel { Orientation = Orientation.Horizontal };
         stateRow.Children.Add(_mark);
@@ -74,15 +75,17 @@ internal sealed class HomePage : Page
         unit.HorizontalAlignment = HorizontalAlignment.Center;
         var number = Parts.Column(_delay, unit);
         number.VerticalAlignment = VerticalAlignment.Center;
-        var delayTag = Parts.Text("Delay", "Caps");
+        var delayTag = Parts.Text("Delay", "Tag");
         delayTag.HorizontalAlignment = HorizontalAlignment.Center;
-        delayTag.VerticalAlignment = VerticalAlignment.Bottom; // in the dial's open end
+        delayTag.VerticalAlignment = VerticalAlignment.Bottom; // in the dial's open end, between the scale's ends
         delayTag.Margin = default;
         _delayBox = new Grid { Margin = new Thickness(24, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
         _delayBox.Children.Add(_dial);
         _delayBox.Children.Add(number);
         _delayBox.Children.Add(delayTag);
-        _delayBox.ToolTip = "From the phone sending to this PC receiving: the middle of the last packets, on a dial up to 20 ms. The fine line goes on to the slowest 1%. Its graph is on Performance.";
+        _delayBox.Children.Add(ScaleEnd("0", HorizontalAlignment.Left));
+        _delayBox.Children.Add(ScaleEnd($"{DelayDial.ScaleMs:0}", HorizontalAlignment.Right));
+        _delayBox.ToolTip = "From the phone sending to this PC receiving: the middle of the last packets, on a dial up to 20 ms. Its graph is on Performance.";
         Grid.SetColumn(_delayBox, 1);
         top.Children.Add(_delayBox);
         hb.Children.Add(top);
@@ -106,7 +109,7 @@ internal sealed class HomePage : Page
         _rate = new Reading("Packets", "Received each second, out of what the phone is set to send.");
         var row = new UniformGrid { Rows = 1, Margin = new Thickness(0, 0, -20, 0) };
         foreach (var r in new[] { _slow, _loss, _jitter, _rate }) row.Children.Add(r.View);
-        _readings = new HudPanel { Style = Parts.Style("Card"), Child = row };
+        _readings = new Border { Style = Parts.Style("Card"), Child = row };
         _root.Children.Add(_readings);
 
         // Output and pause
@@ -198,8 +201,8 @@ internal sealed class HomePage : Page
             _ when noneYet => ("Not paired", "FaintBrush", "First pair your phone: press Pair new phone and scan the code with GyroPhone."),
             _ => ("Waiting", "FaintBrush", v.UsbDirect ? $"Open GyroPhone on the phone. USB cable: {v.UsbDirectText}" : "Open GyroPhone on the phone, on the same Wi‑Fi: it connects by itself."),
         };
-        Parts.SetTag(_state, state);
-        Light(_mark, brush);
+        _state.Text = state;
+        _mark.SetResourceReference(Shape.FillProperty, brush);
         _name.Text = s.Connected ? s.PhoneName ?? "Phone" : "No phone connected";
         _next.Text = next;
         Parts.Show(_resume, s.Paused);
@@ -210,14 +213,19 @@ internal sealed class HomePage : Page
 
         Parts.Show(_delayBox, s.Connected);
         _delay.Text = s.LatP50Us == HostStatus.Unknown ? "–" : $"{s.LatP50Us / 1000.0:0.0}";
-        _dial.Set(s.LatP50Us == HostStatus.Unknown ? null : s.LatP50Us / 1000.0, s.LatP99Us == HostStatus.Unknown ? null : s.LatP99Us / 1000.0);
+        _dial.Set(s.LatP50Us == HostStatus.Unknown ? null : s.LatP50Us / 1000.0);
     }
 
-    /// <summary>Lights a state mark in <paramref name="brush"/>.</summary>
-    private static void Light(Hub mark, string brush)
+    /// <summary>An end of the dial's scale, under that end of its track.</summary>
+    private static TextBlock ScaleEnd(string text, HorizontalAlignment side)
     {
-        mark.SetResourceReference(Hub.RingProperty, brush);
-        mark.SetResourceReference(Hub.CoreProperty, brush);
+        var t = Parts.Text(text, "Tag");
+        t.Width = 40;
+        t.TextAlignment = TextAlignment.Center;
+        t.HorizontalAlignment = side;
+        t.VerticalAlignment = VerticalAlignment.Bottom;
+        t.Margin = new Thickness(8, 0, 8, 0);
+        return t;
     }
 
     private void ShowPath(CompanionView v)
@@ -313,7 +321,7 @@ internal sealed class HomePage : Page
     /// <summary>One part of the signal path: a mark on the line, its name, its state; a click opens its page.</summary>
     private sealed class Node
     {
-        private readonly Hub _dot = new() { Width = MarkSize, Height = MarkSize, HorizontalAlignment = HorizontalAlignment.Left };
+        private readonly Ellipse _dot = new() { Width = MarkSize, Height = MarkSize, HorizontalAlignment = HorizontalAlignment.Left };
         private readonly TextBlock _text = Parts.Text("", null, 13.5), _sub = Parts.Text("", "Sub", 12);
 
         public Button View { get; }
@@ -323,12 +331,12 @@ internal sealed class HomePage : Page
             var line = new Grid { Height = MarkSize, Margin = new Thickness(0, 0, last ? 0 : -18, 8) };
             if (!last)
             {
-                var wire = new Border { Height = 1, Margin = new Thickness(17, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-                wire.SetResourceReference(Border.BackgroundProperty, "RuleBrush");
+                var wire = new Border { Height = 1, Margin = new Thickness(16, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+                wire.SetResourceReference(Border.BackgroundProperty, "LineBrush");
                 line.Children.Add(wire);
             }
             line.Children.Add(_dot);
-            var tag = Parts.Text(name, "Caps");
+            var tag = Parts.Text(name, "Tag");
             tag.Margin = new Thickness(0, 0, 0, 2);
             _text.FontWeight = FontWeights.SemiBold;
             _sub.Margin = default;
@@ -342,7 +350,7 @@ internal sealed class HomePage : Page
         {
             _text.Text = text;
             _sub.Text = sub;
-            Light(_dot, brush);
+            _dot.SetResourceReference(Shape.FillProperty, brush);
         }
     }
 
@@ -350,13 +358,13 @@ internal sealed class HomePage : Page
     private sealed class Reading
     {
         private readonly TextBlock _value = Parts.Text("", "Value", 18), _unit = Parts.Text("", "Value", 12);
-        private readonly Gauge _gauge = new() { Margin = new Thickness(0, 6, 0, 0) };
+        private readonly Gauge _gauge = new() { Margin = new Thickness(0, 8, 0, 2) };
 
         public StackPanel View { get; }
 
         public Reading(string name, string tip)
         {
-            var tag = Parts.Text(name, "Caps");
+            var tag = Parts.Text(name, "Tag");
             tag.Margin = new Thickness(0, 0, 0, 2);
             _unit.SetResourceReference(TextBlock.ForegroundProperty, "DimBrush");
             _unit.Margin = new Thickness(5, 0, 0, 2);

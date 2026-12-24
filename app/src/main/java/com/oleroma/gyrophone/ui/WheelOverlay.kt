@@ -204,7 +204,7 @@ internal class WheelPainter(private val mark: WheelMark, val outer: Float, priva
         private const val SMALL_LABEL_SP = 10f
         private val BACKDROP = Color(0xFF05080D)
         private val PANEL = Color(0xFF0C131C)
-        private val LABEL = Color(0xFFC6D2E0)
+        private val LABEL = Color(0xFFC3C9CF)
 
         /** The slot at the top of a ring round (0, 0): [width] degrees less a gap of the same [gap] px all along, its outer corners cut by [cut] px. */
         fun segmentPath(inner: Float, outer: Float, width: Float, gap: Float, cut: Float): Path {

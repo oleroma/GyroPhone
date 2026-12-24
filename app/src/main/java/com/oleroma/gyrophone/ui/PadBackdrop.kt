@@ -6,7 +6,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
@@ -20,9 +19,6 @@ import com.oleroma.gyrophone.core.model.heightRatio
 import com.oleroma.gyrophone.core.model.placeSize
 import com.oleroma.gyrophone.core.model.placeX
 import com.oleroma.gyrophone.core.model.placeY
-import kotlin.math.cos
-import kotlin.math.min
-import kotlin.math.sin
 
 /** A stick or a wheel of slots stands in a shallow well: its middle (px) and its radius. */
 private class Well(val at: Offset, val radius: Float)

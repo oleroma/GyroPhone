@@ -22,9 +22,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /*
- * GP's design tokens (docs/spec/phone-design.md): a precise instrument, calm and dark. One accent,
- * hairlines instead of filled cards, cut or nearly square corners, small spaced caps for tags and
- * monospace digits for values. The parts drawn with them are in GpComponents.kt.
+ * GP's design tokens (docs/spec/phone-design.md): calm and dark, for use. One softened
+ * accent, panes told apart by their shade, even round corners, sentence case throughout and
+ * monospace digits for values. A line or a colour only where it tells something. The parts drawn with them are in GpComponents.kt.
  */
 
 /** GP's colours. Every text colour keeps at least 4.5:1 on every surface step. */
@@ -47,7 +47,7 @@ internal object GpColor {
 
     /** Panel edges and dividers. */
     val hairline = Color(0xFF23282D)
-    /** The edge of something you can press, and corner brackets. */
+    /** The edge of something you can press. */
     val edge = Color(0xFF4A5259)
 
     /** The person's accent colour ([setAccent]) as lines, icons and handles are drawn in it. Read while composing or drawing, it follows a change at once. */
@@ -87,7 +87,8 @@ internal fun accentTones(c: Color): AccentTones {
     while (a.luminance() < MIN_LUMINANCE) {
         val top = maxOf(a.red, a.green, a.blue)
         if (top <= 0f || top >= 0.999f) break
-        val k = minOf(1.08f, 1f / top)
+        // At least one step of the 8 bits a channel has: 8 % of a nearly black one rounds back to itself.
+        val k = minOf(maxOf(1.08f, 1f + 1f / (255f * top)), 1f / top)
         a = Color((a.red * k).coerceAtMost(1f), (a.green * k).coerceAtMost(1f), (a.blue * k).coerceAtMost(1f))
     }
     while (a.luminance() < MIN_LUMINANCE) a = lerp(a, Color.White, 0.08f)

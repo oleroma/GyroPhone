@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -211,7 +212,7 @@ private fun ThemeRow(level: LookLevel, accent: Color) {
                     val s = Size(size.width - 2 * inset, size.height - 2 * inset)
                     drawContext.transform.translate(inset, inset)
                     val action = level.action
-                    ControlPainter(eff, TouchShape.CHAMFER, 0, s, density, action, accent).draw(this, ControlState(null), PressTimes(), 0L)
+                    ControlPainter(eff, TouchShape.SQUARE, 0, s, density, action, accent).draw(this, ControlState(null), PressTimes(), 0L)
                     drawContext.transform.translate(-inset, -inset)
                 }
                 Text(t.label, style = MaterialTheme.typography.labelMedium, color = if (picked) GpColor.accentText else GpColor.textDim)
@@ -368,7 +369,7 @@ internal fun ColourSwatches(title: String, now: Long?, onPick: (Long) -> Unit) {
     )
 }
 
-/** A cut square of [color], or a + for null; framed while [on]. */
+/** A rounded square of [color], or a + for null; framed while [on]. */
 @Composable
 private fun SwatchButton(color: Color?, name: String, on: Boolean, onClick: () -> Unit) {
     Box(
@@ -376,10 +377,10 @@ private fun SwatchButton(color: Color?, name: String, on: Boolean, onClick: () -
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(28.dp)) {
-            val edge = controlPath(TouchShape.CHAMFER, 0, 0f, androidx.compose.ui.geometry.Rect(Offset.Zero, size))
-            if (color != null) drawPath(edge, color)
+            val corner = CornerRadius(8.dp.toPx())
+            if (color != null) drawRoundRect(color, cornerRadius = corner)
             else {
-                drawPath(edge, GpColor.edge, style = Stroke(1.dp.toPx()))
+                drawRoundRect(GpColor.edge, cornerRadius = corner, style = Stroke(1.dp.toPx()))
                 val c = center
                 val r = 5.dp.toPx()
                 drawLine(GpColor.text, c - Offset(r, 0f), c + Offset(r, 0f), 1.5f.dp.toPx())
@@ -387,7 +388,7 @@ private fun SwatchButton(color: Color?, name: String, on: Boolean, onClick: () -
             }
             if (on) {
                 val o = 4.dp.toPx()
-                drawPath(controlPath(TouchShape.CHAMFER, 0, 0f, androidx.compose.ui.geometry.Rect(-o, -o, size.width + o, size.height + o)), GpColor.text, style = Stroke(1.5f.dp.toPx()))
+                drawRoundRect(GpColor.text, Offset(-o, -o), Size(size.width + 2 * o, size.height + 2 * o), CornerRadius(8.dp.toPx() + o), style = Stroke(1.5f.dp.toPx()))
             }
         }
     }
@@ -450,5 +451,5 @@ private const val SAMPLE_WIDE_DP = 120f
 private val SAMPLES = listOf(
     TouchControl("sampleStick", TouchKind.STICK, "L", 0f, 0f),
     TouchControl("sampleRound", TouchKind.BUTTON, "A", 0f, 0f),
-    TouchControl("sampleCut", TouchKind.BUTTON, "RT", 0f, 0f, shape = TouchShape.CHAMFER, aspect = 0.6f),
+    TouchControl("sampleKey", TouchKind.BUTTON, "RT", 0f, 0f, shape = TouchShape.SQUARE, aspect = 0.5f),
 )

@@ -32,7 +32,7 @@ internal sealed class LookGeometry
     /// <summary>A dotted outline's dots.</summary>
     public readonly PointF[] DotsAt = [];
 
-    /// <summary>The Dial outline's scale and the Arc effect's bow, just off the edge; null when the look has neither.</summary>
+    /// <summary>The Dial outline's scale and the Arc effect's bow, just off a round control's or a segment's edge; null when it has neither.</summary>
     public readonly DialParts? Dial;
     /// <summary>Which way the control's far side is: where a turned shape points, up for the others.</summary>
     public readonly PointF Facing;
@@ -61,7 +61,7 @@ internal sealed class LookGeometry
         _rim = new Track(Rim);
         _hollow = shape == TouchShape.Segment;
         Facing = (ShapeOutline.Turns(shape) ? turn & 3 : 0) switch { 1 => new(1, 0), 2 => new(0, 1), 3 => new(-1, 0), _ => new(0, -1) };
-        if (look.Outline == LookOutline.Dial || look.Press == PressEffect.Arc) Dial = new DialParts(this, shape, turn, look.Rounding);
+        if (shape is TouchShape.Circle or TouchShape.Segment && (look.Outline == LookOutline.Dial || look.Press == PressEffect.Arc)) Dial = new DialParts(this, shape, turn, look.Rounding);
 
         var brackets = look.Outline is LookOutline.Brackets or LookOutline.Frame || look.Press == PressEffect.LockOn
             ? Brackets(shape, turn, w - 2 * inset, h - 2 * inset) : [];
@@ -140,31 +140,28 @@ internal sealed class LookGeometry
     }
 
     /// <summary>
-    /// What stands just off the edge (the phone's DialParts): a scale, all round a circle and along the far side of the
-    /// others, and the far side's bow.
+    /// What stands just off the edge (the phone's DialParts): a scale all round a large circle, a stick, and the bow
+    /// past the far side, where a thumb doesn't cover it.
     /// </summary>
     internal sealed class DialParts
     {
-        /// <summary>How far off the edge the bow is (dp); the scale starts just outside it. A smaller control than the other (dp) has no second hairline.</summary>
-        private const float OffDp = 4.5f, InnerFromDp = 44f;
+        /// <summary>How far off the edge the bow is (dp); the scale starts just outside it, on a circle at least the other (dp) wide: on every button it would be noise.</summary>
+        private const float OffDp = 4.5f, ScaleFromDp = 96f;
         private const int Samples = 240, MaxTicks = 400;
 
         private readonly Track _off;
         /// <summary>The far side's middle along the outline, and how far the bow reaches each way.</summary>
         private readonly float _far, _reach;
 
-        /// <summary>Quads of the scale's marks: the short ones, and every fourth.</summary>
+        /// <summary>Quads of the scale's marks, the short ones and every fourth; empty without a scale.</summary>
         public readonly List<PointF> Fine = [], Coarse = [];
         /// <summary>The whole bow.</summary>
         public readonly PointF[] Arc;
-        /// <summary>The second hairline inside the edge.</summary>
-        public readonly PointF[]? Inner;
 
         public DialParts(LookGeometry geo, TouchShape shape, int turn, float rounding)
         {
             float dp = geo.Dp, w = geo.W, h = geo.H;
             _off = new Track(Shape(shape, turn, rounding, w + 2 * OffDp * dp, h + 2 * OffDp * dp));
-            if (geo.Short >= InnerFromDp * dp) Inner = Shape(shape, turn, rounding, w - 8 * dp, h - 8 * dp);
             var to = new PointF(geo.Facing.X * w, geo.Facing.Y * h);
             float best = float.MaxValue;
             for (int i = 0; i < Samples; i++)
@@ -174,13 +171,12 @@ internal sealed class LookGeometry
             }
             _reach = (geo.Facing.X == 0f ? w : h) * (shape == TouchShape.Segment ? 0.44f : 0.36f);
             Arc = Opened(1f);
-            bool round = shape == TouchShape.Circle;
-            float span = round ? _off.Length : 2 * _reach;
+            if (shape != TouchShape.Circle || geo.Short < ScaleFromDp * dp) return;
             // Five dp apart, a whole number of fours.
-            int n = Math.Clamp((int)Math.Min(span / (5 * dp) / 4, MaxTicks / 4), 2, MaxTicks / 4) * 4;
-            for (int i = 0; i < (round ? n : n + 1); i++)
+            int n = Math.Clamp((int)Math.Min(_off.Length / (5 * dp) / 4, MaxTicks / 4), 2, MaxTicks / 4) * 4;
+            for (int i = 0; i < n; i++)
             {
-                var (p, t) = _off.At(_far - (round ? 0f : _reach) + span * i / n);
+                var (p, t) = _off.At(_far + _off.Length * i / n);
                 float from = 1.5f * dp, end = from + (i % 4 == 0 ? 4f : 2f) * dp;
                 // The outline runs clockwise (y down): outward is to its left.
                 AddLine(i % 4 == 0 ? Coarse : Fine, new PointF(p.X + t.Y * from, p.Y - t.X * from), new PointF(p.X + t.Y * end, p.Y - t.X * end), dp);

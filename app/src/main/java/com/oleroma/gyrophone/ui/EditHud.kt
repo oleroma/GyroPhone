@@ -7,10 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -84,14 +84,14 @@ internal class EditHud {
 /** A selected or picked thing's brackets; [key]: the one Same size and Copy look take from. */
 internal class HudMark(val box: PadBox, val color: Color, val key: Boolean = false)
 
-/** Over the controls: the brackets of [marks], and the guides, measures and lasso of the gesture going on ([hud]). */
+/** Over the controls: the outlines of [marks], and the guides, measures and lasso of the gesture going on ([hud]). */
 @Composable
 internal fun EditHudLayer(hud: EditHud, marks: List<HudMark>, reach: ThumbReach?, modifier: Modifier = Modifier) {
     val text = rememberTextMeasurer()
     Canvas(modifier.fillMaxSize()) {
         val frame = hud.frame
         for (m in marks) {
-            brackets(m.box, m.color, OUTSET_DP * density)
+            outline(m.box, m.color, OUTSET_DP * density)
             if (m.key) keyMark(m)
         }
         // Several picked: a faint frame round them all, which a drag from its inside moves.
@@ -108,39 +108,31 @@ internal fun EditHudLayer(hud: EditHud, marks: List<HudMark>, reach: ThumbReach?
         hud.lasso?.let {
             drawRect(HUD_ACCENT.copy(alpha = 0.07f), Offset(it.left, it.top), Size(it.width, it.height))
             dashedBox(it, HUD_ACCENT.copy(alpha = 0.7f))
-            brackets(it, HUD_ACCENT, 0f)
+            outline(it, HUD_ACCENT, 0f)
         }
     }
 }
 
 private const val OUTSET_DP = 4f
 private const val FRAME_OUTSET_DP = 10f
-private const val BRACKET_DP = 8f
-
+private const val OUTLINE_CORNER_DP = 10f
 
 /** One device pixel on a coarse screen, thin on a fine one. */
 private fun DrawScope.hair(): Float = max(1f, 0.75f * density)
 
 private fun grown(b: PadBox, by: Float) = PadBox(b.left - by, b.top - by, b.right + by, b.bottom + by)
 
-/** Four corner brackets [outset] px outside [box]. */
-internal fun DrawScope.brackets(box: PadBox, color: Color, outset: Float, leg: Float = BRACKET_DP * density) {
+/** A rounded outline [outset] px outside [box]. */
+internal fun DrawScope.outline(box: PadBox, color: Color, outset: Float) {
     val b = grown(box, outset)
-    val l = minOf(leg, b.width / 3f, b.height / 3f)
-    val path = Path().apply {
-        moveTo(b.left, b.top + l); lineTo(b.left, b.top); lineTo(b.left + l, b.top)
-        moveTo(b.right - l, b.top); lineTo(b.right, b.top); lineTo(b.right, b.top + l)
-        moveTo(b.right, b.bottom - l); lineTo(b.right, b.bottom); lineTo(b.right - l, b.bottom)
-        moveTo(b.left + l, b.bottom); lineTo(b.left, b.bottom); lineTo(b.left, b.bottom - l)
-    }
-    drawPath(path, color, style = Stroke(1.25f * density))
+    val corner = CornerRadius(minOf(OUTLINE_CORNER_DP * density, b.width / 2f, b.height / 2f))
+    drawRoundRect(color, Offset(b.left, b.top), Size(b.width, b.height), corner, style = Stroke(1.25f * density))
 }
 
-/** A small solid wedge in the bracket's corner. */
+/** A dot on the top of the outline of the control the others line up with. */
 private fun DrawScope.keyMark(m: HudMark) {
     val b = grown(m.box, OUTSET_DP * density)
-    val s = 6f * density
-    drawPath(Path().apply { moveTo(b.left, b.top); lineTo(b.left + s, b.top); lineTo(b.left, b.top + s); close() }, m.color)
+    drawCircle(m.color, 3.5f * density, Offset(b.centerX, b.top))
 }
 
 private fun DrawScope.dashedBox(b: PadBox, color: Color) = drawRect(
@@ -212,7 +204,7 @@ private fun DrawScope.tag(label: String, at: Offset, text: TextMeasurer) {
     val x = (at.x - t.size.width / 2f).coerceIn(0f, max(0f, size.width - t.size.width))
     val y = (at.y - t.size.height / 2f).coerceIn(0f, max(0f, size.height - t.size.height))
     val pad = 3f * density
-    drawRect(HUD_PANEL.copy(alpha = 0.8f), Offset(x - pad, y), Size(t.size.width + 2 * pad, t.size.height.toFloat()))
+    drawRoundRect(HUD_PANEL.copy(alpha = 0.8f), Offset(x - pad, y), Size(t.size.width + 2 * pad, t.size.height.toFloat()), CornerRadius(pad))
     drawText(t, topLeft = Offset(x, y))
 }
 
@@ -231,11 +223,6 @@ private fun DrawScope.readout(f: EditHud.Frame, text: TextMeasurer, reach: Thumb
     val away = 16f * density
     val x = (b.centerX - w / 2f).coerceIn(0f, max(0f, size.width - w))
     val y = (b.top - away - h).let { if (it >= 0f) it else (b.bottom + away).coerceAtMost(size.height - h) }
-    val cut = 5f * density
-    val plate = Path().apply {
-        moveTo(x + cut, y); lineTo(x + w, y); lineTo(x + w, y + h - cut); lineTo(x + w - cut, y + h); lineTo(x, y + h); lineTo(x, y + cut); close()
-    }
-    drawPath(plate, HUD_PANEL)
-    drawPath(plate, HUD_ACCENT.copy(alpha = 0.55f), style = Stroke(hair()))
+    drawRoundRect(HUD_PANEL, Offset(x, y), Size(w, h), CornerRadius(6f * density))
     drawText(t, topLeft = Offset(x + padX, y + padY))
 }

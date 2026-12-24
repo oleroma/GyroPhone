@@ -5,7 +5,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.indication
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -41,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -82,7 +80,7 @@ internal fun GpPageTitle(text: String, modifier: Modifier = Modifier) =
 internal fun GpHeading(text: String, modifier: Modifier = Modifier, color: Color = GpColor.accent) =
     GpTag(text, modifier.fillMaxWidth().padding(top = 4.dp), color)
 
-/** The short upright mark before a heading. */
+/** A short upright mark in the [color] of what it stands beside: a curve, a layer, a direction, a step. */
 @Composable
 internal fun GpTick(color: Color = GpColor.accent, height: Dp = 10.dp) = Box(Modifier.size(2.dp, height).background(color))
 
@@ -166,7 +164,7 @@ internal fun TextButton(
 
 // Choices
 
-/** One choice of a few: a hairline box, lit with an accent edge when [selected]. */
+/** One choice of a few: a quiet pane, lit with an accent edge when [selected]. */
 @Composable
 internal fun FilterChip(
     selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
@@ -208,9 +206,10 @@ internal fun GpSegments(labels: List<String>, picked: Int, onPick: (Int) -> Unit
 ) {
     labels.forEachIndexed { i, label ->
         val on = i == picked
+        val source = remember { MutableInteractionSource() }
         Box(
-            Modifier.weight(1f).heightIn(min = GpDim.touch).selectable(on, role = Role.RadioButton) { onPick(i) }
-                .gpGlass(GpShape.button, on, touchBox = GpDim.touch),
+            Modifier.weight(1f).heightIn(min = GpDim.touch).selectable(on, source, null, role = Role.RadioButton) { onPick(i) }
+                .gpGlass(GpShape.button, on, touchBox = GpDim.touch).padding(vertical = 4.dp).clip(GpShape.button).indication(source, ripple()),
             contentAlignment = Alignment.Center,
         ) {
             Text(label, color = if (on) GpColor.accentText else GpColor.textDim, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -218,7 +217,7 @@ internal fun GpSegments(labels: List<String>, picked: Int, onPick: (Int) -> Unit
     }
 }
 
-/** A page's tab: its name over the row's hairline, underlined in the accent when [selected]. */
+/** A page's tab: its name, underlined in the accent when [selected]. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun GpTab(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) = Box(

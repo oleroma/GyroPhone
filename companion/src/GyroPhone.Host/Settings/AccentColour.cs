@@ -20,25 +20,51 @@ public static class AccentColour
         ("Lime", Rgb(0xD8F05A)), ("Green", Rgb(0x5CE68A)), ("Teal", Rgb(0x3FE0C0)), ("White", Rgb(0xE8EEF4)),
     ];
 
-    /// <summary>Lines, icons and handles; text on <paramref name="Fill"/>; what is picked or on; and both under the mouse.</summary>
-    public readonly record struct Tones(int Accent, int Text, int Fill, int Hover, int FillHover);
+    /// <summary>Lines and icons; text on what is picked; a quiet fill of it; and lines under the mouse or with the keyboard on them.</summary>
+    public readonly record struct Tones(int Accent, int Text, int Fill, int Hover);
 
-    /// <summary>4.5:1 on the lightest dark surface, and on white.</summary>
-    private const double MinLuminance = 0.24, MaxLuminance = 0.18;
+    /// <summary>4.5:1 on the lightest dark surface, and on a light one.</summary>
+    private const double MinLuminance = 0.24, MaxLuminance = 0.14;
+    /// <summary>How much of its own grey an accent takes: it takes the glare off a pure colour.</summary>
+    private const float Soften = 0.16f;
     private const float Step = 0.08f;
-    private const int White = -1, Black = unchecked((int)0xFF000000), DarkPanel = unchecked((int)0xFF0F151B);
+    private const double Brighten = 1.08;
+    private const int White = -1, Black = unchecked((int)0xFF000000), DarkPanel = unchecked((int)0xFF14181C);
 
-    /// <summary><paramref name="argb"/>'s tones: made lighter (on light windows darker) until it reads, so any colour can be picked.</summary>
+    /// <summary><paramref name="argb"/>'s tones: made lighter (on light windows darker) until it reads, so any colour can be picked, then a little softer.</summary>
     public static Tones Of(int argb, bool dark)
     {
         int a = argb | Black;
         if (dark)
         {
+            a = AsBrightAsItsHue(a);
             while (Luminance(a) < MinLuminance) a = Lerp(a, White, Step);
-            return new Tones(a, Lerp(a, White, 0.6f), Lerp(DarkPanel, a, 0.2f), Lerp(a, White, 0.35f), Lerp(DarkPanel, a, 0.32f));
+            a = Lerp(a, GreyOf(a), Soften);
+            return new Tones(a, Lerp(a, White, 0.68f), Lerp(DarkPanel, a, 0.18f), Lerp(a, White, 0.35f));
         }
         while (Luminance(a) > MaxLuminance) a = Lerp(a, Black, Step);
-        return new Tones(a, Lerp(a, Black, 0.35f), Lerp(White, a, 0.16f), Lerp(a, Black, 0.25f), Lerp(White, a, 0.28f));
+        a = Lerp(a, GreyOf(a), Soften);
+        return new Tones(a, Lerp(a, Black, 0.45f), Lerp(White, a, 0.13f), Lerp(a, Black, 0.25f));
+    }
+
+    /// <summary>Brighter until it reads, but only as far as its own hue goes, so a dark red stays red.</summary>
+    private static int AsBrightAsItsHue(int c)
+    {
+        int r = c >> 16 & 0xFF, g = c >> 8 & 0xFF, b = c & 0xFF, top = Math.Max(r, Math.Max(g, b));
+        if (top == 0) return c;
+        // From the picked colour each time, not from the last step: rounding would keep a nearly black one where it is.
+        for (double k = 1; Luminance(c) < MinLuminance && k * top < 255;)
+        {
+            k = Math.Min(k * Brighten, 255.0 / top);
+            c = Rgb((int)Math.Round(r * k) << 16 | (int)Math.Round(g * k) << 8 | (int)Math.Round(b * k));
+        }
+        return c;
+    }
+
+    private static int GreyOf(int c)
+    {
+        int v = (int)Math.Round(Math.Sqrt(Luminance(c)) * 255);
+        return Rgb(v << 16 | v << 8 | v);
     }
 
     /// <summary>Reads "#63C7DC" or "63c7dc"; false for anything else.</summary>

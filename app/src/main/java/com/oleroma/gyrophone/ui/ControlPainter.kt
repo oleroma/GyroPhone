@@ -191,7 +191,12 @@ internal class ControlPainter(
     private val segment = Path()
 
     /** The pieces of the outline that are drawn strong, or alone. */
-    private val dial: DialParts? = if (outline == LookOutline.DIAL || look.press == PressEffect.ARC) DialParts() else null
+    private val dial: DialParts? = when (shape) {
+        TouchShape.CIRCLE -> if (outline == LookOutline.DIAL || look.press == PressEffect.ARC) DialParts() else null
+        TouchShape.SEGMENT -> if (look.press == PressEffect.ARC) DialParts() else null
+        // Light alone shows a press on the others.
+        else -> null
+    }
     private val pieces: Path? = when (outline) {
         LookOutline.BRACKETS, LookOutline.FRAME -> brackets(shape, turn)
         LookOutline.SEGMENTED -> chunks()
@@ -206,7 +211,7 @@ internal class ControlPainter(
         else -> null
     }
 
-    /** What stands just off the edge: a scale (all round a circle, along the far side of the others) and the far side's arc. */
+    /** What stands just off the edge of a round control or a slot: the far side's arc, and round a large round control a scale. */
     private inner class DialParts {
         private val off = PathMeasure().apply { setPath(controlPath(shape, turn, look.rounding ?: 0f, full.inflate(DIAL_DP * dp)), false) }
 
@@ -234,12 +239,10 @@ internal class ControlPainter(
             val side = if (facing.x == 0f) size.width else size.height
             reach = side * if (shape == TouchShape.SEGMENT) 0.44f else 0.36f
             add(arc, far - reach, far + reach)
-            val round = shape == TouchShape.CIRCLE
-            val span = if (round) off.length else 2 * reach
             // Five dp apart, a whole number of fours.
-            val n = max(2, (span / (5 * dp) / 4).toInt()) * 4
-            for (i in 0..(if (round) n - 1 else n)) {
-                val d = (far - (if (round) 0f else reach) + span * i / n).mod(off.length)
+            val n = if (scaled) max(2, (off.length / (5 * dp) / 4).toInt()) * 4 else 0
+            for (i in 0 until n) {
+                val d = (far + off.length * i / n).mod(off.length)
                 val p = off.getPosition(d)
                 val t = off.getTangent(d)
                 val out = if (-t.y * (p.x - middle.x) + t.x * (p.y - middle.y) < 0) -1f else 1f
@@ -634,7 +637,7 @@ internal class ControlPainter(
                 }
             }
             // Past a round control or a slot, where a thumb doesn't cover it; light alone does on the rest.
-            PressEffect.ARC -> if (dial != null && (shape == TouchShape.CIRCLE || shape == TouchShape.SEGMENT)) {
+            PressEffect.ARC -> if (dial != null) {
                 val a = if (held) 1f else light
                 // Half open at once, so the first frame of a press already shows it.
                 if (a > 0.01f) drawPath(dial.opened(if (held) 0.5f + 0.5f * (1 - (1 - at) * (1 - at)) else 1f), c.copy(alpha = c.alpha * a), style = Stroke(2 * dp))

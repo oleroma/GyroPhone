@@ -1,6 +1,5 @@
 package com.oleroma.gyrophone.ui
 
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
@@ -25,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextRange
@@ -37,7 +35,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The app's slider: a hairline track over fine ticks and an upright handle. Dragging moves the handle
+ * The app's slider: a thin round track and a round handle. Dragging moves the handle
  * from where it is (it does not jump to the finger); a tap without dragging opens a box to type
  * the exact value ([TypeValueDialog]), which may go past the track to [typedRange] (default
  * [valueRange]). Same parameters as the Material slider the screens used.

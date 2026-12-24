@@ -1,6 +1,5 @@
 package com.oleroma.gyrophone.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Spacer
@@ -305,7 +304,7 @@ private fun CapsuleChip(
     icon: ImageVector? = null,
     /** Drawn after [text]. */
     endIcon: ImageVector? = null,
-    /** A workspace's colour: its tab's mark, and the edge and bar of the one in use. */
+    /** A workspace's colour: its tab's mark, and the edge of the one in use. */
     mark: Color? = null,
 ) {
     val tap by rememberUpdatedState(onTap)
@@ -342,7 +341,7 @@ private fun CapsuleChip(
         }
         Row(
             Modifier.height(CAPSULE_HEIGHT)
-                .drawBehind { if (mark != null) tabMark(mark, selected) }
+                .drawBehind { if (mark != null) tabMark(mark) }
                 .padding(start = if (icon != null) 12.dp else if (mark != null) 24.dp else 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -363,15 +362,11 @@ private fun CapsuleChip(
     }
 }
 
-/** A workspace tab's colour: a slanted bar before its name, and along the bottom of the one in use ([selected]). */
-private fun DrawScope.tabMark(color: Color, selected: Boolean) {
+/** A workspace tab's colour: a small round bar before its name. */
+private fun DrawScope.tabMark(color: Color) {
     val w = 3.dp.toPx()
     val h = 14.dp.toPx()
-    val lean = 3.dp.toPx()
-    val x = 11.dp.toPx()
-    val y = (size.height - h) / 2
-    drawPath(Path().apply { moveTo(x + lean, y); lineTo(x + lean + w, y); lineTo(x + w, y + h); lineTo(x, y + h); close() }, color)
-    if (selected) drawRect(color, Offset(0f, size.height - w), Size(size.width, w))
+    drawRoundRect(color, Offset(12.dp.toPx(), (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
 }
 
 /** A game pad, a keyboard and a mouse, drawn in [color] side by side, each about a line of text tall. */

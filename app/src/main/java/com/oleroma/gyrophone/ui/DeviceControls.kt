@@ -4,8 +4,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -38,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.PathEffect
@@ -529,6 +528,7 @@ internal fun <T> DeviceSwitch(items: List<T>, selected: T, label: (T) -> String,
             Row(
                 Modifier
                     .then(if (on) Modifier.gpGlass(GpShape.chip, true) else Modifier)
+                    .clip(GpShape.chip)
                     .clickable { onPick(it) }
                     .heightIn(min = 40.dp)
                     .padding(horizontal = 6.dp),
