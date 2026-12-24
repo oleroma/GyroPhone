@@ -373,6 +373,15 @@ class ActionWheelTest {
     }
 
     @Test
+    fun theLayerItsButtonHoldsCanBeTheOnlyOneWithSlots() {
+        val held = Mapping(InputSource.Touch("b"), OutputTarget.Layer(1, override = true, whileHeld = true))
+        val e = engine(eight.map { it.copy(set = 1) } + held, ws = { it.copy(sets = listOf(MappingSet(1))) })
+        e.open(); e.toward(90f, 60f); e.keys(); e.buttonUp(1)
+        assertEquals(listOf(slotKey(2)), e.keysFor(60))
+        assertEquals(Long.MAX_VALUE, e.touchpadDeadlineNanos())
+    }
+
+    @Test
     fun aLayerChangingWhileTheWheelIsOpenChangesWhatItFires() {
         val toLayer = Mapping(InputSource.Touch("o"), OutputTarget.Layer(1, override = true))
         val other = slot(2).copy(target = OutputTarget.Key(PRESS), set = 1)

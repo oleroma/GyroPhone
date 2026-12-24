@@ -375,7 +375,7 @@ internal static partial class OverlayRenderer
     private static bool PhoneOnCpu;
 
     /// <summary>What the 3D phone's screen shows now, to draw its picture again only when that changes.</summary>
-    private static object ScreenKey(OverlayScene scene, OverlaySettings s, bool live, int tw, int th)
+    internal static object ScreenKey(OverlayScene scene, OverlaySettings s, bool live, int tw, int th)
     {
         var f = scene.Frame;
         var h = new HashCode();
@@ -383,6 +383,13 @@ internal static partial class OverlayRenderer
         h.Add(s.Color("screen")); h.Add(s.Color("lit")); h.Add(s.Color("latched")); h.Add(s.Color("fingers")); h.Add(s.FingerDots);
         var layout = scene.Layout;
         h.Add(layout == null ? 0 : RuntimeHelpers.GetHashCode(layout));
+        // Also when not live: what was held as the link went still fades.
+        if (layout != null)
+            for (int i = 0; i < layout.Controls.Count; i++)
+            {
+                h.Add(scene.Buffers.Lights[i]);
+                h.Add(scene.Buffers.Lights.Progress(i));
+            }
         if (live)
         {
             h.Add(scene.Marks == null ? 0 : RuntimeHelpers.GetHashCode(scene.Marks));
@@ -391,11 +398,7 @@ internal static partial class OverlayRenderer
             h.Add(f.PadShown);
             if (layout != null)
                 for (int i = 0; i < layout.Controls.Count; i++)
-                {
                     h.Add((f.IsPressed(i) ? 1 : 0) | (f.IsLatched(i) ? 2 : 0));
-                    h.Add(scene.Buffers.Lights[i]);
-                    h.Add(scene.Buffers.Lights.Progress(i));
-                }
             for (int i = 0; i < f.StickCount; i++) { h.Add(f.StickIndex[i]); h.Add(f.StickXY[i * 2]); h.Add(f.StickXY[i * 2 + 1]); }
             if (s.FingerDots)
                 for (int i = 0; i < f.FingerCount * 2; i++) h.Add(f.Fingers[i]);

@@ -44,6 +44,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -267,7 +269,7 @@ private fun StepLine(
             horizontalArrangement = Arrangement.spacedBy(if (wide) 6.dp else 2.dp),
         ) {
             Box(Modifier.width(2.dp).fillMaxHeight().background(colors.primary.copy(alpha = if (s.kind == StepKind.WAIT) 0.25f else 0.9f)))
-            Box(handle.size(40.dp, ROW_HEIGHT), contentAlignment = Alignment.Center) {
+            Box(handle.size(40.dp, ROW_HEIGHT).semantics { contentDescription = "Move step ${i + 1}" }, contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(14.dp, 9.dp)) {
                     for (k in 0..2) drawLine(colors.onSurfaceVariant, Offset(0f, size.height * k / 2f), Offset(size.width, size.height * k / 2f), 1.dp.toPx())
                 }

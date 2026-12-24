@@ -73,7 +73,8 @@ internal static class SliderDrawing
     {
         private readonly LookDrawing.Place _at = at;
         private ICanvas G => _at.G;
-        private float Dp => _at.Dp;
+        // The phone may send anything: no dp of 0 to divide by.
+        private float Dp => Math.Max(_at.Dp, 0.01f);
         private float Px => _at.Dp * _at.Scale;
         private float Long => up ? h : w;
         private float Across => up ? w : h;

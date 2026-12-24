@@ -237,6 +237,22 @@ class JogDialTest {
     }
 
     @Test
+    fun stepsStillWaitingNeverPressWhatAnotherLayerMaps() {
+        val toLayer = Mapping(InputSource.Touch("o"), OutputTarget.Layer(1, override = true))
+        val other = spin(SpinWay.CLOCKWISE, OutputTarget.Key(TAP), set = 1)
+        val e = engine(keys + toLayer + other) {
+            it.copy(sets = listOf(MappingSet(1)), touchControls = it.touchControls + TouchControl("o", TouchKind.BUTTON, "", 0.1f, 0.1f))
+        }
+        e.land(0f); e.turn(0f, 360f, 45f); e.buttonUp(1); e.presses(30)
+        e.buttonDown(2, "o", 100f, 50f)
+        assertTrue(TAP !in e.presses(1000))
+        e.buttonUp(2)
+        // The next turn plays the layer's.
+        e.land(0f); e.turn(0f, 15f, 5f)
+        assertEquals(listOf(TAP), e.presses(200))
+    }
+
+    @Test
     fun stepsTickAtMostOncePerSnapshot() {
         val e = engine(scroll)
         e.land(0f); e.turn(0f, 15.5f, 5f); e.snapshot()

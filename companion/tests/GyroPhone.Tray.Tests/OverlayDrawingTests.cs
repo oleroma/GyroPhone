@@ -82,6 +82,39 @@ public sealed class OverlayDrawingTests
         Assert.False(scene.Animating);
     }
 
+    /// <summary>A control held as the phone goes away fades on the graphics card's screen picture too, which is drawn again only when its key changes.</summary>
+    [Fact]
+    public void ALookFadesOnTheCardAfterThePhoneIsGone()
+    {
+        var (scene, settings) = Scene.All["phone-looks"]();
+        object Key(long at, bool live)
+        {
+            scene.Buffers.Lights.Step(scene.Layout, live ? scene.Frame : null, at);
+            return OverlayRenderer.ScreenKey(scene, settings, live, 100, 50);
+        }
+        scene.Frame.Pressed[0] = 1;
+        Key(1000, true);
+        var lit = Key(5000, false);
+        var gone = Key(9000, false);
+        Assert.NotEqual(lit, gone);
+        Assert.Equal(gone, Key(9100, false));
+    }
+
+    /// <summary>A phone that sends 0 for its dp breaks no slider's shape.</summary>
+    [Fact]
+    public void SlidersDrawWithNoDp()
+    {
+        foreach (var fill in Enum.GetValues<SliderFill>())
+            foreach (var handle in Enum.GetValues<SliderHandle>())
+                for (int axis = 0; axis < 4; axis++)
+                {
+                    var canvas = new RecordingCanvas();
+                    var at = new LookDrawing.Place(canvas, 100f, 100f, 200f, 200f, (u, v) => new PointF(u * 200f, v * 200f), 1f, 1f, 0f);
+                    SliderDrawing.Draw(at, fill, handle, axis, 80f, 40f, 0.5f, Color.White, Color.Red, 0);
+                    Assert.False(canvas.Transcript.Contains("NaN", StringComparison.Ordinal), $"{fill} {handle} {axis}");
+                }
+    }
+
     /// <summary>Every press effect that runs draws its way there, ends after the press time and asks for no more pictures.</summary>
     [Theory]
     [InlineData(PressEffect.Ripple)]

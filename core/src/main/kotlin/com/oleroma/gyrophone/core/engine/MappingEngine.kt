@@ -2036,16 +2036,17 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     fun buttonDown(pointer: Long, id: String, x: Float, y: Float, eventNanos: Long = clock()) {
         synchronized(lock) {
             val now = clock()
+            var landed = false
             firingEvents(now) {
                 if (slotOf(pointer) >= 0) return@firingEvents
                 val slot = bpState.indexOf(BP_FREE)
                 if (slot < 0) return@firingEvents
+                landed = true
                 bpPointer[slot] = pointer; bpControl[slot] = id
                 bpDownX[slot] = x; bpDownY[slot] = y; bpDownNs[slot] = now
                 trace?.let { val px = x.toInt(); val py = y.toInt(); traceTouch(it, id, withTargets = true) { "down at $px,$py" } }
                 press(id)
                 fingerTrack(id, pointer, x, y, 0)
-                if (slides.any) slideDown(id, pointer, x, y, now)
                 val surface = surfaces[id]
                 if (surface != null) {
                     bpState[slot] = BP_SWIPE
@@ -2064,6 +2065,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                     touchpad.down(pointer, x, y, now, aim = if (aiming) Aim.BUTTON else Aim.NONE, eventNs = eventNanos)
                 }
             }
+            // After its press: a layer the button holds counts for its wheel too.
+            if (landed && slides.any) slideDown(id, pointer, x, y, now)
         }
         onChange?.run()
     }

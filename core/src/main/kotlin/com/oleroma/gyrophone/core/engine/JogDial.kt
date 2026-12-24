@@ -121,6 +121,11 @@ class JogDial(settings: DialSettings) {
         startNext(now)
     }
 
+    /** Forgets the steps not pressed yet; the one pressed now ends as usual. */
+    fun dropWaiting() {
+        waiting = if (on) 1 else 0
+    }
+
     private fun startNext(now: Long) {
         if (on || waiting == 0 || !gapSeen || now < gapEndNs) return
         on = true; onNs = now; seen = false
@@ -170,7 +175,9 @@ class JogDial(settings: DialSettings) {
 
         /** Degrees a step may be short of by rounding. */
         private const val ROUNDING = 0.01f
-        private const val MAX_WAITING = 256
+
+        /** Steps past this are dropped: a dial still pressing seconds after the finger left would be worse. */
+        private const val MAX_WAITING = 64
         private const val CATCH_UP = 3
         private const val STALE_NS = 500_000_000L
     }

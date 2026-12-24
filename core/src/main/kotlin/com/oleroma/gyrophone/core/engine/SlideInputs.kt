@@ -33,6 +33,9 @@ internal class SlideInputs {
         /** What a step fires itself, at once (a scroll, a layer), as often as it turned. */
         val direct = Array<List<Mapping>>(SpinWay.entries.size) { emptyList() }
 
+        /** Every mapping of that way. */
+        val mapped = Array<List<Mapping>>(SpinWay.entries.size) { emptyList() }
+
         /** Some mapping of that way needs each step as a press. */
         val pressed = BooleanArray(SpinWay.entries.size)
     }
@@ -61,6 +64,9 @@ internal class SlideInputs {
         }
         for (d in dialList) for (way in SpinWay.entries) {
             val mine = ms.filter { it.source == InputSource.Spin(d.id, way) }
+            // Steps turned for what it mapped before must not press what it maps now.
+            if (mine != d.mapped[way.ordinal]) d.jog.dropWaiting()
+            d.mapped[way.ordinal] = mine
             d.direct[way.ordinal] = mine.filter(firesItself)
             d.pressed[way.ordinal] = mine.any { !firesItself(it) || it.buzz }
             d.jog.periodNs[way.ordinal] = mine.maxOfOrNull { periodOf(it.options, minPulseNs) } ?: 0L

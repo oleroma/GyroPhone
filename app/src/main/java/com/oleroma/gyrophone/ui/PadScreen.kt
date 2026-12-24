@@ -5,6 +5,7 @@ import android.view.InputDevice
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -2527,12 +2528,12 @@ fun PadScreen(
                                     if (ControlGroups.units(controls, picked) >= 2) {
                                         HudPill(
                                             tint = pickColors,
-                                            onClick = { editWorkspace { ControlGroups.group(it, picked) } }) { Text("Group") }
+                                            onClick = { editStep { ControlGroups.group(it, picked) } }) { Text("Group") }
                                     }
                                     if (ControlGroups.anyGrouped(controls, picked)) {
                                         HudPill(
                                             tint = pickColors,
-                                            onClick = { editWorkspace { ControlGroups.ungroup(it, picked) } }) { Text("Ungroup") }
+                                            onClick = { editStep { ControlGroups.ungroup(it, picked) } }) { Text("Ungroup") }
                                     }
                                     // Sync (teal), a menu: Size (the picked ones keep their places but change size
                                     // together; a control is grouped or size-synced, never both), and for Toggle
@@ -2560,7 +2561,7 @@ fun PadScreen(
                                 if (grouped != null) {
                                     HudPill(
                                         tint = SELECTED_COLOR,
-                                        onClick = { editWorkspace { ControlGroups.ungroup(it, listOf(grouped.id)) } }) { Text("Ungroup") }
+                                        onClick = { editStep { ControlGroups.ungroup(it, listOf(grouped.id)) } }) { Text("Ungroup") }
                                     HudPill(
                                         tint = SELECTED_COLOR,
                                         onClick = {
@@ -2637,7 +2638,7 @@ fun PadScreen(
                                         for (preset in listOf(null) + presets) {
                                             PanelMenuItem(preset?.name ?: "None", chosen = preset?.id == pinned?.id) {
                                                 picking = false
-                                                editWorkspace { it.copy(devicePreset = preset?.id) }
+                                                editStep { it.copy(devicePreset = preset?.id) }
                                             }
                                         }
                                     }
@@ -2654,15 +2655,15 @@ fun PadScreen(
                                 HudPill({ syncOpen = false; onClick() }, tint = if (chosen) SYNCED_COLOR else null) { Text(label, maxLines = 1) }
                             }
                             val ids = picked
-                            if (sync.canSize) SyncChip("Size") { editWorkspace { ControlGroups.syncSize(it, sync.sizeIds) } }
+                            if (sync.canSize) SyncChip("Size") { editStep { ControlGroups.syncSize(it, sync.sizeIds) } }
                             if (sync.flip) SyncChip("Flip", sync.rule == ToggleRule.FLIP) {
-                                editWorkspace { ControlGroups.syncToggles(it, ids, ToggleRule.FLIP) }
+                                editStep { ControlGroups.syncToggles(it, ids, ToggleRule.FLIP) }
                             }
                             if (sync.neverBoth) SyncChip(if (ids.size >= 3) "One at a time" else "Never both", sync.rule == ToggleRule.NEVER_BOTH) {
-                                editWorkspace { ControlGroups.syncToggles(it, ids, ToggleRule.NEVER_BOTH) }
+                                editStep { ControlGroups.syncToggles(it, ids, ToggleRule.NEVER_BOTH) }
                             }
-                            if (sync.sizeSynced) SyncChip("Unsync size") { editWorkspace { ControlGroups.unsync(it, ids) } }
-                            if (sync.toggleSynced) SyncChip("Unsync toggles") { editWorkspace { ControlGroups.unsyncToggles(it, ids) } }
+                            if (sync.sizeSynced) SyncChip("Unsync size") { editStep { ControlGroups.unsync(it, ids) } }
+                            if (sync.toggleSynced) SyncChip("Unsync toggles") { editStep { ControlGroups.unsyncToggles(it, ids) } }
                             if (sync.flip && !sync.neverBoth) Text(
                                 "Never both needs the same Initial state",
                                 color = GpColor.textDim,
@@ -2679,7 +2680,7 @@ fun PadScreen(
                                 val wk = d.workspace(editIndex)
                                 val id = freshId(wk, "btn", takenIds(d))
                                 val c = newControl(wk, id, TouchKind.BUTTON, NEW_BUTTON_SIZE, portrait)
-                                editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
+                                editStep { it.copy(touchControls = it.touchControls + addAt(at, c)) }
                                 // Only added (and selected): Map opens its mappings.
                                 selected = id
                                 addOpen = false
@@ -2690,7 +2691,7 @@ fun PadScreen(
                                 val wk = d.workspace(editIndex)
                                 val id = freshId(wk, "stick", takenIds(d))
                                 val c = newControl(wk, id, TouchKind.STICK, NEW_STICK_SIZE, portrait)
-                                editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
+                                editStep { it.copy(touchControls = it.touchControls + addAt(at, c)) }
                                 selected = id
                                 addOpen = false
                             }
@@ -2705,7 +2706,7 @@ fun PadScreen(
                                     aspect = 0.6f,
                                     curveFrame = CurveFrame(edited = System.currentTimeMillis()),
                                 )
-                                editWorkspace { it.copy(touchControls = it.touchControls + addAt(at, c)) }
+                                editStep { it.copy(touchControls = it.touchControls + addAt(at, c)) }
                                 selected = id
                                 addOpen = false
                             }
@@ -2742,7 +2743,7 @@ fun PadScreen(
                                                                 layer = TouchLayer.BACK,
                                                                 display = GyroDisplay.create(kind),
                                                             )
-                                                            editWorkspace { it.copy(touchControls = it.touchControls + addAt(displayDrop, c)) }
+                                                            editStep { it.copy(touchControls = it.touchControls + addAt(displayDrop, c)) }
                                                             selected = id
                                                             addOpen = false
                                                         }
@@ -2768,7 +2769,7 @@ fun PadScreen(
                                 AddChip("Workspace arrows", true) addArrows@{ _ ->
                                     if (draft == null) return@addArrows
                                     val (controls, mappings) = NavCorners.arrowsPreset()
-                                    editWorkspace { it.copy(touchControls = it.touchControls + controls, mappings = it.mappings + mappings) }
+                                    editStep { it.copy(touchControls = it.touchControls + controls, mappings = it.mappings + mappings) }
                                     selected = null
                                     presetsOpen = false
                                 }
@@ -2796,11 +2797,11 @@ fun PadScreen(
                                         val ids = ButtonLibrary.members(b).map { c ->
                                             freshId(wk, prefix(c), taken).also { taken += it }
                                         }
-                                        editWorkspace { ButtonLibrary.addGroupTo(it, b, ids) { c -> addAt(at, c) } }
+                                        editStep { ButtonLibrary.addGroupTo(it, b, ids) { c -> addAt(at, c) } }
                                         selected = ids.first()
                                     } else {
                                         val id = freshId(wk, prefix(b.control), takenIds(d))
-                                        editWorkspace { ButtonLibrary.addTo(it, b, id) { c -> addAt(at, c) } }
+                                        editStep { ButtonLibrary.addTo(it, b, id) { c -> addAt(at, c) } }
                                         selected = id
                                     }
                                     presetsOpen = false
@@ -3064,7 +3065,7 @@ fun PadScreen(
                         confirmButton = {
                             TextButton(onClick = {
                                 confirmingDelete = null
-                                editWorkspace { Bindings.removeTouchControl(it, id) }
+                                editStep { Bindings.removeTouchControl(it, id) }
                                 if (selected == id) selected = null
                                 menu = EditMenu.NONE
                             }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
@@ -3149,7 +3150,7 @@ fun PadScreen(
                 val duplicateSel = {
                     val (nw, id) = duplicate(ws, sel, takenIds(draft ?: profile))
                     val copy = nw.touchControls.first { it.id == id }
-                    editWorkspace {
+                    editStep {
                         nw.copy(touchControls = nw.touchControls.map {
                             if (it.id == id) place(copy, copy.placeX(portrait), copy.placeY(portrait)) else it
                         })
@@ -3177,14 +3178,16 @@ fun PadScreen(
                                     })
                                 },
                                 PopupItem(ArrangeIcons.Ungroup, "Ungroup", onClick = close {
-                                    editWorkspace { ControlGroups.ungroup(it, listOf(sel.id)) }
+                                    editStep { ControlGroups.ungroup(it, listOf(sel.id)) }
                                 }).takeIf { sel.group != null },
                                 // Make global: the same control in every workspace; Make local: each keeps its own copy.
                                 PopupItem(ArrangeIcons.Global, if (sel.global) "Make local" else "Make global", onClick = close {
                                     val now = draft
                                     if (now != null) {
+                                        settleStep()
                                         draft = if (sel.global) GlobalControls.makeLocal(now, sel.id)
                                         else GlobalControls.makeGlobal(now, editIndex, sel.id)
+                                        settleStep()
                                     }
                                 }),
                                 PopupItem(ArrangeIcons.of(ArrangeAction.DELETE), "Delete", danger = true, onClick = close { confirmingDelete = sel.id }),
@@ -3216,7 +3219,7 @@ fun PadScreen(
                         onSize = { width, height -> resizeLinked(sel.id, width, height) },
                         onDuplicate = duplicateSel,
                         onDelete = {
-                            editWorkspace { Bindings.removeTouchControl(it, sel.id) }
+                            editStep { Bindings.removeTouchControl(it, sel.id) }
                             selected = null
                             menu = EditMenu.NONE
                         },
@@ -3232,7 +3235,7 @@ fun PadScreen(
                         onChange = { changed -> updateControl(sel.id) { changed } },
                         onDuplicate = duplicateSel,
                         onDelete = {
-                            editWorkspace { Bindings.removeTouchControl(it, sel.id) }
+                            editStep { Bindings.removeTouchControl(it, sel.id) }
                             selected = null
                             menu = EditMenu.NONE
                         },
@@ -3299,14 +3302,18 @@ fun PadScreen(
                             look = if (sel.kind != TouchKind.BUTTON && sel.kind != TouchKind.STICK && sel.kind != TouchKind.FULLSCREEN) null else LookLevel(
                                 own = sel.look, parent = ws.look.over(shown.defaults.look).over(ButtonLook.BUILT_IN), parentName = "the workspace",
                                 key = sel.id + "look", sample = sel, action = argb(ActionColors.of(ws.mappings.firstOrNull { MappingProfiles.touchId(it.source) == sel.id && !it.target.nothing }?.target ?: OutputTarget.NoOutput)),
-                            ) { l -> updateControl(sel.id) { it.copy(look = l) } },
+                            ) { l ->
+                                settleStep()
+                                updateControl(sel.id) { it.copy(look = l) }
+                                settleStep()
+                            },
                             onSize = { width, height -> resizeLinked(sel.id, width, height) },
                             onMappingsChange = { m -> editWorkspace { SliderOverrides.pruned(it.copy(mappings = m)) } },
                             // Opened from the mapping editor: back to it; else it opens over these.
                             onEditMappings = { pages.over = menu == EditMenu.CONTEXT },
                             onDuplicate = duplicateSel,
                             onDelete = {
-                                editWorkspace { Bindings.removeTouchControl(it, sel.id) }
+                                editStep { Bindings.removeTouchControl(it, sel.id) }
                                 selected = null
                                 menu = EditMenu.NONE
                             },
@@ -3855,16 +3862,23 @@ private fun controlAlpha(c: TouchControl, ws: Workspace): Float =
 private fun fadeAlpha(c: TouchControl, ws: Workspace, touched: () -> Boolean): State<Float> {
     val full = controlAlpha(c, ws)
     val faded = c.fade?.coerceIn(Profile.MIN_CONTROL_OPACITY, full)
-    val isTouched by remember { derivedStateOf(touched) }
-    var idle by remember { mutableStateOf(false) }
-    LaunchedEffect(isTouched, faded) {
-        idle = false
-        if (faded != null && !isTouched) {
+    val shown = remember { Animatable(full) }
+    val touchedNow by rememberUpdatedState(touched)
+    // Touches are watched here, not read while composing: this returns a value, so a read would
+    // recompose the whole pad on every press and lift.
+    LaunchedEffect(full, faded) {
+        suspend fun show() {
+            if (shown.value != full) shown.animateTo(full, tween(120))
+        }
+        if (faded == null) return@LaunchedEffect show()
+        snapshotFlow { touchedNow() }.collectLatest { on ->
+            show()
+            if (on) return@collectLatest
             delay(TouchControl.FADE_AFTER_MS)
-            idle = true
+            shown.animateTo(faded, tween(600))
         }
     }
-    return animateFloatAsState(if (idle && faded != null) faded else full, tween(if (idle) 600 else 120), label = "fade")
+    return shown.asState()
 }
 
 /** The pad's background (the gyro displays' layer paints it too: [GyroDisplaysLayer]). */

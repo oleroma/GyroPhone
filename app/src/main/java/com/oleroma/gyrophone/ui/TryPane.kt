@@ -403,7 +403,7 @@ private fun TryTimeline(live: TryLive, tapMs: Int, modifier: Modifier) {
         val seen = live.run.bars.filter { it.end > from }
         val targets = seen.map { it.target }.distinct()
         val laneH = ((floor - top) / (targets.size + 1)).coerceIn(12.dp.toPx(), 22.dp.toPx())
-        val fits = ((floor - top) / laneH).toInt() - 1
+        val fits = (((floor - top) / laneH).toInt() - 1).coerceAtLeast(0)
         fun lane(i: Int, name: String, color: Color, bars: List<TryBar>) {
             val y = top + laneH * i
             say(name, Offset(2.dp.toPx(), y + laneH / 2 - 7.dp.toPx()), color, 10f, gutter - 8.dp.toPx(), FontWeight.Medium)
