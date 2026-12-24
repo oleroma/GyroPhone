@@ -400,7 +400,7 @@ private class LookRows(private val level: LookLevel, private val live: (ButtonLo
             Percent("Softness of the waves", eff.waveSoft, LookField.WAVE_SOFT) { l, v -> l.copy(waveSoft = v) }
             Percent("Speed of the waves", eff.waveSpeed, LookField.WAVE_SPEED, ButtonLook.MIN_WAVE_SPEED * 100..ButtonLook.MAX_WAVE_SPEED * 100, 10f) { l, v -> l.copy(waveSpeed = v) }
             Amount(
-                "They run %.0f dp far", eff.waveReach?.toFloat(), ButtonLook.MIN_WAVE_REACH.toFloat()..ButtonLook.MAX_WAVE_REACH.toFloat(), 20f, LookField.WAVE_REACH,
+                "Distance of the waves %.0f dp", eff.waveReach?.toFloat(), ButtonLook.MIN_WAVE_REACH.toFloat()..ButtonLook.MAX_WAVE_REACH.toFloat(), 20f, LookField.WAVE_REACH,
             ) { l, v -> l.copy(waveReach = v.roundToInt()) }
             OverrideSwitch("More waves while held", null, eff.waveHold != false, own(LookField.WAVE_HOLD), reset(LookField.WAVE_HOLD)) { b -> set { it.copy(waveHold = b) } }
         }
