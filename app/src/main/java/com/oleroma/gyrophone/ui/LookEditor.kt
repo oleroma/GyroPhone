@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -157,7 +158,7 @@ private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, a
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp).gpPanel()) {
         // The three samples and the slider don't fit beside each other on a narrow screen: the slider goes under them.
         val stacked = sample == null && maxWidth < SAMPLES_WIDE
-        PadLightBehind(stage.lights, stage.push, Modifier.matchParentSize().onGloballyPositioned { stage.at = it })
+        PadLightBehind(stage.lights, stage.push, Modifier.matchParentSize().clipToBounds().onGloballyPositioned { stage.at = it })
         val gap = Arrangement.spacedBy(if (stacked) 8.dp else 20.dp, Alignment.CenterHorizontally)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().height(SAMPLE_DP.dp), gap, Alignment.CenterVertically) {
@@ -166,7 +167,7 @@ private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, a
             }
             if (stacked) Box(Modifier.padding(bottom = 12.dp)) { slider() }
         }
-        PadLightOver(stage.lights, stage.push, Modifier.matchParentSize())
+        PadLightOver(stage.lights, stage.push, Modifier.matchParentSize().clipToBounds())
     }
 }
 
