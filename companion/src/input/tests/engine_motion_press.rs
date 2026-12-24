@@ -111,6 +111,53 @@ fn engine_ignores_motion_for_an_xbox_pad() {
     assert!(h.pad.ds4().is_empty());
 }
 
+#[test]
+fn motion_for_emulators_goes_to_the_cemuhook_server_whatever_the_pad() {
+    use gp_input::dsu;
+    use std::net::UdpSocket;
+    let h = Harness::mode(output_mode::XBOX360);
+    h.engine.set_emulator_motion_port(0);
+    let mut phone = h.new_phone();
+    h.connect(&mut phone);
+    let mut frame = vector_frame();
+    frame[0] |= motion::FLAG_EMULATORS;
+    h.sealed(&mut phone, packet::MOTION, &frame);
+    // The watchdog starts the server; it keeps running.
+    let mut port = 0;
+    for _ in 0..200 {
+        h.tick(wire::WATCHDOG_TICK_MS);
+        port = h.engine.emulator_motion_port();
+        if port != 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_ne!(0, port);
+    let emu = UdpSocket::bind("127.0.0.1:0").unwrap();
+    emu.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    let mut ask = vec![0u8; 28];
+    ask[0..4].copy_from_slice(b"DSUC");
+    ask[4..6].copy_from_slice(&dsu::PROTOCOL_VERSION.to_le_bytes());
+    ask[6..8].copy_from_slice(&12u16.to_le_bytes());
+    ask[16..20].copy_from_slice(&dsu::MSG_DATA.to_le_bytes());
+    let crc = dsu::crc32(&ask);
+    ask[8..12].copy_from_slice(&crc.to_le_bytes());
+    emu.send_to(&ask, ("127.0.0.1", port)).unwrap();
+    let mut buf = [0u8; 200];
+    assert_eq!(dsu::DATA_SIZE, emu.recv_from(&mut buf).unwrap().0);
+    // A new sample reaches the emulator: pitch 16/16 deg/s.
+    let mut next = MotionFrame { flags: motion::FLAG_MAY_MOVE | motion::FLAG_EMULATORS, count: 1, newest_seq: 6, newest_time_us: 3000, ..MotionFrame::default() };
+    next.dt_us[0] = 1000;
+    next.gyro[..3].copy_from_slice(&[16, 0, 0]);
+    let mut b = [0u8; motion::SIZE];
+    next.encode(&mut b);
+    h.sealed(&mut phone, packet::MOTION, &b);
+    assert_eq!(dsu::DATA_SIZE, emu.recv_from(&mut buf).unwrap().0);
+    assert_eq!(1.0, f32::from_le_bytes([buf[88], buf[89], buf[90], buf[91]]));
+    // The Xbox pad got no motion.
+    assert!(h.pad.ds4().is_empty());
+}
+
 fn capture(flags: u8) -> [u8; wire::CAPTURE_PLAIN] {
     let mut b = [0u8; wire::CAPTURE_PLAIN];
     codec::encode_byte4(flags, &mut b);

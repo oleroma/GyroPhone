@@ -2,7 +2,8 @@ namespace GyroPhone.Protocol;
 
 /// <summary>
 /// MOTION plaintext (phone to PC, only to a host whose WELCOME has <see cref="WelcomeFlags.Motion"/>
-/// while HOST_STATUS says its pad is a plugged DualShock 4): the phone's raw motion for the pad's gyro
+/// while HOST_STATUS says its pad is a plugged DualShock 4 or DualSense, or while the phone's workspace has "Motion for
+/// emulators" on, <see cref="FlagEmulators"/>): the phone's raw motion for the pad's gyro
 /// and accelerometer, sent as each gyro sample is read. Fixed size, little-endian: u8 flags
 /// (<see cref="FlagMayMove"/>), u8 count (0..8), u16 newest sample's seq (wrapping), u32 newest
 /// sample's phone time (µs, low 32 bits), then 8 sample slots, oldest first, each u16 µs since the
@@ -25,6 +26,8 @@ public sealed class MotionFrame
 
     /// <summary>Input is allowed on the phone: the samples are live. Off, the pad's gyro rests.</summary>
     public const byte FlagMayMove = 1;
+    /// <summary>The phone's workspace has "Motion for emulators" on: the samples also go to the cemuhook server, whatever the pad is.</summary>
+    public const byte FlagEmulators = 2;
 
     public byte Flags;
     public int Count;
@@ -36,6 +39,7 @@ public sealed class MotionFrame
     public readonly short[] Accel = new short[MaxSamples * 3];
 
     public bool MayMove => (Flags & FlagMayMove) != 0;
+    public bool ForEmulators => (Flags & FlagEmulators) != 0;
 
     public void Decode(ReadOnlySpan<byte> b)
     {

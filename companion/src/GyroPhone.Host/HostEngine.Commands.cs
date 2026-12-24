@@ -24,6 +24,7 @@ public sealed partial class HostEngine
             if (_linkTestUntilUs != long.MinValue && nowUs >= _linkTestUntilUs) SetLinkTest(0, "time is up");
             if (_sessions.Active is { } active) CheckSilence(active, nowUs);
             StepHeldInput(nowUs);
+            StepEmulators(nowUs);
             _sessions.ExpirePending(nowUs);
             if (_pairing.Tick(nowUs)) _events.StateChanged();
             StepPadPlug(nowUs);
@@ -69,6 +70,43 @@ public sealed partial class HostEngine
         if (PadTakesMotion && _ds4Motion.IsStale(nowUs)) SubmitMotion(_ds4Motion.Rest(_motionOut, nowUs));
         // A pad button held from a burst is let go even when no STATE follows.
         if (_padHeld && nowUs >= _padHoldUntilUs && !_hasPending && !_paused && !_locked) SubmitPad(_pending, nowUs);
+    }
+
+    /// <summary>
+    /// Motion for emulators: the cemuhook server starts once a MOTION asked for it (again 10 s after a failed start,
+    /// such as another DSU server on the port), and its feed comes to rest on a lost stop as the pad's does.
+    /// </summary>
+    private void StepEmulators(long nowUs)
+    {
+        if (_dsuWanted && _dsu == null && nowUs >= _dsuRetryUs)
+        {
+            _dsu = DsuServer.Start(_dsuPort);
+            _dsuState = DsuServer.DsuState.Starting;
+        }
+        if (_dsu is not { } server) return;
+        var state = server.State;
+        if (state != _dsuState)
+        {
+            _dsuState = state;
+            switch (state)
+            {
+                case DsuServer.DsuState.Running:
+                    _dsuLoggedFailure = false;
+                    _events.Log($"emulator motion: cemuhook server on 127.0.0.1:{server.Port}");
+                    break;
+                case DsuServer.DsuState.InUse or DsuServer.DsuState.Failed:
+                    _dsu = null;
+                    _dsuRetryUs = nowUs + DsuRetryUs;
+                    if (!_dsuLoggedFailure)
+                    {
+                        _dsuLoggedFailure = true;
+                        string why = state == DsuServer.DsuState.InUse ? "is taken by another program" : "could not be opened";
+                        _events.Log($"emulator motion: port {_dsuPort} {why}; trying again every 10 s");
+                    }
+                    return;
+            }
+        }
+        if (_dsuFeed.IsStale(nowUs)) server.Push(_dsuOut.AsSpan(0, _dsuFeed.Rest(_dsuOut, nowUs)));
     }
 
     /// <summary>
