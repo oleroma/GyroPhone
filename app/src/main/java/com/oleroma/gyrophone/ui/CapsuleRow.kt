@@ -79,6 +79,8 @@ internal sealed interface Capsule {
 internal fun capsules(order: String, count: Int): List<Capsule> {
     val seen = HashSet<Char>()
     val t = order.filter { it == 'W' || (it in "DSFTC" && seen.add(it)) }.toMutableList()
+    // Never arranged: Connection comes right after the workspaces, in sight on the first start.
+    if (order.isEmpty()) t.add('C')
     // New since the order was saved: right before Settings.
     if ('D' !in t) t.add(t.indexOf('S').takeIf { it >= 0 } ?: t.size, 'D')
     if ('S' !in t) t.add('S')
@@ -142,7 +144,7 @@ internal fun CapsuleRow(
     val widths = remember { mutableStateMapOf<Capsule, Int>() }
     val shown = if (dragged == null) source else row.toList()
     var adding by remember { mutableStateOf(false) }
-    val gap = 8.dp
+    val gap = 6.dp
     val current by rememberUpdatedState(wsIndex)
     val tips = rememberSetupTips(runtime)
 
@@ -316,7 +318,7 @@ private fun CapsuleChip(
         if (icons) {
             Row(
                 Modifier.semantics { contentDescription = text + if (iconsText.isEmpty()) "" else ", $iconsText" }
-                    .height(CAPSULE_HEIGHT).padding(start = 14.dp, end = if (iconsText.isEmpty()) 14.dp else 16.dp),
+                    .height(CAPSULE_HEIGHT).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DeviceIcons(GpColor.text)
@@ -342,7 +344,7 @@ private fun CapsuleChip(
         Row(
             Modifier.height(CAPSULE_HEIGHT)
                 .drawBehind { if (mark != null) tabMark(mark) }
-                .padding(start = if (icon != null) 12.dp else if (mark != null) 24.dp else 16.dp, end = 16.dp),
+                .padding(start = if (icon != null) 10.dp else if (mark != null) 21.dp else 12.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
@@ -366,7 +368,7 @@ private fun CapsuleChip(
 private fun DrawScope.tabMark(color: Color) {
     val w = 3.dp.toPx()
     val h = 14.dp.toPx()
-    drawRoundRect(color, Offset(12.dp.toPx(), (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
+    drawRoundRect(color, Offset(10.dp.toPx(), (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
 }
 
 /** A game pad, a keyboard and a mouse, drawn in [color] side by side, each about a line of text tall. */

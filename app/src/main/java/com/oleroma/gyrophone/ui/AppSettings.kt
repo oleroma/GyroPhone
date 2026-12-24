@@ -215,7 +215,7 @@ private fun AppTab(runtime: GamepadRuntime) {
         category(runtime, "pad", "Screen", "Fullscreen, screen on, black screen, screen rotation, when input is sent", defaultOpen = true) {
             SwitchRow(
                 "Start in fullscreen", startFullscreen,
-                hint = "The pad opens in fullscreen when the app starts. Press ← and → together, or Back, to leave it.",
+                hint = "The pad opens in fullscreen when the app starts. Press Back, or long-press ← or →, to leave it.",
             ) { runtime.setStartFullscreen(it) }
             SwitchRow(
                 "Double Back to leave fullscreen", doubleBack,

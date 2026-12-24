@@ -541,7 +541,7 @@ enum class GyroDisplayColor(val kind: GyroDisplayKind, val key: String, val labe
     LASER_MOVE_TOWARD(GyroDisplayKind.LASER, "move_toward", "Moving toward you", 0xFF8080FF),
     LASER_MOVE_AWAY(GyroDisplayKind.LASER, "move_away", "Moving away", 0xFF808000),
     LASER_OUTLINE(GyroDisplayKind.LASER, "outline", "Paint outline", 0xB3000000),
-    LASER_RIFLE(GyroDisplayKind.LASER, "rifle", "Rifle", 0xFF5A616C),
+    LASER_RIFLE(GyroDisplayKind.LASER, "rifle", "Gun", 0xFF5A616C),
     LASER_FIRE(GyroDisplayKind.LASER, "fire", "Fire", 0xFFFF4A3D),
     LASER_FIRE_BEHIND(GyroDisplayKind.LASER, "fire_behind", "Fire behind", 0xFF8A1E18),
     LASER_AIM(GyroDisplayKind.LASER, "aim", "Aim", 0xFF4AD8FF),

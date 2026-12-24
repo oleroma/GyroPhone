@@ -1,28 +1,25 @@
-<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="lib.css"><script src="lib.js"></script></head><body>
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="lib.css"><script src="lib.js"></script><script src="pcwin.js"></script></head><body>
 <div class="stage pad-callouts" id="st"></div>
-<style>.win .nav{color:#9AA3B2;box-shadow:none;position:relative}.win .nav.on{color:#E6E9F0;box-shadow:none}.win .nav.on::before{content:"";position:absolute;left:0;top:11px;width:3px;height:16px;border-radius:1.5px;background:#83CFFF}.win .nav .gl{width:18px;height:18px;margin-right:13px;flex:none}.win .nav.on .gl{color:#83CFFF}</style>
+<style>.hero{display:grid;grid-template-columns:1fr auto;align-items:center}.stt{font-size:12px;color:var(--dim);display:flex;align-items:center}.mk{display:block;width:8px;height:8px;border-radius:50%;background:var(--ok)}.dial{position:relative;width:148px;height:148px;text-align:center;margin-left:24px}.dial svg{position:absolute;left:0;top:0}.dial big{display:block;padding-top:46px;font:32px/38px var(--mono)}.dial small{display:block;font:12px/15px var(--mono);color:var(--dim)}.dial q{quotes:none;position:absolute;bottom:0;width:40px;font-size:12px;line-height:16px;color:var(--dim)}
+.r4{display:grid;grid-template-columns:repeat(4,1fr);column-gap:20px}.wire{display:flex;align-items:center;margin:0 -12px 8px 0}.wire hr{flex:1;border:0;height:1px;background:var(--line);margin:0 0 0 8px}.nd b{font-size:13.5px;font-weight:600;display:block;line-height:18px;margin-top:2px}.nd .wsub{font-size:12px;margin:0;line-height:17px}.rd .n{font:18px/23px var(--mono);margin-top:2px}.rd .n small{font-size:12px;color:var(--dim);margin-left:5px}.ga{height:4px;border-radius:2px;background:var(--track);margin:8px 0 2px}.ga i{display:block;height:4px;border-radius:2px;background:var(--track-lit)}</style>
 <script>
 const st = document.getElementById('st');
-// MainWindow.cs: sidebar (Home, Phones, Gamepad, Overlays, Connection, Performance, App); HomePage.cs: Phone, Link, Gamepad cards.
-const w = el(st, `<div class="win">
- <div class="tbar">GyroPhone Companion<span class="wc"><span>—</span><span>☐</span><span>✕</span></span></div>
- <div class="body"><div class="side"><div class="brand">GyroPhone</div>
-  <div class="nav on"><svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5M5.5 9.8V20h13V9.8"/></svg>Home</div><div class="nav"><svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>Phones</div><div class="nav"><svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10a4.5 4.5 0 0 1 4.4 5.4l-.9 4.2a2.4 2.4 0 0 1-4.2 1L14.5 15h-5l-1.8 2.6a2.4 2.4 0 0 1-4.2-1l-.9-4.2A4.5 4.5 0 0 1 7 7z"/><path d="M8 10v3M6.5 11.5h3"/><circle cx="16" cy="11.5" r=".6"/></svg>Gamepad</div><div class="nav"><svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="11" rx="1.5"/><path d="M7 7V4.5A1.5 1.5 0 0 1 8.5 3h11A1.5 1.5 0 0 1 21 4.5v8a1.5 1.5 0 0 1-1.5 1.5H16"/></svg>Overlays</div><div class="nav"><svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9.5a14 14 0 0 1 19 0M5.5 12.8a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1"/></svg>Connection</div><div class="nav"><svg class="gl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h4l2.5-6 4 11 2.5-5H21"/></svg>Performance</div><div class="nav">${ICON.gear.replace('<svg', '<svg class="gl"')}App</div>
-  <div class="wsub" style="margin:150px 0 0 12px;font-size:11.5px">GyroPhone Companion 0.1.859‑3fa291c</div></div>
- <div class="main"><h1>Home</h1>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-   <div class="wcard"><div class="ct">Phone</div><div class="wbig"><span class="dot" style="background:#6FD49A"></span>OnePlus 15</div><div class="wsub">Connected. 1 phone paired.</div></div>
-   <div class="wcard"><div class="ct">Link</div><div class="wbig">Router Wi‑Fi 5 GHz ch 36 · PC Wi‑Fi</div><div class="wsub">Latency, lost and late packets, and link tests: Performance.</div></div>
-   <div class="wcard"><div class="ct">Gamepad</div><div class="wseg"><span class="on">Xbox 360</span><span>DualShock 4</span><span>DualSense</span><span>Off</span></div><div class="wsub" style="margin:0 0 6px">Virtual pad plugged in · ViGEmBus ok.</div>
-    <div class="wtog"><i></i>Pause input</div><div class="wsub" style="margin-top:-4px">Stops everything from the phone.</div></div>
-  </div>
-  <div class="wsub" style="margin-top:14px">▸ Details</div>
- </div></div></div>`);
-const nav = w.querySelectorAll('.nav'), cards = w.querySelectorAll('.wcard');
-const tg = boxOf(st, w.querySelector('.wtog i')), mainX = boxOf(st, w.querySelector('.main')).x + 12;
+const { tog, seg } = pc;
+// HomePage.cs: the state with the delay dial (Hud.cs DelayDial: 0 to 20 ms over 270 degrees), Signal path, the readings, Gamepad, Details.
+const pt = a => [74 + 64 * Math.cos(a * Math.PI / 180), 74 + 64 * Math.sin(a * Math.PI / 180)];
+const arc = (sweep, v) => `<path d="M${pt(135)}A64 64 0 ${sweep > 180 ? 1 : 0} 1 ${pt(135 + sweep)}" fill="none" stroke="var(--${v})" stroke-width="5" stroke-linecap="round"/>`;
+const node = (n, a, b, last) => `<div class="nd"><div class="wire"><span class="mk"></span>${last ? '' : '<hr>'}</div><div class="wtag">${n}</div><b>${a}</b><div class="wsub">${b}</div></div>`;
+const rd = (n, v, u, f) => `<div class="rd"><div class="wtag">${n}</div><div class="n">${v}<small>${u}</small></div><div class="ga"><i style="width:${f * 100}%"></i></div></div>`;
+const w = pcWin(st, 'Home', `<h1>Home</h1>
+ <div class="wcard hero" style="padding:18px 20px"><div><div class="stt"><span class="mk" style="margin-right:8px"></span>Connected</div><div style="font-size:24px;line-height:32px;margin-top:6px">OnePlus 15</div><div class="wsub">Ready to play.</div></div>
+  <div class="dial"><svg width="148" height="148">${arc(270, 'track')}${arc(270 * 1.9 / 20, 'track-lit')}</svg><big>1.9</big><small>ms</small><q style="left:8px">0</q><q style="left:54px">Delay</q><q style="right:8px">20</q></div></div>
+ <div class="wcard" id="path"><div class="ct">Signal path</div><div class="r4">${node('Phone', 'Connected', '1 paired')}${node('Link', 'Router Wi‑Fi 5 GHz ch 36 · PC Wi‑Fi', 'receiving')}${node('Input', 'On', 'keyboard and mouse')}${node('Game sees', 'Xbox 360', 'plugged in', 1)}</div></div>
+ <div class="wcard" id="read"><div class="r4">${rd('Slowest 1%', '4.8', 'ms', 4.8 / 40)}${rd('Lost', '0.0', '%', 0)}${rd('Jitter', '0.4', 'ms', .04)}${rd('Packets', '1,000', '/s', 1)}</div></div>
+ <div class="wcard"><div class="ct">Gamepad</div>${seg(['Xbox 360', 'DualShock 4', 'DualSense', 'Off'], 0)}<div class="wsub" style="margin:0 0 6px">Virtual pad plugged in · ViGEmBus ok.</div>${tog('Pause input', 'Stops everything from the phone.')}</div>
+ <div style="font-size:13px;color:var(--dim);margin:4px 0 0 2px" id="det"><svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" style="margin-right:9px"><path d="M3 1l4 4-4 4"/></svg>Details</div>`);
+const q = s => w.querySelector(s);
 marks(st, [
-  ...[...nav].map((e, i) => [i + 1, e, 'l']),
-  [8, cards[0], 't'], [9, cards[1], 't'], [10, w.querySelector('.wseg'), 'r'],
-  [11, w.querySelector('.wtog i'), 'b', { dx: -tg.w / 2, dy: -tg.h / 2, via: [[mainX, tg.y + tg.h / 2], [mainX, st.offsetHeight - 70]] }],
+  ...[...w.querySelectorAll('.nav')].map((e, i) => [i + 1, e, 'l']),
+  [8, q('.dial'), 'r'], [9, q('#path'), 'r'], [10, q('#read'), 'r'], [11, q('.wseg'), 'r'], [12, q('.wtog i'), 'r'],
 ]);
 </script></body></html>

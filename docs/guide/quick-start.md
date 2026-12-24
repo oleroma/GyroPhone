@@ -32,7 +32,7 @@ The first time you open GP, a welcome card sits over the pad.
 ![Pairing: the PC's pairing window and the phone's Connection page](images/pairing.png)
 
 1. On the PC, the **Pair a new phone** window shows a QR code. Opened later from the tray menu: **Pair new phone…**
-2. On the phone, open **Connection** (the last capsule on the pad's top row) and pick **Wi-Fi** (it is already picked on a new install).
+2. On the phone, open **Connection** (the last capsule on the pad's top row; swipe the row to reach it) and pick **Wi-Fi** (it is already picked on a new install).
 3. Tap **Scan QR code** and point the camera at the PC's code. That's all: from now on the phone connects by itself whenever GP is open.
 4. No camera handy? While the PC's **Pair a new phone** window is open (2 minutes; reopen it from the tray menu's **Pair new phone…**), tap **Connect** beside the PC under *Found on this network*, check that both screens show the same six-digit code, then tap **Confirm** on the phone and **Allow** on the PC.
 5. PC not listed? Type its address under **Enter PC address** and tap **Find**.
@@ -50,12 +50,12 @@ GP opens on the **pad**: the whole screen is your controller.
 1. **+** adds a workspace (a ready-made setup or a blank one). Try **Dial controller**: a game pad with a big left stick, and the D-pad and ABXY as wheels your thumb rolls around.
 2. Each **workspace** has a capsule. A new install has three: **Controller** (an Xbox-style pad on screen), **WASD** (keys and mouse for shooters) and **Keyboard**. Tap one to switch.
 3. The workspace you're on is lit in its colour. Tap it again to change its layout (edit mode, step 5).
-4. The **devices** capsule: what a controller, keyboard or mouse attached to the phone does in this workspace.
-5. **App** (gear): settings for the whole app.
-6. **Defaults** (sliders): settings every workspace follows unless it sets its own.
-7. **Connection**: the link to the PC. A dot after its name means there are tips to make the link faster.
-8. **←** goes to the previous workspace. **Hold ← or →** for fullscreen (the top row hides); hold it again, or press Back, to leave it.
-9. **→** goes to the next workspace.
+4. **Connection**: the link to the PC. A dot after its name means there are tips to make the link faster.
+5. The **devices** capsule: what a controller, keyboard or mouse attached to the phone does in this workspace.
+6. **App** (gear): settings for the whole app.
+7. **Defaults** (sliders): settings every workspace follows unless it sets its own.
+8. **Stats**: how you move the phone in play. **Easy to miss:** the row scrolls sideways when you have more workspaces than fit.
+9. **←** goes to the previous workspace, **→** (top right; a long top row covers it) to the next. **Hold ← or →** for fullscreen (the top row hides); hold it again, or press Back, to leave it.
 10. Empty space is a **touchpad**: one finger moves the mouse, a tap clicks, two fingers scroll, as on a laptop.
 11. Buttons light up while they press something.
 12. Sticks work like a controller's stick (this one presses W, A, S and D).
@@ -74,13 +74,13 @@ Tap the capsule of the workspace you're on to open **edit mode**. There's no Edi
 2. **↶ ↷** undo and redo. A two-finger tap anywhere also undoes, a three-finger tap redoes.
 3. The sliders icon opens this **workspace's settings**.
 4. The lock stops drags and pinches from moving what's already placed.
-5. **Done** saves. **Cancel** throws the changes away (it asks first).
+5. **Done** saves. **Cancel**, at the far end of the menu's row, throws the changes away (it asks first).
 6. **Select** picks several controls at once, to move, group or sync them.
 7. **Configure** opens the selected control's settings.
 8. **Map** opens the selected control's mapping editor (what it presses).
 9. **Add +** lists what you can add: buttons, sticks and gyro displays. Tap one, or drag it onto the pad where you want it.
 10. The menu's row scrolls sideways for more.
-11. A selected control shows in amber. Drag it to move it, pinch with two fingers to resize. **Tap it again** to open its mapping editor; **hold it** for Duplicate, Make global and Delete.
+11. A selected control has an amber frame. Drag it to move it, pinch with two fingers to resize. **Tap it again** to open its mapping editor; **hold it** for Duplicate, Make global and Delete.
 12. Drag the menu's corner grip sideways to make it wider; down gives the **Add +** list more rows.
 
 **Make it yours.** The sliders icon opens the workspace's settings. Under **Buttons**, pick a **Colour** (the whole app turns it while you're in this workspace) and a look, such as Dial, HUD or Holo. The sample there is live: press it. To change just one button, use its own **Style** page: [A control's settings](settings.md#a-controls-settings).
@@ -101,7 +101,7 @@ Every button, stick, the touchpad and every key of an attached controller have t
 8. Faded chips come from the workspace or the Defaults. Tap one to turn it off here or make your own copy. On a button they show only on cards with **Inherit** on (the pill beside the card's title, off on a new button).
 9. Drag the divider to give the cards or the library more room.
 10. The library's tabs: Recent, Presets, Keyboard, Mouse, Gamepad, Macros (sequences, typed text, camera turns), Gyro, Sensitivity, Touch, Phone, Layers, Other.
-11. **⌨ Press a key** maps whatever you press next, on a keyboard, mouse or controller attached to the phone or to the PC. Hold several together for a combo (Ctrl + C): it's set when you let go.
+11. **Press a key** maps whatever you press next, on a keyboard, mouse or controller attached to the phone or to the PC. Hold several together for a combo (Ctrl + C): it's set when you let go.
 
 The switch above the library changes how you pick. **Keyboard**, **Controller** and **Mouse** show a picture: tap a key or button on it to add it to the picked card, tap it again to remove it. **Try it** gives you a live copy of the control: touch it and see what it would send. Nothing reaches the PC while you try.
 

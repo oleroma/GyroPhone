@@ -34,7 +34,7 @@ Pages that belong to a workspace add a few things:
 2. **Layers**: pick **Base** or one of this workspace's layers. A layer's page shows only what a layer may change, and its values apply while that layer is in use.
 3. Category tabs, as above.
 4. A setting this level sets itself is highlighted, with **↺ Reset** to follow the level above again. **↺ Reset all to Defaults** above the card does that for every setting on the page, the colour, backdrop and look included (it asks first).
-5. The pink line lists the levels below that set their own value, such as a layer or a button ("1 own: Aim Ratchet enables"). When it lists more than a few, tap it to see them all; **Reset children** makes them all follow this value again (it asks first).
+5. The line under a setting lists the levels below that set their own value, such as a layer or a button ("1 own: Aim Ratchet enables"). When it lists more than a few, tap it to see them all; **Reset children** makes them all follow this value again (it asks first).
 
 ## Who follows whom
 
@@ -107,7 +107,7 @@ The **App** capsule (gear) on the pad. Settings for the whole app, the same in e
 1. **Mappings**: the touchpad and gyro mappings every workspace starts from.
 2. **↺ Reset all to built-in**: puts every default back to GP's own (greyed while nothing differs).
 
-The **Defaults** capsule (sliders icon) on the pad. The same categories as a [workspace's settings](#workspace-settings), plus **Mappings**: the touchpad and gyro mappings every workspace starts from. Every workspace follows these values unless it sets its own. Each value that differs from GP's built-in one is highlighted with **↺**, and the pink line under a setting lists the workspaces, layers and buttons that set their own.
+The **Defaults** capsule (sliders icon) on the pad. The same categories as a [workspace's settings](#workspace-settings), plus **Mappings**: the touchpad and gyro mappings every workspace starts from. Every workspace follows these values unless it sets its own. Each value that differs from GP's built-in one is highlighted with **↺**, and the line under a setting lists the workspaces, layers and buttons that set their own.
 
 ## Workspace settings
 
@@ -191,15 +191,15 @@ Tap the capsule of the workspace you're on (**Easy to miss:** there is no Edit b
 
 ## A control's settings
 
-![A button's settings, Look tab](images/control-settings.png)
+![A button's settings, Shape & size tab](images/control-settings.png)
 
 1. **Save as preset** (next to **Duplicate** and **Delete**, red).
 2. **Mappings**: back to the button's mapping editor.
-3. The tabs, here **Look**.
+3. The tabs, here **Shape & size**. The row scrolls sideways for more.
 
 **⚙ Settings** in a control's mapping editor, or **Configure** in edit mode. The tabs:
 
-- **Shape & size** (called Look in the picture): the shape (Circle, Square, Pill, Hexagon, Arrow, Wheel slot and more; **↻ Turn 90°** turns one that points somewhere), layer (Auto, Front or Back), **Shares touches** (also fires when a finger lands on a control in front of it), **Own opacity**, **Fade when idle** (fades after 3 s without a touch, comes back at once) and size (width and height, but one size for a circle; what is grouped or size-synced with it changes along). The label is typed in the mapping editor's title.
+- **Shape & size**: the shape (Circle, Square, Pill, Hexagon, Arrow, Wheel slot and more; **↻ Turn 90°** turns one that points somewhere), layer (Auto, Front or Back), **Shares touches** (also fires when a finger lands on a control in front of it), **Own opacity**, **Fade when idle** (fades after 3 s without a touch, comes back at once) and size (width and height, but one size for a circle; what is grouped or size-synced with it changes along). The label is typed in the mapping editor's title.
 - **Style**: how it looks, see [below](#style).
 - **Layers** (only when the workspace has layers): **Follows layers while held** (when a layer changes, a finger already on the button lets go and takes the new layer's mapping at once).
 - **Press**: **How** the button's chips work unless they set their own: **Held** (default), **Once**, **Toggle** or **Repeat**. A Toggle button also has **Initial state** (On or Off when the workspace opens) and **Also ends on** (a Let go mapping, the next input, the same keystroke, or a timer).
@@ -267,23 +267,23 @@ The devices capsule on the pad (gamepad, keyboard and mouse icons with the prese
 
 1. The preset in use here. Tap another tab to use it in this workspace at once (nothing to save). **None** makes attached devices do nothing.
 2. **Easy to miss:** hold a preset's tab to rename, duplicate, reset or delete it. **+ Preset** adds one.
-3. Purple controls do something other than themselves; the number after ↪ is how many things, across all layers.
-4. Grey controls do just themselves (A sends A).
+3. Coloured controls do something other than themselves, and the text beside them says what; **+1** after it counts what else they do (gestures, layers).
+4. Grey controls do just themselves (A sends A). A dashed outline, as here, means the control does nothing.
 5. **Tap** a control to open its mapping editor. **Easy to miss:** **hold** it to see what it does, and **hold and drag it onto another control** to swap everything the two do (a bar offers **Undo** for 5 s). Sticks swap only with sticks, and the mouse's **Move** can't be swapped; controls a drag can't land on fade.
 6. Switch between **Controller**, **Keyboard**, **Mouse** and **Phone** (the volume buttons).
-7. **⌨ Press a button**: press any control on an attached device and its mapping editor opens.
+7. **Press a button…**: press any control on an attached device and its mapping editor opens.
 
 More:
 
 ![The Keyboard view](images/devices-keyboard.png)
 
-1. A purple key does something else (here W, A, S and D, each ↪ 1). Tap it to change it.
+1. A coloured key does something else, written under its name (here W, A, S and D press the D-pad). Tap it to change it.
 2. Grey keys, like Space, just send themselves.
 
 ![The Mouse view](images/devices-mouse.png)
 
 1. The wheel. Tap it to choose what turning it, tilting it left or right, and clicking it do.
-2. The side buttons **4** and **5**.
+2. The side buttons **4** (here it presses Q) and **5**.
 3. **Move**: what the mouse's movement does.
 
 - **Stick tuning** (a stick's ⚙): inner deadzone, outer deadzone, curve (Linear, Soft, Aggressive), sensitivity, how wide each direction's slice is, the **Outer ring**, and **Flick stick**. A picture shows the slices and a dot follows the real stick.
@@ -336,19 +336,20 @@ Also under Overlays: **Hide all overlays** (**Ctrl+Alt+O**), **All behind** (the
 
 The companion's main window has a sidebar of pages:
 
-1. **Home**: what's wrong (if anything) with a button to fix it, then the cards below.
+1. **Home**: what's wrong (if anything) with a button to fix it, the link's state and the phone's name, then the parts below.
 2. **Phones**: pairing and paired phones.
 3. **Gamepad**: the virtual controller games see.
 4. **Overlays**: windows that show the phone's motion over the game or in a stream.
 5. **Connection**: network, firewall and USB.
 6. **Performance**: link numbers, Diagnostics and speed settings.
-7. **App**: startup, tray icon, Press a key.
-8. **Phone** card: which phone is connected, with **Pair new phone** while none is.
-9. **Link** card: the way the packets go, such as "Router Wi-Fi · PC Ethernet".
-10. **Gamepad** card: the output games see, and which PC controller ratchets the gyro when the phone's **Use PC controller for gyro ratchet** is on.
-11. **Pause input**.
+7. **App**: startup, the windows' colour, tray icon, Press a key.
+8. **Delay**: the typical time from the phone sending to this PC receiving, on a dial from 0 to 20 ms.
+9. **Signal path**: from the phone over the link and the input to what the game sees. A green dot works, amber needs a look, grey waits. **Easy to miss:** click a part to open its page.
+10. The link's readings: **Slowest 1%**, **Lost**, **Jitter** and **Packets** a second. A number turns amber when it's bad. Like the dial, they show only while a phone is connected.
+11. **Gamepad**: the output games see. Under **Pause input** it also names the PC controller that ratchets the gyro, when the phone's **Use PC controller for gyro ratchet** is on.
+12. **Pause input**.
 
-**Details** at the bottom has the full status. A warning bar shows **Restart as administrator** when a game running as administrator blocks keyboard and mouse input.
+While something needs you, the next step has its button under the phone's name: **Pair new phone**, **Check the connection** or **Resume input**. **Details** at the bottom has the full status. A warning bar shows **Restart as administrator** when a game running as administrator blocks keyboard and mouse input.
 
 ## Phones
 
@@ -380,7 +381,7 @@ The companion's main window has a sidebar of pages:
 2. **Hide all**.
 3. **All behind**: the game covers every overlay that follows it, OBS still records them. Overlays with their own **Behind other windows** keep it; the **↺ N** button next to it (shown only then) makes all N follow again.
 4. **Level all**: the way you hold the phone now shows face-on.
-5. A window's **Show** box (the row itself picks it).
+5. A window's **Show** switch (the row itself picks it).
 6. **Add overlay**.
 7. **Shortcuts**: click a field and press the new keys; **✕** (or Delete in the field) removes it, Esc keeps the old one.
 8. The picked window's tabs.
@@ -390,7 +391,7 @@ The companion's main window has a sidebar of pages:
 Windows that draw the phone's motion over your game or for OBS.
 
 - On top: **Edit** (drag and resize the windows; otherwise the mouse goes through them), **Hide all**, **All behind** and **Level all**.
-- The list of overlay windows, each with its **Show** switch, and **Add overlay**: **Phone** (the phone in 3D with your layout and presses), **3D shape**, **Attitude indicator**, **Bubble disk**, **Ratchet ring**, **Speed graph**, **FPS** (the game's frame rate), **Keys** (the controller keys you press and what they send) and **Pointer**. Your saved presets show after them with a ★ (**Easy to miss:** right-click one to rename or delete it).
+- The list of overlay windows, each with its **Show** switch, and **Add overlay**: **Phone** (the phone in 3D with your layout and presses), **3D shape**, **Attitude indicator**, **Bubble disk**, **Ratchet ring**, **Speed graph**, **FPS** (the game's frame rate), **Keys** (the controller keys you press and what they send), **System** (the PC's load), **Connection** (the phone link) and **Pointer**. Your saved presets show after them with a ★ (**Easy to miss:** right-click one to rename or delete it).
 - The picked window's settings: its **label** on top, then tabs:
   - **Window**: **Show this overlay**, **Behind other windows**, **Background** (**Transparent**, **Green** for an OBS chroma key, or **Dark**), **Opacity**, **Quality** and **Frame rate**. Size is set in Edit, by dragging or with the mouse wheel.
   - **Look**: the kind's own options and its colours.
@@ -411,7 +412,7 @@ The right side of the Overlays page, with a Phone overlay picked.
 1. **Show this overlay**.
 2. **Behind other windows**: the game covers it, OBS Window Capture still records it.
 3. **Background**: Transparent, Green (for an OBS chroma key) or Dark.
-4. **Opacity** (100%).
+4. **Opacity** (100%). Overlays with a panel or background behind their numbers (such as FPS and Keys) also have **Panel**, how solid it is.
 5. **Quality**: High, Balanced or Fast (the quickest for big windows).
 6. **Frame rate**: every screen refresh, about 60 fps (default) or about 30 fps.
 7. **Save as preset**: adds it to **Add overlay** with a ★.
@@ -426,10 +427,12 @@ Save as preset and Remove are under every tab.
 1. **Finger dots** (off).
 2. **Finger trails** (on).
 3. **Axonometric view**: seen from 30° round and 30° above instead of face-on.
-4. **Controller handles**: while a controller is attached, always, or off.
-5. **Controller**: the one on the phone, or the one plugged into the PC (needs "Use PC controller for gyro ratchet" on the phone).
-6. Each colour: click it to pick another.
-7. **Default colours** puts them all back.
+4. **Real look** (on): the phone and controller with real materials and light, drawn by the graphics card. Off, the plain look.
+5. **Controller handles**: while a controller is attached, always, or off.
+6. **Controller**: the one on the phone, or the one plugged into the PC (needs "Use PC controller for gyro ratchet" on the phone).
+7. **Controller model** (only with Real look): GP handles or the 8BitDo Ultimate Mobile.
+8. Each colour: click it to pick another.
+9. **Default colours** puts them all back.
 
 ### Look tab: 3D shape
 
@@ -450,7 +453,7 @@ Save as preset and Remove are under every tab.
 3. Speed graph: its range, ±180 to ±1440 °/s.
 4. Speed graph: how many seconds it shows.
 
-The Ratchet ring, FPS and Attitude indicator have only their colours. The Ratchet ring, Speed graph, FPS and Keys don't turn with the phone, so they have no Turning tab.
+The Ratchet ring, FPS, Connection and Attitude indicator have only their colours. System picks its **Rows** (CPU, RAM, Integrated GPU, Dedicated GPU) and how many **Top apps** each shows (Off, 3 or 5). The Ratchet ring, Speed graph, FPS, Keys, System and Connection don't turn with the phone, so they have no Turning tab.
 
 ### Look tab: Keys
 
@@ -574,12 +577,13 @@ In the Overlays page's left column, for every overlay.
 Measured only while this page is open or Diagnostics is on.
 
 - **Link**: the way the packets go, packets a second, loss, signal, round trip, latency and jitter, with graphs. **Measure buttons** times your presses ([latency test](../spec/pc-latency-test.md)).
-- **Diagnostics**: the same switch as the phone's (they follow each other), **Keep**, **Save**, **Open debug folder**, and the **A/B test** (**A/B input program** or **A/B overlays**, **Switch every** 1 to 10 min, **Stop A/B**): it switches one thing back and forth while you play, so you can compare the two on the same day. A warning names programs keeping the PC busy.
+- **Diagnostics**: the same switch as the phone's (they follow each other), **Keep** (3 min), what to **Record** besides the link and each press (**PC load** and **Game frames**, both on), **Save**, **Open debug folder**, and the **A/B test** (**A/B input program** or **A/B overlays**, **Switch every** 1 to 10 min, **Stop A/B**): it switches one thing back and forth while you play, so you can compare the two on the same day. A warning names programs keeping the PC busy.
 - **Results**: one row per saved record (loss, late packets, latency, frame rate, CPU), with **Open results** and **Open folder**.
 - **Mouse**: **Catch-up time** (16 ms): a late stretch of mouse motion is spread over at most this long instead of jumping.
 - **Link gaps**: **Hold keys through gaps** (1 s): when the phone's packets stop for a moment (a router pausing its Wi-Fi), held keys, buttons and sticks stay held this long instead of being let go and pressed again. **Pause Wi-Fi scans while playing** (on): only when this PC itself is on Wi-Fi; stops Windows' background Wi-Fi scans while the phone is connected, since they hold up packets on many Wi-Fi cards.
 - **Keyboard and mouse**: **Use input driver** (off, only shown with the optional driver installed) and **Delivery test** (times each mouse move from GP to a window in front, like a game).
 - **Input program**: **Use the Rust input program** (on): which of GP's two input programs runs. Rust is the main one; the original C# one is only a fallback, and GP switches to it by itself if Rust fails.
+- **Overlays**: **Graphics card**, which card draws the overlays on a PC with two (Windows' choice).
 - **Log**: **Open log folder**.
 - **Set up FPS helper**: shown when an FPS overlay needs it. It asks once for administrator rights, then the frame counter works without asking again.
 
@@ -588,10 +592,13 @@ Measured only while this page is open or Diagnostics is on.
 ![The App page on the PC](images/pc-app.png)
 
 1. **Start with Windows**.
-2. What a left click on the tray icon does.
-3. **Use this PC's keys for Press a key**.
+2. **Colour**: one of twelve colours for the companion's windows.
+3. Any other colour: type its hex code in the field, or pick one with **Any colour…**.
+4. What a left click on the tray icon does.
+5. **Use this PC's keys for Press a key**.
 
 - **Startup**: **Start with Windows** (off): the companion starts when you sign in and waits in the tray. Otherwise start it yourself before playing.
+- **Colour**: a hex code works as soon as it's complete. **Use the default** (shown once you've picked another) goes back to GP's own ice blue. The phone has its own Colour.
 - **Tray icon**: what a left click does: **Opens this window** or **Pairs a new phone**.
 - **Press a key**: **Use this PC's keys for Press a key** (on: the phone's ⌨ Press a key also hears this PC's keyboard, mouse and controller; it only listens, the key still does what it does in the game) and **Notify when the phone listens for a key** (on; only while the first switch is on).
 - **About**: the version.
@@ -630,7 +637,7 @@ Everything in GP that has no button of its own:
 - Tap a slider to type its exact value.
 - Press the sample in a look's settings to see its press effect.
 - Hold a category tab and drag it to reorder.
-- Tap the pink line under a setting to see every level that sets its own.
+- Tap the "own" line under a setting to see every level that sets its own.
 
 **On the devices screen**
 - Hold a preset tab to rename, duplicate or delete it.

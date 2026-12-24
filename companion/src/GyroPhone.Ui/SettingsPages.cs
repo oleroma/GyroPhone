@@ -93,7 +93,7 @@ internal sealed class GamepadPage : Page
     private readonly Seg<OutputMode> _output;
     private readonly TextBlock _outputHint;
     private readonly CheckBox _pause;
-    private readonly Rectangle _driverDot;
+    private readonly Ellipse _driverDot;
     private readonly TextBlock _driver;
     private readonly WrapPanel _driverButtons;
 
@@ -118,7 +118,7 @@ internal sealed class GamepadPage : Page
         _root.Children.Add(input);
 
         var (driver, db) = Parts.Card("Driver");
-        _driverDot = new Rectangle { Width = 8, Height = 8, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        _driverDot = new Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         _driver = Parts.Text("");
         var row = new DockPanel();
         row.Children.Add(_driverDot);
@@ -157,7 +157,7 @@ internal sealed class GamepadPage : Page
 internal sealed class ConnectionPage : Page
 {
     private readonly StackPanel _root = new();
-    private readonly (Rectangle Dot, TextBlock Text, Button Fix) _network, _firewall, _usbRule, _server, _admin;
+    private readonly (Ellipse Dot, TextBlock Text, Button Fix) _network, _firewall, _usbRule, _server, _admin;
     private readonly CheckBox _usbDirect;
     private readonly Button _adb, _driverHelp;
 
@@ -192,14 +192,14 @@ internal sealed class ConnectionPage : Page
     }
 
     /// <summary>One check row: a status dot, its name and state, and the button that fixes it.</summary>
-    private static (Rectangle, TextBlock, Button) Check(StackPanel parent, string name, string fixLabel, Action fix)
+    private static (Ellipse, TextBlock, Button) Check(StackPanel parent, string name, string fixLabel, Action fix)
     {
         var g = new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var dot = new Rectangle { Width = 8, Height = 8, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        var dot = new Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         g.Children.Add(dot);
         var n = Parts.Text(name);
         n.VerticalAlignment = VerticalAlignment.Center;
@@ -219,7 +219,7 @@ internal sealed class ConnectionPage : Page
         return (dot, t, b);
     }
 
-    private static void Set((Rectangle Dot, TextBlock Text, Button Fix) row, bool? ok, string text, bool showFix)
+    private static void Set((Ellipse Dot, TextBlock Text, Button Fix) row, bool? ok, string text, bool showFix)
     {
         row.Dot.SetResourceReference(Shape.FillProperty, ok switch { true => "OkBrush", false => "WarnBrush", null => "FaintBrush" });
         row.Text.Text = text;

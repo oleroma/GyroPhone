@@ -98,8 +98,8 @@ object BuiltinProfiles {
             control("lt", b, "LT", p(0.12f, 0.19f, 0.12f), p(0.31f, 0.12f, 0.18f), sq),
             control("rb", b, "RB", p(0.95f, 0.19f, 0.12f), p(0.89f, 0.12f, 0.18f), sq),
             control("rt", b, "RT", p(0.88f, 0.19f, 0.12f), p(0.69f, 0.12f, 0.18f), sq),
-            control("view", b, "View", p(0.44f, 0.13f, 0.10f), p(0.38f, 0.54f, 0.13f), sq),
-            control("menu", b, "Menu", p(0.56f, 0.13f, 0.10f), p(0.62f, 0.54f, 0.13f), sq),
+            control("view", b, "View", p(0.44f, 0.19f, 0.10f), p(0.38f, 0.54f, 0.13f), sq),
+            control("menu", b, "Menu", p(0.56f, 0.19f, 0.10f), p(0.62f, 0.54f, 0.13f), sq),
             control("gyro", b, "Gyro", p(0.66f, 0.47f, 0.13f), p(0.48f, 0.90f, 0.13f)),
             // Stick clicks, beside their sticks.
             control("l3", b, "L3", p(0.26f, 0.40f, 0.10f), p(0.10f, 0.56f, 0.11f)),
@@ -168,8 +168,8 @@ object BuiltinProfiles {
             listOf(
                 key("lt", "LT", p(0.075f, 0.24f, 0.20f * landScale), p(0.13f, 0.16f, 0.20f * portScale)), key("lb", "LB", p(0.185f, 0.24f, 0.20f * landScale), p(0.36f, 0.16f, 0.20f * portScale)),
                 key("rb", "RB", p(0.815f, 0.21f, 0.20f * landScale), p(0.64f, 0.16f, 0.20f * portScale)), key("rt", "RT", p(0.925f, 0.21f, 0.20f * landScale), p(0.87f, 0.16f, 0.20f * portScale)),
-                control("view", b, "View", p(0.44f, 0.13f, 0.12f * landScale), p(0.38f, 0.50f, 0.13f * portScale)),
-                control("menu", b, "Menu", p(0.56f, 0.13f, 0.12f * landScale), p(0.62f, 0.50f, 0.13f * portScale)),
+                control("view", b, "View", p(0.44f, 0.19f, 0.12f * landScale), p(0.38f, 0.50f, 0.13f * portScale)),
+                control("menu", b, "Menu", p(0.56f, 0.19f, 0.12f * landScale), p(0.62f, 0.50f, 0.13f * portScale)),
                 control("gyro", b, "Gyro", p(0.50f, 0.36f, 0.18f * landScale), p(0.49f, 0.755f, 0.14f * portScale)),
                 control("l3", b, "L3", p(0.275f, 0.36f, 0.11f * landScale), p(0.09f, 0.50f, 0.12f * portScale)),
                 control("r3", b, "R3", p(0.505f, 0.88f, 0.11f * landScale), p(0.91f, 0.50f, 0.12f * portScale)),
@@ -195,7 +195,7 @@ object BuiltinProfiles {
         val b = TouchKind.BUTTON
         val sq = TouchShape.SQUARE
         val numbers = (1..4).map { n ->
-            control("k$n", b, "$n", p(0.38f + (n - 1) * 0.08f, 0.12f, 0.11f), p(0.27f + n * 0.13f, 0.56f, 0.11f), sq)
+            control("k$n", b, "$n", p(0.38f + (n - 1) * 0.08f, 0.18f, 0.11f), p(0.27f + n * 0.13f, 0.56f, 0.11f), sq)
         }
         listOf(
             control("move", TouchKind.STICK, "WASD", p(0.14f, 0.64f, 0.38f), p(0.25f, 0.81f, 0.40f)),

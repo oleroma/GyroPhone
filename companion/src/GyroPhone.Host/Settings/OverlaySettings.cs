@@ -737,7 +737,7 @@ public sealed class OverlaySettings
         new("move_toward", "Moving toward you", 0xFF8080FF),
         new("move_away", "Moving away", 0xFF808000),
         new("outline", "Paint outline", 0xB3000000),
-        new("rifle", "Rifle", 0xFF5A616C),
+        new("rifle", "Gun", 0xFF5A616C),
         new("fire", "Fire", 0xFFFF4A3D),
         new("fire_behind", "Fire behind", 0xFF8A1E18),
         new("aim", "Aim", 0xFF4AD8FF),
