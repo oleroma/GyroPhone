@@ -59,7 +59,7 @@ On the PC:
 12. [Overlays](pc-overlays.md): the phone, 3D shape, attitude and bubble overlay windows.
 13. [Install and update](pc-install-update.md): where it lives, self-update, firewall, key swap.
 14. [Latency test](pc-latency-test.md): Measure buttons, and the video latency test tool (`tools/latency-test`, not in the app).
-    - [Raw motion for games](pc-motion-server.md): the local motion server's format, for a game that reads the phone's gyro itself.
+    - [Raw motion and controls for games](pc-motion-server.md): the local motion server's format, for a game that reads the phone's gyro itself.
 
 Shared:
 

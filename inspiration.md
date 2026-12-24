@@ -19,6 +19,7 @@ GyroPhone was written with the help of AI (Claude). No screenshots, images or co
 ## Games
 
 - Popular shooters (such as Counter-Strike 2 and Apex Legends) are named in sensitivity presets, so gyro speed can match the game's camera.
+- **Peak**: a shooter by GyroPhone's own maker, which reads GyroPhone's motion and controls directly; a workspace preset and a mapping tab are named after it.
 
 ## Other software
 

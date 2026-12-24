@@ -6,12 +6,15 @@ import com.oleroma.gyrophone.core.hid.HidUsage
 import com.oleroma.gyrophone.core.model.AndroidKey
 import com.oleroma.gyrophone.core.model.Bindings
 import com.oleroma.gyrophone.core.model.BuiltinProfiles
+import com.oleroma.gyrophone.core.model.Describe
+import com.oleroma.gyrophone.core.model.GamepadAxis
 import com.oleroma.gyrophone.core.model.GamepadButton
 import com.oleroma.gyrophone.core.model.GyroMode
 import com.oleroma.gyrophone.core.model.Inheritance
 import com.oleroma.gyrophone.core.model.InputSource
 import com.oleroma.gyrophone.core.model.NavCorners
 import com.oleroma.gyrophone.core.model.OutputTarget
+import com.oleroma.gyrophone.core.model.PeakActions
 import com.oleroma.gyrophone.core.model.ProfileJson
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
@@ -213,6 +216,19 @@ class PresetsTest {
         assertEquals(GamepadState.TRIGGER_MAX, g.rt)
         assertEquals(GamepadState.TRIGGER_MAX, g.lt)
         assertTrue(g.lx > 0 && g.ly < 0)
+    }
+
+    @Test fun peakActionsCoverThePresetOnTouchAndOnTheController() {
+        val w = BuiltinProfiles.peakWorkspace
+        val touch = w.mappings.filter { !it.source.isWorkspaceInput }.map { it.target }.toSet()
+        assertEquals(PeakActions.targets.toSet(), touch)
+        assertEquals(PeakActions.all.size, touch.size)
+        // The picker offers each, and an attached controller has all but the touchpad click.
+        assertTrue(Describe.allTargets.containsAll(PeakActions.targets))
+        val pad = w.pads.single().mappings.map { it.target }.toSet()
+        assertEquals(setOf<OutputTarget>(OutputTarget.Pad(GamepadButton.SHARE)), touch - pad)
+        assertEquals("Fire · RT", PeakActions.label(OutputTarget.PadAxis(GamepadAxis.RT)))
+        assertEquals(null, PeakActions.label(OutputTarget.Pad(GamepadButton.RB)))
     }
 
     @Test fun presetsRoundTripAsJson() {

@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.ui
 
+import com.oleroma.gyrophone.core.model.PeakActions
 import com.oleroma.gyrophone.core.model.NamedSens
 import android.content.res.Configuration
 import androidx.compose.material3.HorizontalDivider
@@ -269,7 +270,7 @@ private class MapPreset(
 )
 
 private enum class LibraryTab(val label: String) {
-    RECENT("Recent"), PRESETS("Presets"), KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad"),
+    RECENT("Recent"), PEAK("Peak"), PRESETS("Presets"), KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad"),
     GYRO("Gyro"), SENSITIVITY("Sensitivity"), TOUCH("Touch"), PHONE("Phone"), LAYERS("Layers"), OTHER("Other"),
 }
 
@@ -277,6 +278,7 @@ private fun group(name: String): List<OutputTarget> =
     Describe.targetGroups.firstOrNull { it.first == name }?.second.orEmpty()
 
 private fun tabTargets(tab: LibraryTab, extras: List<OutputTarget>): List<OutputTarget> = when (tab) {
+    LibraryTab.PEAK -> PeakActions.targets
     LibraryTab.KEYBOARD -> group("Keyboard")
     LibraryTab.MOUSE -> group("Mouse") + group("Mouse motion")
     LibraryTab.GAMEPAD -> group("Gamepad buttons") + group("Gamepad sticks & triggers")
@@ -2083,12 +2085,15 @@ internal fun ControlMappingScreen(
     }
 
     var query by remember { mutableStateOf("") }
-    val tabs = remember(extras, physical) {
-        LibraryTab.entries.filter { !(physical && it == LibraryTab.PHONE) }
+    // A workspace whose controls go to a game directly: Peak's actions by name.
+    val peak = sensLevel().gyro.emulatorControls
+    val tabs = remember(extras, physical, peak) {
+        LibraryTab.entries.filter { !(physical && it == LibraryTab.PHONE) && (peak || it != LibraryTab.PEAK) }
     }
     var tab by remember(control.id) {
         mutableStateOf(
             when {
+                peak -> LibraryTab.PEAK
                 recent.isNotEmpty() -> LibraryTab.RECENT
                 control.kind == TouchKind.STICK && !physical -> LibraryTab.PRESETS
                 else -> LibraryTab.KEYBOARD
@@ -2109,7 +2114,7 @@ internal fun ControlMappingScreen(
         val shownTargets = when {
             q.isNotEmpty() -> (Describe.allTargets + namedTargets + extras).distinct().filter {
                 Describe.shortTarget(it).contains(q, ignoreCase = true) || Describe.target(it)
-                    .contains(q, ignoreCase = true)
+                    .contains(q, ignoreCase = true) || (peak && PeakActions.label(it)?.contains(q, ignoreCase = true) == true)
             }
 
             tab == LibraryTab.RECENT -> recent
@@ -2201,7 +2206,7 @@ internal fun ControlMappingScreen(
                         }
                         for (t in shownTargets) {
                             LibraryChip(
-                                text = Describe.shortTarget(t),
+                                text = (if (peak) PeakActions.label(t) else null) ?: Describe.shortTarget(t),
                                 enabled = selected != null && allows(selectedAllowed, t),
                                 mapped = t in current,
                                 preset = false,

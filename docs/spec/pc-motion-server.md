@@ -1,12 +1,14 @@
-# PC: raw motion for games
+# PC: raw motion and controls for games
 
-A game on the PC can read the phone's raw gyro and accelerometer from the companion, without a virtual controller. It is the same local server as [Motion for emulators](pc-virtual-devices.md#motion-for-emulators-cemuhook): the cemuhook ("DSU") protocol, UDP on **127.0.0.1:26760**. This page is what a game needs to use it. A header-only C++20 decoder and a small recorder are in `tools/motion-client/`.
+A game on the PC can read the phone's raw gyro and accelerometer, and its buttons and sticks, from the companion, without a virtual controller. It is the same local server as [Motion for emulators](pc-virtual-devices.md#motion-for-emulators-cemuhook): the cemuhook ("DSU") protocol, UDP on **127.0.0.1:26760**. This page is what a game needs to use it. A header-only C++20 decoder and a small recorder are in `tools/motion-client/`.
 
 ## What must run
 
 - The companion on the same PC, connected to the phone. Finding and pairing the phone is theirs; the game does neither.
 - On the phone: **Motion for emulators** on in the workspace being played (Workspace › Gyro, off by default), and the pad open. The server starts with the first motion that arrives with it on, and then runs until the companion closes.
+- For buttons and sticks: **Controls for games** on in that workspace too (off by default). GP's virtual pad then stays at rest. Off, they read as at rest here and go to the virtual pad.
 - GP's own gyro mouse off in that workspace, or it moves the mouse as well.
+- The **Peak** workspace ("+" capsule › Peak) has all of this set.
 
 ## Axes and units
 
@@ -31,7 +33,7 @@ The phone turns the axes for the way the screen is rotated, and by the workspace
 - Not smoothed. The phone's calibrated gyro bias is already taken off; what is left is small and drifts slowly.
 - **Sequence** counts the packets sent to this client: a gap is a packet lost inside the PC. Samples lost on the way from the phone (more than the 8 each phone packet repeats) leave no gap in it, but the time steps over them.
 - **Time** is in µs and starts near 0 when the server starts. Its steps are the phone sensor's own; only a rest (below) moves it on by the PC's clock. After a rest a step can be 0. Multiply each rate by the step since the sample before.
-- **Rest**: when the pad closes, the companion is paused or the phone goes silent (60 ms), one sample with gyro 0 comes, if it was turning, and then nothing. Take a silence of 100 ms as not turning.
+- **Rest**: when the pad closes, the companion is paused or the phone goes silent (60 ms), one sample with gyro 0 comes, if it was turning, and then no new sample (`time` stands still). Take 100 ms without one as not turning.
 - The first packet after subscribing repeats the last known reading, however old. Use it only as a starting point.
 
 ## Packets
@@ -59,16 +61,33 @@ Little-endian. Header of every packet:
 | 30 | u8 | battery, 5 (full) |
 | 31 | u8 | 1: connected |
 | 32 | u32 | sequence |
-| 36 | 32 bytes | buttons, sticks, touches: always at rest. Read GP's virtual controller for them |
+| 36 | u8 | bits: 0x80 D-pad left, 0x40 down, 0x20 right, 0x10 up, 0x08 Options, 0x04 R3, 0x02 L3, 0x01 Share |
+| 37 | u8 | bits: 0x80 Square, 0x40 Cross, 0x20 Circle, 0x10 Triangle, 0x08 R1, 0x04 L1, 0x02 R2, 0x01 L2 (the triggers' as soon as they leave 0) |
+| 38 | u8 | PS button, 0 or 1 |
+| 39 | u8 | touchpad click, 0 or 1 |
+| 40 | u8 × 4 | left x, left y, right x, right y: 128 centre, right and up larger |
+| 44 | u8 × 12 | D-pad left, down, right, up, Square, Cross, Circle, Triangle, R1, L1: 0 or 255; then R2, L2: 0..255 |
+| 56 | 12 bytes | touches: always 0 |
 | 68 | u64 | time, µs |
 | 76 | f32 × 3 | accelerometer x, y, z in g, each negated |
 | 88 | f32 × 3 | gyro pitch (x), yaw (y, negated), roll (z, negated) in deg/s |
 
 On Windows, asking before the server is up makes the next receive fail with `WSAECONNRESET`: ignore it and keep asking. A new server id means the companion restarted: start sequence and time afresh.
 
+## Controls
+
+With **Controls for games** on:
+
+- Every packet carries the controls as they are now. A press stays in the packets until its release; one shorter than 20 ms is held for 20 ms.
+- A change is sent at once in a packet of its own, also with the phone still. It repeats the last sample with the **same time**, so the step is 0 and it turns nothing twice.
+- After 50 ms without a packet the state is repeated. Take 250 ms of silence as everything let go.
+- Paused, locked or without the phone, one packet with everything at rest comes.
+- Outputs are the workspace's gamepad ones: A Cross, B Circle, X Square, Y Triangle, LB / RB L1 / R1, View Share, Menu Options, Guide PS, Share the touchpad click. M1 to M4 have no place here.
+- What Peak does with each is in `core/.../model/PeakActions.kt`, the mapping library's Peak tab.
+
 ## Latency
 
-Nothing on the input path waits for a game. gp-rx copies each new sample into a fixed queue and wakes gp-dsu-tx, which sends it: one thread wake and one local datagram on top of GP's own path. That added time has not been measured on Windows. The game should read the socket on its own thread and use every sample waiting, not one a frame.
+Nothing on the input path waits for a game. gp-rx copies each new sample, and each change of the controls, into a fixed queue and wakes gp-dsu-tx, which sends it: one thread wake and one local datagram on top of GP's own path. That added time has not been measured on Windows. The game should read the socket on its own thread and use every sample waiting, not one a frame.
 
 ## Recording a capture
 
