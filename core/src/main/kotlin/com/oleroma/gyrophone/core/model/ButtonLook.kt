@@ -67,6 +67,40 @@ enum class HoldEffect(val label: String) { STEADY("Steady"), BREATHE("Breathe"),
     /** A broken ring turns slowly round it. */
     RING("Ring") }
 
+/** What light does along a control's outline as it is pressed, starting where the finger is. */
+@Serializable
+enum class EdgeLight(val label: String) {
+    NONE("Off"),
+
+    /** Runs both ways round from the finger, meets on the far side and stays while held. */
+    RUN("Run round"),
+
+    /** One highlight passes round once. */
+    GLINT("Glint"),
+
+    /** The whole outline flares and settles. */
+    FLARE("Flare"),
+
+    /** Brightest by the finger, and moves with it. */
+    FOLLOW("Follow finger"),
+}
+
+/** The light behind a pressed control, on the pad round it. */
+@Serializable
+enum class Backlight(val label: String) {
+    NONE("Off"),
+    GLOW("Glow"),
+
+    /** Swells with the press and settles to a glow. */
+    PULSE("Pulse"),
+
+    /** Beats for as long as it is held. */
+    BEAT("Heartbeat"),
+
+    /** A ring of light runs out across the pad. */
+    WAVE("Wave"),
+}
+
 /** Where a control's main colour comes from. */
 @Serializable
 enum class LookTint(val label: String) {
@@ -155,6 +189,18 @@ data class ButtonLook(
     val sliderColor2: Long? = null,
     val sliderHandle: SliderHandle? = null,
     val sliderTicks: Boolean? = null,
+    val edgeLight: EdgeLight? = null,
+    val backlight: Backlight? = null,
+    /** 0..1: how bright [edgeLight] and [backlight] are. */
+    val lightAmount: Float? = null,
+    /** How long the light takes to run, and to fade after the lift. */
+    val lightMs: Int? = null,
+    /** 0..1: how much the controls round a lit one catch its light. */
+    val lightNear: Float? = null,
+    /** null at every level: the control's own colour. */
+    val lightColor: Long? = null,
+    /** 0..1: light under a finger on the touchpad. A workspace's and the Defaults' only. */
+    val touchLight: Float? = null,
 ) {
     /** This level's own fields over [parent]'s. */
     fun over(parent: ButtonLook): ButtonLook = when {
@@ -172,6 +218,8 @@ data class ButtonLook(
         const val MAX_OUTLINE_DP = 8f
         const val MIN_PRESS_MS = 100
         const val MAX_PRESS_MS = 1500
+        const val MIN_LIGHT_MS = 150
+        const val MAX_LIGHT_MS = 1500
         const val MIN_LABEL_SCALE = 0.5f
         const val MAX_LABEL_SCALE = 2.5f
 
@@ -186,6 +234,7 @@ data class ButtonLook(
             press = PressEffect.ARC, pressMs = 200, pressGlow = 0.1f, sink = 0f, hold = HoldEffect.STEADY,
             labelScale = 1f, labelBold = false, labelStyle = LabelStyle.PLAIN,
             slider = SliderFill.GAUGE, sliderHandle = SliderHandle.LINE, sliderTicks = true,
+            edgeLight = EdgeLight.RUN, backlight = Backlight.PULSE, lightAmount = 0.6f, lightMs = 450, lightNear = 0.5f, touchLight = 0.35f,
         )
     }
 }
@@ -222,7 +271,14 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
     SLIDER_COLOR({ it.sliderColor }, { t, f -> t.copy(sliderColor = f.sliderColor) }),
     SLIDER_COLOR2({ it.sliderColor2 }, { t, f -> t.copy(sliderColor2 = f.sliderColor2) }),
     SLIDER_HANDLE({ it.sliderHandle }, { t, f -> t.copy(sliderHandle = f.sliderHandle) }),
-    SLIDER_TICKS({ it.sliderTicks }, { t, f -> t.copy(sliderTicks = f.sliderTicks) });
+    SLIDER_TICKS({ it.sliderTicks }, { t, f -> t.copy(sliderTicks = f.sliderTicks) }),
+    EDGE_LIGHT({ it.edgeLight }, { t, f -> t.copy(edgeLight = f.edgeLight) }),
+    BACKLIGHT({ it.backlight }, { t, f -> t.copy(backlight = f.backlight) }),
+    LIGHT_AMOUNT({ it.lightAmount }, { t, f -> t.copy(lightAmount = f.lightAmount) }),
+    LIGHT_MS({ it.lightMs }, { t, f -> t.copy(lightMs = f.lightMs) }),
+    LIGHT_NEAR({ it.lightNear }, { t, f -> t.copy(lightNear = f.lightNear) }),
+    LIGHT_COLOR({ it.lightColor }, { t, f -> t.copy(lightColor = f.lightColor) }),
+    TOUCH_LIGHT({ it.touchLight }, { t, f -> t.copy(touchLight = f.touchLight) });
 
     fun isSet(look: ButtonLook): Boolean = get(look) != null
 
@@ -231,6 +287,26 @@ enum class LookField(private val get: (ButtonLook) -> Any?, val take: (to: Butto
 
     /** [look] following the level above for this field again. */
     fun reset(look: ButtonLook): ButtonLook = take(look, ButtonLook.NOTHING)
+
+    companion object {
+        /** The fields a [LookTheme] leaves alone and a [LightPreset] sets. */
+        val LIGHT = listOf(EDGE_LIGHT, BACKLIGHT, LIGHT_AMOUNT, LIGHT_MS, LIGHT_NEAR, TOUCH_LIGHT)
+    }
+}
+
+/** How lively the pad's light is, in one tap. It sets every field of [LookField.LIGHT]; the light's colour stays. */
+enum class LightPreset(val label: String, private val look: ButtonLook) {
+    OFF("Off", ButtonLook(edgeLight = EdgeLight.NONE, backlight = Backlight.NONE, lightAmount = 0f, lightMs = 450, lightNear = 0f, touchLight = 0f)),
+    CALM("Calm", ButtonLook(edgeLight = EdgeLight.FOLLOW, backlight = Backlight.GLOW, lightAmount = 0.4f, lightMs = 350, lightNear = 0.25f, touchLight = 0.2f)),
+
+    /** The built-in one. */
+    ALIVE("Alive", ButtonLook.BUILT_IN),
+    WAVES("Waves", ButtonLook(edgeLight = EdgeLight.RUN, backlight = Backlight.WAVE, lightAmount = 0.8f, lightMs = 600, lightNear = 0.9f, touchLight = 0.5f)),
+    ;
+
+    fun over(to: ButtonLook): ButtonLook = LookField.LIGHT.fold(to) { r, f -> f.take(r, look) }
+
+    fun matches(shown: ButtonLook): Boolean = LookField.LIGHT.all { it.same(shown, look) }
 }
 
 /**

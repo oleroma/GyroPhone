@@ -687,6 +687,9 @@ fun PadScreen(
     val autoHide by runtime.cornerAutoHide.collectAsStateWithLifecycle()
     val visuals by runtime.touchVisuals.collectAsStateWithLifecycle()
     val trails = remember { TouchTrails() }
+    // The controls' light; [lightOn] while any look here has some.
+    val lights = remember { PadLights() }
+    var lightOn by remember { mutableStateOf(false) }
     val showTouchVisuals = !editing && (visuals.showTouches || visuals.trail)
     LaunchedEffect(showTouchVisuals) { if (!showTouchVisuals) trails.clear() }
     val swipeLines = remember { SwipeLines() }
@@ -974,6 +977,7 @@ fun PadScreen(
             .fillMaxSize()
             .background(PAD_BACKGROUND)
             .recordTouches(trails, visuals, showTouchVisuals)
+            .lightTouches(lights, lightOn && !editing && !hidden)
             .watchTouches(lastTouchMs, fingersDown)
             .onGloballyPositioned { padOrigin = it.positionInWindow() },
     ) {
@@ -2006,6 +2010,31 @@ fun PadScreen(
                     snapshotFlow { vb.frame }.collect { runtime.wifi.overlay.setFrames(vb.toOverlay(textPx, dp, barColor)) }
                 }
             }
+            val padLook = remember(ws.look, shown.defaults.look) { ws.look.over(shown.defaults.look).over(ButtonLook.BUILT_IN) }
+            val lightHere = !editing && !covered && !hidden
+            val accentNow = GpColor.accent
+            DisposableEffect(ws.touchControls, ws.controlOpacity, ws.touchpad.enabled, looks, padLook, accentNow, w, h, portrait) {
+                val places = hitOrder(ws.touchControls, portrait).asReversed().filter { it.kind == TouchKind.BUTTON || it.kind == TouchKind.STICK }.map { c ->
+                    val at = center(c)
+                    LitPlace(c, Rect(at.x - half(c), at.y - halfH(c), at.x + half(c), at.y + halfH(c)), looks[c.id] ?: PLAIN_LOOK, controlAlpha(c, ws), c.fade ?: controlAlpha(c, ws)) { p -> c.contains(p.x, p.y, w, h, inPortrait = portrait) }
+                }
+                val touch = if (ws.touchpad.enabled) padLook.touchLight ?: 0f else 0f
+                lights.layout(places, touch, padLook.lightColor?.let(::argb) ?: accentNow, pxPerDp)
+                lightOn = touch > 0f || places.any { it.lights }
+                onDispose { }
+            }
+            val stickPush = remember { { id: String -> stickPos[id] ?: Offset.Zero } }
+            if (lightOn && lightHere) {
+                // After the press: a state the press already set lights it, outside composition.
+                LaunchedEffect(Unit) {
+                    try {
+                        snapshotFlow { activeIds + latchedIds + heldSticks }.collect { lights.held(it) }
+                    } finally {
+                        lights.clear()
+                    }
+                }
+                PadLightBehind(lights, stickPush, Modifier.fillMaxSize())
+            }
             valueBars?.let { ValueFramesBehind(it, Modifier.fillMaxSize()) }
             // Back first, so the front one (as touches see them) is drawn on top.
             // Gyro displays are drawn elsewhere. No return inside key {}: D8 can't take a composable inline return.
@@ -2091,6 +2120,7 @@ fun PadScreen(
                     )
                 }
             }
+            if (lightOn && lightHere) PadLightOver(lights, stickPush, Modifier.fillMaxSize())
             // The touchpad's label at the pad's top centre (when the workspace asks); what it sends now is in its frame.
             if (ws.touchpadLabelShown) TouchpadLabel(ws.touchpadLabel, live = { null })
             // The corners: shared by all workspaces, drawn over the controls, always shown.

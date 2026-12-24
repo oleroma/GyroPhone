@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,6 +38,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -45,12 +48,15 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.oleroma.gyrophone.core.model.ActionColors
+import com.oleroma.gyrophone.core.model.Backlight
 import com.oleroma.gyrophone.core.model.ButtonLook
+import com.oleroma.gyrophone.core.model.EdgeLight
 import com.oleroma.gyrophone.core.model.FingerAxis
 import com.oleroma.gyrophone.core.model.GamepadButton
 import com.oleroma.gyrophone.core.model.HoldEffect
 import com.oleroma.gyrophone.core.model.LabelStyle
 import com.oleroma.gyrophone.core.model.LookDepth
+import com.oleroma.gyrophone.core.model.LightPreset
 import com.oleroma.gyrophone.core.model.LookField
 import com.oleroma.gyrophone.core.model.LookFill
 import com.oleroma.gyrophone.core.model.LookOutline
@@ -69,7 +75,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** What a [LookEditor] shows at a time, so its sample stays in view above the rows. */
-private enum class LookPart(val label: String) { COLOUR("Colour"), FILL("Fill"), EDGE("Edge"), PRESS("Press"), LABEL("Label"), SLIDER("Slider") }
+private enum class LookPart(val label: String) { COLOUR("Colour"), FILL("Fill"), EDGE("Edge"), PRESS("Press"), LIGHT("Light"), LABEL("Label"), SLIDER("Slider") }
 
 /**
  * One level's look: [own] over [parent]'s (resolved down to [ButtonLook.BUILT_IN]), changed through
@@ -124,7 +130,8 @@ internal fun LookEditor(level: LookLevel, first: Int = 0) {
 @Composable
 private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, accent: Color) {
     val shown = remember(look, action, accent) { ShownLook(look, action, accent) }
-    val controls = @Composable { for (c in if (sample == null) SAMPLES else listOf(sample)) SampleControl(c, shown) }
+    val stage = remember { SampleStage() }
+    val controls = @Composable { for (c in if (sample == null) SAMPLES else listOf(sample)) SampleControl(c, shown, stage) }
     val slider = @Composable {
         val moved = remember { mutableStateOf(0.62f) }
         Canvas(
@@ -150,6 +157,7 @@ private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, a
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 6.dp).gpPanel()) {
         // The three samples and the slider don't fit beside each other on a narrow screen: the slider goes under them.
         val stacked = sample == null && maxWidth < SAMPLES_WIDE
+        PadLightBehind(stage.lights, stage.push, Modifier.matchParentSize().onGloballyPositioned { stage.at = it })
         val gap = Arrangement.spacedBy(if (stacked) 8.dp else 20.dp, Alignment.CenterHorizontally)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().height(SAMPLE_DP.dp), gap, Alignment.CenterVertically) {
@@ -158,14 +166,68 @@ private fun LookSample(sample: TouchControl?, look: ButtonLook, action: Color, a
             }
             if (stacked) Box(Modifier.padding(bottom = 12.dp)) { slider() }
         }
+        PadLightOver(stage.lights, stage.push, Modifier.matchParentSize())
+    }
+}
+
+/** The samples' own light, as on the pad: where each sample stands and what is pressed. */
+private class SampleStage {
+    val lights = PadLights()
+
+    /** The stage itself; it may be placed after the samples on it. */
+    var at: LayoutCoordinates? = null
+        set(v) {
+            field = v
+            relay()
+        }
+    private class Sample(val control: TouchControl, val shown: ShownLook, val me: LayoutCoordinates, val density: Float)
+    private val samples = LinkedHashMap<String, Sample>()
+    private var places: Map<String, LitPlace> = emptyMap()
+    private val sticks = mutableStateMapOf<String, Offset>()
+    val push = { id: String -> sticks[id] ?: Offset.Zero }
+
+    fun place(c: TouchControl, shown: ShownLook, me: LayoutCoordinates, density: Float) {
+        samples[c.id] = Sample(c, shown, me, density)
+        relay()
+    }
+
+    private fun relay() {
+        val stage = at?.takeIf { it.isAttached } ?: return
+        val now = samples.values.filter { it.me.isAttached }.associate { s ->
+            s.control.id to LitPlace(s.control, stage.localBoundingBoxOf(s.me, clipBounds = false).deflate(s.shown.outside.value * s.density), s.shown)
+        }
+        if (now.size == places.size && now.all { (id, p) -> places[id]?.let { it.rect == p.rect && it.shown == p.shown && it.control == p.control } == true }) return
+        places = now
+        val s = samples.values.firstOrNull() ?: return
+        lights.layout(now.values.toList(), 0f, s.shown.accent, s.density)
+    }
+
+    fun down(id: String, at: Offset, stick: Offset?) {
+        val r = places[id]?.rect ?: return
+        lights.down(0, r.topLeft + at)
+        if (stick != null) sticks[id] = stick
+        lights.held(setOf(id))
+    }
+
+    fun move(id: String, at: Offset, stick: Offset?) {
+        places[id]?.let { lights.move(0, it.rect.topLeft + at) }
+        if (stick != null) sticks[id] = stick
+    }
+
+    fun up() {
+        lights.up(0)
+        lights.held(emptySet())
+        sticks.clear()
     }
 }
 
 @Composable
-private fun SampleControl(c: TouchControl, shown: ShownLook) {
+private fun SampleControl(c: TouchControl, shown: ShownLook, stage: SampleStage) {
     var down by remember { mutableStateOf(false) }
     var spot by remember { mutableStateOf<Offset?>(null) }
     val stick = c.kind == TouchKind.STICK
+    val density = LocalDensity.current.density
+    val shownNow by rememberUpdatedState(shown)
     // As large as fits, in its own proportions.
     val ratio = if (stick || !c.shape.rect) 1f else c.aspect
     val k = min(1f, min(SAMPLE_SIZE_DP / ratio, SAMPLE_WIDE_DP) / SAMPLE_SIZE_DP)
@@ -175,28 +237,41 @@ private fun SampleControl(c: TouchControl, shown: ShownLook) {
         c, shown, editing = false, label = c.label.ifBlank { if (stick) "L" else "A" }, selectedTint = null,
         pressed = { down }, latched = { false }, liveLabel = { null }, widthDp = w, heightDp = h,
         knob = { spot?.takeIf { down && stick } ?: Offset.Zero }, knobRadiusPx = 40f, spot = { spot },
-        modifier = Modifier.pointerInput(stick) {
+        modifier = Modifier.onGloballyPositioned { stage.place(c, shown, it, density) }.pointerInput(stick) {
             awaitEachGesture {
+                val pad = shownNow.outside.toPx()
+                fun place(p: Offset) = if (stick) Offset(
+                    ((p.x / size.width - 0.5f) * 2).coerceIn(-1f, 1f), ((p.y / size.height - 0.5f) * 2).coerceIn(-1f, 1f),
+                ) else p - Offset(pad, pad)
                 val e = awaitFirstDown()
-                val pad = shown.outside.toPx()
-                spot = if (stick) Offset(
-                    ((e.position.x / size.width - 0.5f) * 2).coerceIn(-1f, 1f), ((e.position.y / size.height - 0.5f) * 2).coerceIn(-1f, 1f),
-                ) else e.position - Offset(pad, pad)
+                spot = place(e.position)
                 down = true
-                waitForUpOrCancellation()
-                down = false
+                stage.down(c.id, e.position - Offset(pad, pad), spot.takeIf { stick })
+                try {
+                    // Follows the finger until it lifts or the page scrolls.
+                    while (true) {
+                        val f = awaitPointerEvent().changes.firstOrNull { it.id == e.id } ?: break
+                        if (!f.pressed || f.isConsumed) break
+                        if (stick) spot = place(f.position)
+                        stage.move(c.id, f.position - Offset(pad, pad), spot.takeIf { stick })
+                    }
+                } finally {
+                    down = false
+                    stage.up()
+                }
             }
         },
     )
 }
 
-/** The ready looks, each drawn in the level's own colour. A tap makes it this level's look, keeping a colour picked here. */
+/** The ready looks, each drawn in the level's own colour. A tap makes it this level's look, keeping a colour and a light picked here. */
 @Composable
 private fun ThemeRow(level: LookLevel, accent: Color) {
     val kept = remember(level.own) { colourOf(level.own) }
+    val light = remember(level.own) { KEPT_LIGHT.fold(ButtonLook.NOTHING) { r, f -> f.take(r, level.own) } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (t in LookTheme.entries) {
-            val look = remember(t, kept, level.parent) { explicit(withColour(t.look, kept), level.parent) }
+            val look = remember(t, kept, light, level.parent) { light.over(explicit(withColour(t.look, kept), level.parent)) }
             val eff = remember(look, level.parent) { look.over(level.parent) }
             val picked = level.own == look
             Column(
@@ -221,6 +296,9 @@ private fun ThemeRow(level: LookLevel, accent: Color) {
     }
 }
 
+/** What a ready look leaves as it is: the light is chosen apart. */
+private val KEPT_LIGHT = LookField.LIGHT + LookField.LIGHT_COLOR
+
 /** Only the colour choice of [look]; none when it came with a theme. */
 private fun colourOf(look: ButtonLook): ButtonLook =
     if (LookTheme.entries.any { it.look.tint != null && it.look.tint == look.tint && it.look.color == look.color }) ButtonLook.NOTHING
@@ -232,7 +310,7 @@ private fun withColour(theme: ButtonLook, colour: ButtonLook): ButtonLook =
 /** [theme] as a level sets it: with the built-in value of each field it leaves open but the level above has changed. */
 private fun explicit(theme: ButtonLook, parent: ButtonLook): ButtonLook = LookField.entries.fold(theme) { r, f ->
     when {
-        f.isSet(r) || f == LookField.TINT || f == LookField.COLOR || f.same(parent, ButtonLook.BUILT_IN) -> r
+        f in KEPT_LIGHT || f.isSet(r) || f == LookField.TINT || f == LookField.COLOR || f.same(parent, ButtonLook.BUILT_IN) -> r
         else -> f.take(r, ButtonLook.BUILT_IN)
     }
 }
@@ -251,6 +329,7 @@ private class LookRows(private val level: LookLevel, private val live: (ButtonLo
             LookPart.FILL -> Fill()
             LookPart.EDGE -> Edge()
             LookPart.PRESS -> Press()
+            LookPart.LIGHT -> Light()
             LookPart.LABEL -> Label()
             LookPart.SLIDER -> SliderPart()
         }
@@ -300,6 +379,26 @@ private class LookRows(private val level: LookLevel, private val live: (ButtonLo
         Percent("Glow when pressed", eff.pressGlow, LookField.PRESS_GLOW) { l, v -> l.copy(pressGlow = v) }
         Percent("Sinks in", eff.sink, LookField.SINK) { l, v -> l.copy(sink = v) }
         ColourRow("Pressed colour", eff.pressColor, LookField.PRESS_COLOR, "a lighter main colour") { c -> set { it.copy(pressColor = c) } }
+    }
+
+    @Composable
+    private fun Light() {
+        val every = LookField.LIGHT.toTypedArray()
+        Searchable("Light", *LightPreset.entries.map { it.label }.toTypedArray()) {
+            OverrideRow("Light", own(*every), reset(*every)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (p in LightPreset.entries) FilterChip(selected = p.matches(eff), onClick = { set(p::over) }, label = { Text(p.label) })
+                }
+            }
+        }
+        Hint("Press the samples above to see it. It runs only while something is pressed or fading, and never delays a mapping.")
+        Choice("Light on the edge", EdgeLight.entries, eff.edgeLight, LookField.EDGE_LIGHT, { it.label }) { e -> set { it.copy(edgeLight = e) } }
+        Choice("Backlight", Backlight.entries, eff.backlight, LookField.BACKLIGHT, { it.label }) { b -> set { it.copy(backlight = b) } }
+        Percent("Brightness", eff.lightAmount, LookField.LIGHT_AMOUNT) { l, v -> l.copy(lightAmount = v) }
+        Percent("Lights up its neighbours", eff.lightNear, LookField.LIGHT_NEAR) { l, v -> l.copy(lightNear = v) }
+        Amount("Lasts %.0f ms", eff.lightMs?.toFloat(), ButtonLook.MIN_LIGHT_MS.toFloat()..ButtonLook.MAX_LIGHT_MS.toFloat(), 50f, LookField.LIGHT_MS) { l, v -> l.copy(lightMs = v.roundToInt()) }
+        if (level.sample == null) Percent("Under a finger on the touchpad", eff.touchLight, LookField.TOUCH_LIGHT) { l, v -> l.copy(touchLight = v) }
+        ColourRow("Light colour", eff.lightColor, LookField.LIGHT_COLOR, "the control's own colour") { c -> set { it.copy(lightColor = c) } }
     }
 
     @Composable

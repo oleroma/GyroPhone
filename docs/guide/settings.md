@@ -215,10 +215,11 @@ On top, fixed: **Duplicate**, **Save as preset** and **Delete**.
 The **Style** tab changes how this one button or stick looks. It never changes what it sends or how fast.
 
 - **Easy to miss:** the sample on top is live. Press it to see the press effect, and drag its slider.
-- **Ready looks**: Dial, HUD, Holo, Reactor, Tactical, Plasma, Grid, Titan, By action and Classic (the plain one). One tap changes everything; most keep a colour you picked.
+- **Ready looks**: Dial, HUD, Holo, Reactor, Tactical, Plasma, Grid, Titan, By action and Classic (the plain one). One tap changes everything; most keep a colour you picked, and all keep your light.
 - **Colour**: from the workspace's colour (Accent), your own, or By action (A green, B red, X blue, Y yellow).
 - **Fill**, **Edge** and **Label**: what it's filled with, the line round it, and its lettering.
 - **Press**: what it does when pressed, such as an arc, a ripple, sparks or a sweep, how long that lasts, and what it does while held.
+- **Light**: how the pad glows when you press: **Off**, **Calm**, **Alive** (standard) or **Waves**. Below them you can set the light on the edge, the backlight, brightness, how much the buttons next to it light up, how long it lasts and its colour. To change it for every button at once, use the same tab in the workspace or the Defaults, where you also set the light under a finger on the touchpad.
 - **Slider**: how a button that works as a slider fills up, such as Gauge, Wave or Segments.
 - **↺** sets one part back; **↺ Follow the workspace in all of it** sets back everything.
 
@@ -635,7 +636,7 @@ Everything in GP that has no button of its own:
 
 **On settings pages**
 - Tap a slider to type its exact value.
-- Press the sample in a look's settings to see its press effect.
+- Press the sample in a look's settings to see its press effect and light.
 - Hold a category tab and drag it to reorder.
 - Tap the "own" line under a setting to see every level that sets its own.
 

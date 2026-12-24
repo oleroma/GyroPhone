@@ -1,6 +1,7 @@
 package com.oleroma.gyrophone.core
 
 import com.oleroma.gyrophone.core.model.ButtonLook
+import com.oleroma.gyrophone.core.model.LightPreset
 import com.oleroma.gyrophone.core.model.LookField
 import com.oleroma.gyrophone.core.model.LookFill
 import com.oleroma.gyrophone.core.model.LookTheme
@@ -39,7 +40,7 @@ class ButtonLookTest {
         val names = ButtonLook::class.java.declaredFields.filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
         assertEquals("LookField lists every field", names.size, LookField.entries.size)
         val all = LookTheme.entries.fold(ButtonLook.BUILT_IN) { r, t -> t.look.over(r) }.copy(
-            color = 1, color2 = 2, outlineColor = 3, pressColor = 4, labelColor = 5, sliderColor = 6, sliderColor2 = 7,
+            color = 1, color2 = 2, outlineColor = 3, pressColor = 4, labelColor = 5, sliderColor = 6, sliderColor2 = 7, lightColor = 8,
         )
         for (f in LookField.entries) {
             assertTrue("$f", f.isSet(all))
@@ -47,6 +48,18 @@ class ButtonLookTest {
             assertFalse("$f", f.isSet(f.reset(all)))
         }
         assertEquals(ButtonLook.NOTHING, LookField.entries.fold(all) { r, f -> f.reset(r) })
+    }
+
+    @Test
+    fun aLightPresetChangesOnlyTheLight() {
+        val own = ButtonLook(fill = LookFill.HATCH, lightColor = 5)
+        for (p in LightPreset.entries) {
+            val set = p.over(own)
+            assertTrue("$p", p.matches(set.over(ButtonLook.BUILT_IN)))
+            assertEquals("$p", own, LookField.LIGHT.fold(set) { r, f -> f.reset(r) })
+            assertEquals("$p", 1, LightPreset.entries.count { it.matches(set) })
+        }
+        assertTrue(LightPreset.ALIVE.matches(ButtonLook.BUILT_IN))
     }
 
     @Test

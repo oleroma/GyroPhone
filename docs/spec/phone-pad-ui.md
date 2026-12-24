@@ -121,7 +121,7 @@ Presets come at three levels, each with its own icon (a legend sits at the top o
 
 **Look** (`core/.../model/ButtonLook.kt`, drawn by `ui/ControlPainter.kt` and `ui/ControlView.kt`): how a button or stick is drawn. It changes nothing it sends and no place it takes a touch. Each field follows the level above while unset: control → workspace → Defaults → built in. A control's is its settings' **Style**; a workspace's and the Defaults' are under **Buttons** in their settings.
 
-- **The editor** (`ui/LookEditor.kt`): a sample to press on top, a row of ready looks, then tabs: Colour, Fill, Edge, Press, Label, Slider. A tap on a ready look replaces this level's look but keeps a colour picked here (Titan, By action and Classic bring their own). ↺ sets one part back, **↺ Follow … in all of it** the whole level.
+- **The editor** (`ui/LookEditor.kt`): a sample to press on top, a row of ready looks, then tabs: Colour, Fill, Edge, Press, Light, Label, Slider. A tap on a ready look replaces this level's look but keeps a colour and the light picked here (Titan, By action and Classic bring their own). ↺ sets one part back, **↺ Follow … in all of it** the whole level.
 - **Ready looks** (`LookTheme`): Dial, HUD, Holo, Reactor, Tactical, Plasma, Grid, Titan, By action and Classic (the plain pad from before looks).
 - **Colour from**: Accent (the [workspace's colour](phone-workspaces.md)), Own, or By action (A green, B red, X blue, Y yellow, and one each for other pad buttons, keys, mouse, gyro and layers).
 
@@ -136,6 +136,15 @@ Presets come at three levels, each with its own icon (a legend sits at the top o
 The far side is where a turned shape points, and up for the others. With a Deep fill a **stick** (`DeepKnob` in `ui/ControlView.kt`) is a plain hub with its label on it; pushed, the piece of ring on that side lights up softly, with a small pointer on the hub. In another look with a fill, colour or depth it is a cap in the same material and the rim lights on that side; with none of them it is a plain dot. The stick's motion is read only while drawing, in a layer of its own, so it recomposes nothing.
 
 Press effects run from a press until they have faded; a control at rest costs no frames, except a hold effect (Breathe, Orbit, Ring) while it is held or on. The mapping always fires first.
+
+**Light** (`ui/PadLight.kt`; the look's fields of `LookField.LIGHT`): what a press lights up round itself. The **Light** tab has four presets (`LightPreset`): **Off**, **Calm**, **Alive** (built in) and **Waves**, and each part apart:
+
+- **Light on the edge** (`EdgeLight`): Run round (from the point nearest the finger both ways, meeting on the far side, then it stays while held), Glint (one highlight passes round once), Flare (the whole edge, then it settles) or Follow finger (brightest by the finger and moves with it). On a stick it starts at the side it is pushed to;
+- **Backlight** (`Backlight`), on the pad behind the control: Glow, Pulse (swells, then settles), Heartbeat (beats while held) or Wave (a ring runs out across the pad). A stick's stands behind the side it is pushed to and grows with the push. Quick presses in a row build up a little more light;
+- **Brightness**, **Lights up its neighbours** (the outlines of controls within 130 dp catch it on the side that faces it, and a Wave lights each as it passes), **Lasts** (150 to 1500 ms) and **Light colour** (else the pressed colour, else the main one);
+- **Under a finger on the touchpad** (a workspace's and the Defaults' only): a soft light that follows the finger, which controls near it catch.
+
+The light is two layers, under and over the controls, so it never draws a control again. A press reaches it only after it was sent to the PC, and it runs frames only while something moves or fades: a steady light is drawn again only when its finger or stick moves, a held Heartbeat at about 40 frames a second. With every look's light off nothing runs and touches aren't watched for it. The PC's phone overlay doesn't show it.
 
 **Shapes** (`TouchShape`, corners in `core/.../model/ShapeOutline.kt`, the same for drawing and touches): Circle, Square, Pill, Hexagon, Octagon, Diamond, Arrow, Triangle, Shield, Slant, Cut corners and Wheel slot. Those with a direction have **↻ Turn 90°** under the shapes. A stick is always round.
 
@@ -208,7 +217,7 @@ See [Volume rocker and black screen](phone-volume-black-screen.md).
 
 ## Key files
 
-`ui/MainActivity.kt`, `ui/PadMenu.kt`, `ui/PadScreen.kt`, `ui/CapsuleRow.kt`, `ui/WorkspaceBar.kt`, `ui/ControlMappingScreen.kt`, `ui/BindingEditor.kt`, `ui/MappingChipDialog.kt`, `ui/ActionSettings.kt`, `ui/ControlSettingsScreen.kt`, `ui/DirectionSettings.kt`, `ui/TouchVisuals.kt`, `ui/WheelOverlay.kt`, `ui/WheelDialSettings.kt`, `ui/GyroVisuals.kt`, `ui/GyroVisualsSettings.kt`, `ui/Shapes3D.kt`, `core/.../model/Profile.kt` (`TouchControl`, `TouchKind`, `NavCorners`), `core/.../model/ControlGroups.kt`, `core/.../model/GyroDisplay.kt`, `ui/ControlReadout.kt`, `ui/ActionPictures.kt`, `ui/TryPane.kt`, `ui/EditorHud.kt`, `core/.../model/ButtonLook.kt`, `core/.../model/ShapeOutline.kt`, `ui/LookEditor.kt`, `ui/ControlView.kt`, `ui/ControlPainter.kt`, `ui/SliderPainter.kt`, `ui/PadBackdrop.kt`.
+`ui/MainActivity.kt`, `ui/PadMenu.kt`, `ui/PadScreen.kt`, `ui/CapsuleRow.kt`, `ui/WorkspaceBar.kt`, `ui/ControlMappingScreen.kt`, `ui/BindingEditor.kt`, `ui/MappingChipDialog.kt`, `ui/ActionSettings.kt`, `ui/ControlSettingsScreen.kt`, `ui/DirectionSettings.kt`, `ui/TouchVisuals.kt`, `ui/WheelOverlay.kt`, `ui/WheelDialSettings.kt`, `ui/GyroVisuals.kt`, `ui/GyroVisualsSettings.kt`, `ui/Shapes3D.kt`, `core/.../model/Profile.kt` (`TouchControl`, `TouchKind`, `NavCorners`), `core/.../model/ControlGroups.kt`, `core/.../model/GyroDisplay.kt`, `ui/ControlReadout.kt`, `ui/ActionPictures.kt`, `ui/TryPane.kt`, `ui/EditorHud.kt`, `core/.../model/ButtonLook.kt`, `core/.../model/ShapeOutline.kt`, `ui/LookEditor.kt`, `ui/ControlView.kt`, `ui/ControlPainter.kt`, `ui/SliderPainter.kt`, `ui/PadBackdrop.kt`, `ui/PadLight.kt`.
 
 ## Global controls, opacity and fade
 
