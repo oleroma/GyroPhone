@@ -23,8 +23,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import com.oleroma.gyrophone.core.model.Backlight
@@ -37,12 +35,13 @@ import com.oleroma.gyrophone.core.model.TouchShape
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+
+private val ButtonLook.sendsWaves get() = backlight == Backlight.WAVE || backlight == Backlight.SHAPE
 
 /** Where a control stands on the pad (px), what its light looks like, and its opacity: [alpha] in use, [idle] at rest. [hit]: a finger there is on it. */
 internal class LitPlace(
@@ -65,7 +64,13 @@ internal class LitPlace(
  */
 internal class PadLights {
     private var spots: Map<String, LightSpot> = emptyMap()
-    private val waves = ArrayList<Wave>()
+    private val water = PadWaves()
+
+    /** The waves a finger on the touchpad makes; null = none. */
+    private var stirs: WaveLook? = null
+
+    /** The water moves. */
+    private var waving = false
     private val fingers = HashMap<Long, Finger>()
     private var held: Set<String> = emptySet()
     private var touchLight = 0f
@@ -80,13 +85,15 @@ internal class PadLights {
     var wake by mutableIntStateOf(0)
         private set
 
-    /** The pad's controls as they stand now, back first; lights that are on stay on. [touch] 0..1: the light under a touchpad finger, in [color]. */
-    fun layout(places: List<LitPlace>, touch: Float, color: Color, density: Float) {
+    /** The pad's controls as they stand now, back first; lights that are on stay on. [touch] 0..1: the light under a touchpad finger, in [color]; it makes waves too where the pad's own look ([look]) does. */
+    fun layout(places: List<LitPlace>, touch: Float, color: Color, density: Float, look: ButtonLook? = null) {
         val old = spots
         dp = density
         spots = places.associate { p -> p.control.id to LightSpot(p, density).also { s -> old[p.control.id]?.let(s::resume) } }
         touchLight = touch
         touchColor = color
+        stirs = look?.takeIf { touch > 0f && it.sendsWaves }?.let { WaveLook.of(it, color) }
+        water.layout(spots.mapValues { it.value.rect }, density)
         if (touch <= 0f) fingers.clear()
         moved++
         wake++
@@ -97,24 +104,11 @@ internal class PadLights {
         if (ids == held) return
         for (id in ids) if (id !in held) spots[id]?.let { s ->
             s.press(fingers.values.firstOrNull { it.on == id }?.at)
-            if (s.waves) {
-                // Those already out step back, so quick presses don't pile up into a tangle.
-                for (w in waves) w.dim *= OLDER
-                // Each a little fainter than the one ahead of it.
-                var by = 1f
-                // Broad ones overlap: many of them share the light one would have.
-                by /= 1 + 0.3f * (s.count - 1) * max(s.look.waveSoft ?: 0f, (s.look.waveWidth ?: 0f) / ButtonLook.MAX_WAVE_WIDTH)
-                for (i in 0 until s.count) { send(Wave(s, dp, i * ECHO_MS, by)); by *= ECHO_ALPHA }
-            }
+            s.wave?.let { water.press(id, it, s.count, s.amount, s::outline) }
         }
         for (id in held) if (id !in ids) spots[id]?.release()
         held = ids
         wake++
-    }
-
-    private fun send(w: Wave) {
-        if (waves.size == MAX_WAVES) waves.removeAt(0)
-        waves += w
     }
 
     fun down(finger: Long, at: Offset) {
@@ -142,7 +136,7 @@ internal class PadLights {
 
     fun clear() {
         fingers.clear()
-        waves.clear()
+        water.clear()
         held = emptySet()
         for (s in spots.values) s.stop()
         moved++
@@ -153,29 +147,30 @@ internal class PadLights {
         var on = false
         for (s in spots.values) {
             if (s.tick(now)) on = true
-            if (s.sendsMore(now)) send(Wave(s, dp, by = AGAIN_ALPHA))
+            if (s.sendsMore(now)) s.wave?.let { water.press(s.id, it, 1, s.amount * AGAIN_HIGH, s::outline) }
         }
-        for (w in waves) w.start(now)
-        waves.removeAll { it.run(now) >= 1f }
         val it = fingers.values.iterator()
         while (it.hasNext()) {
             val f = it.next()
             if (f.on != null) continue
+            f.stirred { from -> stirs?.let { water.stir(it, from, f.at, touchLight * STIR_HIGH) } }
             if (f.landed < 0) f.landed = now
             if (f.released == SOON) f.released = now
             if (f.released >= 0 && ms(f.released, now) >= TOUCH_FADE_MS) it.remove()
             else if (f.released >= 0 || ms(f.landed, now) < TOUCH_RISE_MS) on = true
         }
+        waving = water.tick(now)
         frame = now
-        return on || waves.isNotEmpty()
+        return on || waving
     }
 
     /** All that still moves is a held control's slow beat. */
-    fun onlyBeats(now: Long): Boolean = waves.isEmpty() && fingers.values.none { it.on == null } && spots.values.none { it.runs(now) && !it.onlyBeats(now) }
+    fun onlyBeats(now: Long): Boolean = !waving && fingers.values.none { it.on == null } && spots.values.none { it.runs(now) && !it.onlyBeats(now) }
 
     /** The light behind the controls. [push]: how a stick is pushed. */
     fun behind(scope: DrawScope, push: (String) -> Offset) = with(scope) {
         val now = read()
+        water.resize(size)
         for (s in spots.values) {
             val level = s.level(now)
             if (level <= 0f || !s.behind) continue
@@ -188,10 +183,7 @@ internal class PadLights {
                 scale(s.glowX, s.glowY, Offset.Zero) { drawCircle(s.glow, UNIT, Offset.Zero, alpha = (s.amount * level * by).coerceIn(0f, 1f)) }
             }
         }
-        for (w in waves) if (w.on(now)) {
-            val t = w.run(now)
-            w.outline.draw(this, w.tone, w.front(t), w.amount * w.strength(t), w.wide, w.soft, dp)
-        }
+        water.draw(this)
         for (f in fingers.values) if (f.on == null) {
             val r = TOUCH_DP * dp
             translate(f.at.x, f.at.y) { scale(r / UNIT, r / UNIT, Offset.Zero) { drawCircle(touchGlow(), UNIT, Offset.Zero, alpha = touchLight * f.level(now)) } }
@@ -208,15 +200,7 @@ internal class PadLights {
             val near = (s.look.lightNear ?: 0f) * min(1f, s.amount * NEAR_BOOST) * level
             if (near > 0f && s.behind) catch(s.near, s.rect, NEAR_DP * dp, near, s.id)
         }
-        for (w in waves) if (w.on(now) && w.near > 0f) {
-            val t = w.run(now)
-            val front = w.front(t)
-            for (o in spots.values) if (o.id != w.id && !o.held) {
-                val d = (w.away(o.rect.center) - front) / (WAVE_WIDE_DP * dp)
-                val a = w.near * w.amount * w.strength(t) * exp(-d * d)
-                if (a > SEEN) o.rim(this, w.color, a)
-            }
-        }
+        water.caught { id, light, a -> spots[id]?.let { if (!it.held) it.rim(this, light, min(1f, a)) } }
         for (f in fingers.values) if (f.on == null) {
             val a = touchLight * f.level(now)
             if (a > SEEN) catch(f.near(touchColor, NEAR_DP * dp), Rect(f.at, 0f), NEAR_DP * dp, a, null)
@@ -245,6 +229,13 @@ internal class PadLights {
     /** A finger: [on] a control, or null = on the touchpad. */
     private class Finger(val on: String?, var at: Offset) {
         var landed = SOON
+        private var was = at
+
+        /** It moved since the last frame, from there. */
+        fun stirred(from: (Offset) -> Unit) {
+            if (released < 0 && at != was) { from(was); was = at }
+        }
+
         var released = -1L
         private var lit: Brush? = null
         private var litAt = Offset.Unspecified
@@ -257,171 +248,6 @@ internal class PadLights {
 
         fun near(c: Color, reach: Float): Brush = lit?.takeIf { litAt == at } ?: nearLight(c, at, 0f, reach).also { lit = it; litAt = at }
     }
-}
-
-/**
- * [path]'s outline as it grows evenly outward: points along it, each with the way it moves. Where
- * the shape is hollow (a wheel slot's inner edge) it is left open until it has grown past the wheel's hub,
- * then bridged straight, so it never crosses itself; at a sharp corner the points fan out to a curve.
- */
-internal class GrowingOutline(path: Path) {
-    /** x, y, then the way out from there, for each point. */
-    private val points: FloatArray
-
-    /** While open, the points left out at the start and the end; none = it has no hollow. */
-    private var skipFirst = 0
-    private var skipLast = 0
-
-    /** From here on (px out) the hollow is bridged: under the slot across the hub, where the bridge starts out of sight. */
-    private val bridged: Float
-
-    init {
-        val m = PathMeasure().apply { setPath(path, false) }
-        val all = List(SAMPLES) { m.getPosition(m.length * it / SAMPLES) }
-        val round = hull(all)
-        // The side that bridges the hollow, put last: its middle is far from the shape's own edge.
-        val gap = round.indices.firstOrNull { i ->
-            val mid = (round[i] + round[(i + 1) % round.size]) / 2f
-            all.minOf { (it - mid).getDistance() } > m.length * HOLLOW
-        }
-        bridged = if (gap == null) 0f else BRIDGED * path.getBounds().let { min(it.width, it.height) }
-        val hull = if (gap == null) round else List(round.size) { round[(gap + 1 + it) % round.size] }
-        val out = ArrayList<Float>()
-        val n = hull.size
-        // Each side's outward direction; the hull runs clockwise on the screen.
-        val sides = FloatArray(n) { val d = hull[(it + 1) % n] - hull[it]; atan2(-d.x, d.y) }
-        for (i in 0 until n) {
-            val before = out.size
-            val from = sides[(i + n - 1) % n]
-            val turn = (sides[i] - from).mod(2 * PI.toFloat()).let { if (it > PI) it - 2 * PI.toFloat() else it }
-            val steps = 1 + (abs(turn) / FAN).toInt()
-            for (k in 0..steps) {
-                if (steps == 1 && k == 1) continue
-                val a = from + turn * if (steps == 1) 0.5f else k / steps.toFloat()
-                out += hull[i].x; out += hull[i].y; out += cos(a); out += sin(a)
-            }
-            // Of the two corners at the bridge only the direction away from it.
-            if (gap != null && i == 0) skipFirst = (out.size - before) / 4 - 1
-            if (gap != null && i == n - 1) skipLast = (out.size - before) / 4 - 1
-        }
-        points = out.toFloatArray()
-    }
-
-    // One mesh: for each point a row of [ACROSS] corners from the light's inner side to its outer one. Smooth and
-    // drawn once, where strokes over each other would show steps and, faint, a wrong tint.
-    private val rows = points.size / 4
-    private val xy = FloatArray(rows * ACROSS.size * 2)
-    private val colors = IntArray(rows * ACROSS.size)
-
-    /** Two triangles for each square of the mesh, the ones between the last point and the first at the end. */
-    private val squares = ShortArray(rows * (ACROSS.size - 1) * 6).also { t ->
-        var k = 0
-        for (i in 0 until rows) for (j in 0 until ACROSS.size - 1) {
-            val a = i * ACROSS.size + j
-            val b = (i + 1) % rows * ACROSS.size + j
-            t[k++] = a.toShort(); t[k++] = b.toShort(); t[k++] = (a + 1).toShort()
-            t[k++] = b.toShort(); t[k++] = (b + 1).toShort(); t[k++] = (a + 1).toShort()
-        }
-    }
-    private val shades = IntArray(ACROSS.size)
-
-    /**
-     * Light in [c] along the outline [by] px further out: a band [wide] dp wide,
-     * with sharp sides at [soft] 0 and only blur at 1.
-     */
-    fun draw(scope: DrawScope, c: Color, by: Float, a: Float, wide: Float, soft: Float, dp: Float) {
-        if (a <= SEEN) return
-        val flat = wide / 2 * (1 - soft) * dp
-        val blur = (1 + soft * (26 + wide / 2)) * dp
-        // The more of it there is, the fainter: a wide band must not glare.
-        val peak = a * (0.75f - 0.4f * soft) / (1 + wide / ButtonLook.MAX_WAVE_WIDTH)
-        for (j in ACROSS.indices) shades[j] = c.copy(alpha = (peak * LIT[j]).coerceIn(0f, 1f)).toArgb()
-        var v = 0
-        for (i in points.indices step 4) for (j in ACROSS.indices) {
-            // Never back over the control's own edge: a new wave comes out from under it.
-            val d = max(0f, by + (if (j < ACROSS.size / 2) -flat else flat) + ACROSS[j] * blur)
-            xy[v * 2] = points[i] + points[i + 2] * d
-            xy[v * 2 + 1] = points[i + 1] + points[i + 3] * d
-            colors[v++] = shades[j]
-        }
-        val open = by < bridged
-        val row = (ACROSS.size - 1) * 6
-        val first = if (open) skipFirst else 0
-        val count = if (open) rows - 1 - skipFirst - skipLast else rows
-        scope.drawContext.canvas.nativeCanvas.drawVertices(
-            android.graphics.Canvas.VertexMode.TRIANGLES, xy.size, xy, 0, null, 0, colors, 0, squares, first * row, count * row, MESH_PAINT,
-        )
-    }
-
-    private companion object {
-        const val SAMPLES = 96
-
-        /** A bridge's middle is at least this far from the edge, of the outline's length: more than half the way between two samples. */
-        const val HOLLOW = 0.012f
-
-        /** Of the shape's short side. */
-        const val BRIDGED = 1.12f
-
-        /** Points at a corner are at most this far apart in direction (radians). */
-        const val FAN = 0.12f
-
-        /** Across the light: where the mesh's corners are (of its blur, from each side of its even middle) and how lit. */
-        val ACROSS = floatArrayOf(-1f, -0.62f, -0.36f, -0.14f, 0f, 0f, 0.14f, 0.36f, 0.62f, 1f)
-        val LIT = floatArrayOf(0f, 0.12f, 0.45f, 0.88f, 1f, 1f, 0.88f, 0.45f, 0.12f, 0f)
-        val MESH_PAINT by lazy(LazyThreadSafetyMode.NONE) { android.graphics.Paint() }
-
-        /** The convex outline round [all], clockwise on the screen. */
-        fun hull(all: List<Offset>): List<Offset> {
-            val sorted = all.distinct().sortedWith(compareBy({ it.x }, { it.y }))
-            if (sorted.size < 3) return sorted
-            fun half(of: List<Offset>): List<Offset> {
-                val h = ArrayList<Offset>()
-                for (p in of) {
-                    while (h.size >= 2) {
-                        val a = h[h.size - 1] - h[h.size - 2]
-                        val b = p - h[h.size - 1]
-                        if (a.x * b.y - a.y * b.x > 0) break
-                        h.removeAt(h.size - 1)
-                    }
-                    h += p
-                }
-                return h.dropLast(1)
-            }
-            return half(sorted) + half(sorted.reversed())
-        }
-    }
-}
-
-/** An outline of light on its way out over the pad: a circle, or its control's shape. [late] ms after the press, [by] as bright. */
-private class Wave(s: LightSpot, dp: Float, private val late: Float = 0f, by: Float = 1f) {
-    val id = s.id
-    val center = s.rect.center
-    val outline = s.outline
-    private val start = s.sends
-    val tone = s.color
-    val color = SolidColor(tone)
-    val amount = s.amount * by
-    val near = s.look.lightNear ?: 0f
-    var dim = 1f
-    private var at = SOON
-    private val reach = (s.look.waveReach ?: 1).coerceIn(1, ButtonLook.MAX_WAVE_REACH).toFloat()
-    private val far = reach * dp
-    private val lasts = reach / (WAVE_DP_S * (s.look.waveSpeed ?: 1f).coerceAtLeast(ButtonLook.MIN_WAVE_SPEED)) * 1000
-    val soft = (s.look.waveSoft ?: 0f).coerceIn(0f, 1f)
-    val wide = (s.look.waveWidth ?: 1f).coerceIn(ButtonLook.MIN_WAVE_WIDTH, ButtonLook.MAX_WAVE_WIDTH)
-
-    fun start(now: Long) {
-        if (at < 0) at = now + (late * 1e6f).toLong()
-    }
-
-    /** It has left. */
-    fun on(now: Long): Boolean = at in 0..now
-    fun run(now: Long): Float = if (at < 0) 0f else ms(at, now) / lasts
-
-    /** How far [p] is from where it started, as [front] counts it. */
-    fun away(p: Offset): Float = Offset(max(0f, abs(p.x - center.x) - start.width / 2), max(0f, abs(p.y - center.y) - start.height / 2)).getDistance()
-    fun front(t: Float): Float = far * (1 - (1 - t) * (1 - t))
-    fun strength(t: Float): Float = fall(t) * dim
 }
 
 /** One control's light. Its paths and brushes are made on its first use: a pad mostly has a few lit. */
@@ -443,16 +269,20 @@ private class LightSpot(place: LitPlace, private val dp: Float) {
     /** It lights the pad round it. */
     val behind = lights && look.backlight != Backlight.NONE
 
-    /** It sends light out over the pad. */
-    val waves = lights && (look.backlight == Backlight.WAVE || look.backlight == Backlight.SHAPE)
-    /** What its waves leave from: itself, or the circle in its middle. */
-    val sends: Rect = if (look.backlight != Backlight.WAVE) rect else Rect(rect.center, min(rect.width, rect.height) / 2)
-    val outline: GrowingOutline by lazy(LazyThreadSafetyMode.NONE) { GrowingOutline(controlPath(if (sends == rect) shape else TouchShape.CIRCLE, turn, look.rounding ?: 0f, sends)) }
+    /** The waves it makes in the water behind the pad; null = none. */
+    val wave: WaveLook? = if (lights && look.sendsWaves) WaveLook.of(look, color) else null
+
+    /** What they leave from, x and y in dp: its own outline, or the circle in its middle. */
+    fun outline(): FloatArray {
+        val from = if (look.backlight == Backlight.SHAPE) rect else Rect(rect.center, min(rect.width, rect.height) / 2)
+        val m = PathMeasure().apply { setPath(controlPath(if (from == rect) shape else TouchShape.CIRCLE, turn, look.rounding ?: 0f, from), false) }
+        return FloatArray(2 * OUTLINE_POINTS).also { for (i in 0 until OUTLINE_POINTS) m.getPosition(m.length * i / OUTLINE_POINTS).let { p -> it[2 * i] = p.x / dp; it[2 * i + 1] = p.y / dp } }
+    }
     val count = (look.waveCount ?: 1).coerceIn(1, ButtonLook.MAX_WAVES)
-    private val more = waves && look.waveHold != false
+    private val more = wave != null && look.waveHold != false
     private var sent = 0
 
-    /** Held long enough for one more outline; asked once a frame. */
+    /** Held long enough for one more wave; asked once a frame. */
     fun sendsMore(now: Long): Boolean {
         if (!held || pressed < 0 || !more) return false
         val due = (ms(pressed, now) / AGAIN_MS).toInt()
@@ -725,15 +555,10 @@ private const val EDGE_STAYS = 0.5f
 private const val TAIL = 4
 private const val START_STEPS = 72
 private const val STICK_REST = 0.35f
-private const val WAVE_WIDE_DP = 42f
-/** A wave's usual speed, dp a second (quick at first, slower as it fades). */
-private const val WAVE_DP_S = 220f
 
-/** When the next wave follows, and how often a held control sends one. */
-private const val OLDER = 0.5f
-private const val ECHO_MS = 130f
-private const val ECHO_ALPHA = 0.7f
+/** How often a held control sends one more wave, and how high it and a finger's are, of a press's. */
 private const val AGAIN_MS = 900f
-private const val AGAIN_ALPHA = 0.7f
-private const val MAX_WAVES = 24
+private const val AGAIN_HIGH = 0.7f
+private const val STIR_HIGH = 0.5f
+private const val OUTLINE_POINTS = 96
 private const val SEEN = 0.01f

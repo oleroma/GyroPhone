@@ -97,11 +97,11 @@ enum class Backlight(val label: String) {
     /** Beats for as long as it is held. */
     BEAT("Heartbeat"),
 
-    /** A ring of light runs out across the pad. */
-    WAVE("Wave"),
+    /** Pushes the water behind the pad with a round drop: rings run out across it. */
+    WAVE("Round waves"),
 
-    /** Outlines of its own shape run out across the pad, more of them for as long as it is held. */
-    SHAPE("Shape pulses"),
+    /** Pushes the water behind the pad with its own shape: waves of that shape run out across it. */
+    SHAPE("Shape waves"),
 }
 
 /** Where a control's main colour comes from. */
@@ -202,15 +202,15 @@ data class ButtonLook(
     val lightNear: Float? = null,
     /** null at every level: the control's own colour. */
     val lightColor: Long? = null,
-    /** How many [Backlight.WAVE]s or [Backlight.SHAPE] outlines a press sends, one behind the other. */
+    /** How many waves a press sends with [Backlight.WAVE] or [Backlight.SHAPE], one behind the other. */
     val waveCount: Int? = null,
-    /** dp: how wide the band of light is, without its blur. */
+    /** dp: how wide a crest is; the trough behind it is as wide. */
     val waveWidth: Float? = null,
-    /** 0..1: how far a wave's light fades out on both sides, from sharp to all blur. */
+    /** 0..1: how the waves catch the light, from a narrow glint on one side to an even glow. */
     val waveSoft: Float? = null,
     /** Times the usual speed. */
     val waveSpeed: Float? = null,
-    /** How far they run, dp. */
+    /** About how far they run, dp. */
     val waveReach: Int? = null,
     /** Sends one more now and then for as long as it is held. */
     val waveHold: Boolean? = null,
@@ -234,7 +234,7 @@ data class ButtonLook(
         const val MIN_PRESS_MS = 100
         const val MAX_PRESS_MS = 1500
         const val MAX_WAVES = 6
-        const val MIN_WAVE_WIDTH = 1f
+        const val MIN_WAVE_WIDTH = 6f
         const val MAX_WAVE_WIDTH = 60f
         const val MIN_WAVE_SPEED = 0.4f
         const val MAX_WAVE_SPEED = 3f
@@ -257,7 +257,7 @@ data class ButtonLook(
             labelScale = 1f, labelBold = false, labelStyle = LabelStyle.PLAIN,
             slider = SliderFill.GAUGE, sliderHandle = SliderHandle.LINE, sliderTicks = true,
             edgeLight = EdgeLight.RUN, backlight = Backlight.PULSE, lightAmount = 0.6f, lightMs = 450, lightNear = 0.5f, touchLight = 0.35f,
-            waveCount = 2, waveWidth = 3f, waveSoft = 0.35f, waveSpeed = 1f, waveReach = 160, waveHold = true,
+            waveCount = 2, waveWidth = 14f, waveSoft = 0.25f, waveSpeed = 1f, waveReach = 200, waveHold = true,
         )
     }
 }

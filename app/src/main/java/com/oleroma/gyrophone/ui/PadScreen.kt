@@ -2019,7 +2019,7 @@ fun PadScreen(
                     LitPlace(c, Rect(at.x - half(c), at.y - halfH(c), at.x + half(c), at.y + halfH(c)), looks[c.id] ?: PLAIN_LOOK, controlAlpha(c, ws), c.fade ?: controlAlpha(c, ws)) { p -> c.contains(p.x, p.y, w, h, inPortrait = portrait) }
                 }
                 val touch = if (ws.touchpad.enabled) padLook.touchLight ?: 0f else 0f
-                lights.layout(places, touch, padLook.lightColor?.let(::argb) ?: accentNow, pxPerDp)
+                lights.layout(places, touch, padLook.lightColor?.let(::argb) ?: accentNow, pxPerDp, padLook)
                 lightOn = touch > 0f || places.any { it.lights }
                 onDispose { }
             }
