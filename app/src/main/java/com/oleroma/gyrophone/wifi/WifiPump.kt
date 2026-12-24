@@ -21,6 +21,7 @@ import com.oleroma.gyrophone.core.net.PressStamp
 import com.oleroma.gyrophone.core.net.PressTime
 import com.oleroma.gyrophone.core.net.SendScheduler
 import com.oleroma.gyrophone.core.net.SessionCipher
+import com.oleroma.gyrophone.core.net.StateFlags
 import com.oleroma.gyrophone.core.net.StateFrame
 import com.oleroma.gyrophone.core.net.Wire
 import com.oleroma.gyrophone.core.net.WireCodec
