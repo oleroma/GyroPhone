@@ -71,7 +71,7 @@ internal class WheelPainter(private val mark: WheelMark, val outer: Float, priva
     private val hub = if (mark.center) inner - 9 * dp else inner * 0.36f
 
     /** The slot at the top, round (0, 0); the others are it turned. */
-    private val segment = segmentPath(inner, outer, width, GAP_DP * dp, CUT_DP * dp)
+    private val segment = segmentPath(inner, outer, width, GAP_DP * dp, CORNER_DP * dp)
     private val hairline = Stroke(1 * dp)
     private val litLine = Stroke(1.5f * dp)
     private val bracket = Stroke(2 * dp)
@@ -104,10 +104,9 @@ internal class WheelPainter(private val mark: WheelMark, val outer: Float, priva
      */
     fun draw(scope: DrawScope, at: Offset, pointed: Int, finger: Offset, shown: Float, fired: Int = ActionWheel.NONE, flash: Float = 0f) = with(scope) {
         val back = outer * 1.4f
-        drawCircle(Brush.radialGradient(0f to BACKDROP.copy(alpha = 0.72f * shown), 0.68f to BACKDROP.copy(alpha = 0.5f * shown), 1f to Color.Transparent, center = at, radius = back), back, at)
+        drawCircle(Brush.radialGradient(0f to BACKDROP.copy(alpha = 0.8f * shown), 0.72f to BACKDROP.copy(alpha = 0.66f * shown), 1f to Color.Transparent, center = at, radius = back), back, at)
         scale(0.88f + 0.12f * shown, at) {
             translate(at.x, at.y) {
-                ticks(shown)
                 for (i in 0 until mark.count) {
                     val lit = i == pointed
                     val a = if (i == fired) maxOf(shown, flash) else shown
@@ -127,14 +126,14 @@ internal class WheelPainter(private val mark: WheelMark, val outer: Float, priva
                 if (lit) {
                     val c = mark.accent
                     drawPath(segment, PANEL.copy(alpha = 0.9f * a))
-                    drawPath(segment, Brush.radialGradient(0.5f to c.copy(alpha = 0.16f * a), 1f to c.copy(alpha = (if (mapped) 0.62f else 0.28f) * a), center = Offset.Zero, radius = outer))
+                    drawPath(segment, Brush.radialGradient(0.5f to c.copy(alpha = 0.16f * a), 1f to c.copy(alpha = (if (mapped) 0.56f else 0.24f) * a), center = Offset.Zero, radius = outer))
                     drawPath(segment, lerp(c, Color.White, 0.35f).copy(alpha = a), style = litLine)
                     val r = outer + 5 * dp
                     val half = width / 2 - 3f
                     drawArc(c.copy(alpha = a), -90f - half, 2 * half, false, Offset(-r, -r), Size(2 * r, 2 * r), style = bracket)
                 } else {
-                    drawPath(segment, PANEL.copy(alpha = (if (mapped) 0.8f else 0.5f) * a))
-                    drawPath(segment, mark.accent.copy(alpha = (if (mapped) 0.42f else 0.16f) * a), style = hairline)
+                    drawPath(segment, PANEL.copy(alpha = (if (mapped) 0.95f else 0.8f) * a))
+                    drawPath(segment, EDGE.copy(alpha = (if (mapped) 0.6f else 0.3f) * a), style = hairline)
                 }
             }
         }
@@ -146,22 +145,7 @@ internal class WheelPainter(private val mark: WheelMark, val outer: Float, priva
         else (if (lit) t.second else t.first).let { drawText(it, topLeft = c - Offset(it.size.width / 2f, it.size.height / 2f), alpha = a) }
     }
 
-    /** A fine scale round the ring, longer where a slot ends. */
-    private fun DrawScope.ticks(a: Float) {
-        val per = when {
-            mark.count <= 6 -> 12; mark.count <= 9 -> 8; else -> 6
-        }
-        val n = mark.count * per
-        val r = outer + 9 * dp
-        for (k in 0 until n) {
-            val border = (k + per / 2) % per == 0
-            val rad = 2 * Math.PI * k / n
-            val dir = Offset(sin(rad).toFloat(), -cos(rad).toFloat())
-            drawLine(mark.accent.copy(alpha = (if (border) 0.55f else 0.22f) * a), dir * r, dir * (r + (if (border) 6 else 3) * dp), dp)
-        }
-    }
-
-    /** The middle: a small reticle with the way the finger slides, or the middle slot. */
+    /** The middle: a small cross that cancels, with the way the finger slides, or the middle slot. */
     private fun DrawScope.hub(pointed: Int, finger: Offset, a: Float, fired: Boolean) {
         val c = mark.accent
         val here = pointed == WheelSettings.CENTER
@@ -179,14 +163,12 @@ internal class WheelPainter(private val mark: WheelMark, val outer: Float, priva
             val lit = here || fired
             drawCircle(PANEL.copy(alpha = 0.85f * a), hub, Offset.Zero)
             if (lit) drawCircle(c.copy(alpha = 0.28f * a), hub, Offset.Zero)
-            drawCircle(if (lit) lerp(c, Color.White, 0.35f).copy(alpha = a) else c.copy(alpha = 0.42f * a), hub, Offset.Zero, style = if (lit) litLine else hairline)
+            drawCircle(if (lit) lerp(c, Color.White, 0.35f).copy(alpha = a) else EDGE.copy(alpha = 0.6f * a), hub, Offset.Zero, style = if (lit) litLine else hairline)
             val t = texts[mark.count]
             if (t == null) cross(3.5f * dp, LABEL.copy(alpha = 0.6f * a))
             else (if (lit) t.second else t.first).let { drawText(it, topLeft = Offset(-it.size.width / 2f, -it.size.height / 2f), alpha = a) }
             return
         }
-        drawCircle(c.copy(alpha = (if (here) 0.8f else 0.35f) * a), hub, Offset.Zero, style = hairline)
-        for (k in 0 until 4) rotate(90f * k, Offset.Zero) { drawLine(c.copy(alpha = 0.6f * a), Offset(0f, -hub - 2 * dp), Offset(0f, -hub - 7 * dp), dp) }
         // Letting go here cancels.
         cross(4 * dp, Color.White.copy(alpha = (if (here) 0.9f else 0.35f) * a))
     }
@@ -199,30 +181,36 @@ internal class WheelPainter(private val mark: WheelMark, val outer: Float, priva
     companion object {
         const val INNER_SHARE = 0.48f
         private const val GAP_DP = 5f
-        private const val CUT_DP = 6f
+        private const val CORNER_DP = 8f
         private const val LABEL_SP = 11.5f
         private const val SMALL_LABEL_SP = 10f
-        private val BACKDROP = Color(0xFF05080D)
-        private val PANEL = Color(0xFF0C131C)
+        private val BACKDROP = Color(0xFF08090B)
+        private val PANEL = Color(0xFF14181C)
+        private val EDGE = Color(0xFF4A5259)
         private val LABEL = Color(0xFFC3C9CF)
 
-        /** The slot at the top of a ring round (0, 0): [width] degrees less a gap of the same [gap] px all along, its outer corners cut by [cut] px. */
-        fun segmentPath(inner: Float, outer: Float, width: Float, gap: Float, cut: Float): Path {
+        /** The slot at the top of a ring round (0, 0): [width] degrees less a gap of the same [gap] px all along, its corners rounded by [corner] px. */
+        fun segmentPath(inner: Float, outer: Float, width: Float, gap: Float, corner: Float): Path {
             /** Half the slot's degrees at radius [r]. */
             fun half(r: Float) = width / 2 - Math.toDegrees(asin((gap / 2 / r).toDouble())).toFloat()
             fun at(r: Float, degrees: Float) = Math.toRadians(degrees.toDouble()).let { Offset(r * sin(it).toFloat(), -r * cos(it).toFloat()) }
             fun ring(r: Float) = Rect(-r, -r, r, r)
-            val out = half(outer) - Math.toDegrees((cut / outer).toDouble()).toFloat()
-            val side = half(outer - cut)
-            val into = half(inner)
+            // A narrow slot's inner corners have less room.
+            val small = min(corner * 0.6f, inner * Math.toRadians(half(inner).toDouble()).toFloat() * 0.6f)
+            val out = half(outer) - Math.toDegrees((corner / outer).toDouble()).toFloat()
+            val into = half(inner) - Math.toDegrees((small / inner).toDouble()).toFloat()
             return Path().apply {
-                at(inner, -into).let { moveTo(it.x, it.y) }
-                at(outer - cut, -side).let { lineTo(it.x, it.y) }
-                at(outer, -out).let { lineTo(it.x, it.y) }
+                fun line(p: Offset) = lineTo(p.x, p.y)
+                fun round(by: Offset, to: Offset) = quadraticTo(by.x, by.y, to.x, to.y)
+                at(inner + small, -half(inner + small)).let { moveTo(it.x, it.y) }
+                line(at(outer - corner, -half(outer - corner)))
+                round(at(outer, -half(outer)), at(outer, -out))
                 arcTo(ring(outer), -90f - out, 2 * out, false)
-                at(outer - cut, side).let { lineTo(it.x, it.y) }
-                at(inner, into).let { lineTo(it.x, it.y) }
+                round(at(outer, half(outer)), at(outer - corner, half(outer - corner)))
+                line(at(inner + small, half(inner + small)))
+                round(at(inner, half(inner)), at(inner, into))
                 arcTo(ring(inner), -90f + into, -2 * into, false)
+                round(at(inner, -half(inner)), at(inner + small, -half(inner + small)))
                 close()
             }
         }
@@ -317,7 +305,7 @@ internal fun WheelOverlay(marks: List<WheelMark>, touched: () -> Boolean, read: 
 
 /**
  * What a wheel or dial button wears inside its edge, over [LiveControl]: a wheel's slots as a thin
- * cut ring, a dial's steps as a fine scale with its marker, which follows the finger while
+ * ring of arcs, a dial's steps as a fine scale with its marker, which follows the finger while
  * [pressed] ([read]: [com.oleroma.gyrophone.core.engine.MappingEngine.dialNow]).
  */
 @Composable
@@ -340,7 +328,7 @@ internal fun SlideOrnament(control: TouchControl, accent: Color, pressed: () -> 
     }
 }
 
-/** A wheel button at rest: its slots as a thin cut ring. */
+/** A wheel button at rest: its slots as a thin ring of arcs. */
 internal fun DrawScope.slotRing(count: Int, middle: Boolean, accent: Color) {
     val r = size.minDimension / 2 - RING_INSET_DP.dp.toPx()
     if (r <= 0f) return
@@ -387,7 +375,7 @@ internal fun DrawScope.dialRing(steps: Int, at: Float, accent: Color) {
 private val DEFAULT_ACCENT get() = GpColor.accent
 private const val WHEEL_RADIUS_DP = 122f
 
-/** The scale and bracket round a wheel's ring, kept on the pad too. */
+/** The arc past a wheel's lit slot, kept on the pad too. */
 private const val WHEEL_MARGIN_DP = 16f
 private const val MAX_WHEEL_SHARE = 0.44f
 private const val RING_INSET_DP = 5f
