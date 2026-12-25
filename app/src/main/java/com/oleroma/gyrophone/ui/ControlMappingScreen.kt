@@ -270,7 +270,7 @@ private class MapPreset(
 )
 
 private enum class LibraryTab(val label: String) {
-    RECENT("Recent"), PEAK("Peak"), PRESETS("Presets"), KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad"),
+    RECENT("Recent"), PEAK("Off Kilter"), PRESETS("Presets"), KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad"),
     GYRO("Gyro"), SENSITIVITY("Sensitivity"), TOUCH("Touch"), PHONE("Phone"), LAYERS("Layers"), OTHER("Other"),
 }
 
@@ -2085,7 +2085,7 @@ internal fun ControlMappingScreen(
     }
 
     var query by remember { mutableStateOf("") }
-    // A workspace whose controls go to a game directly: Peak's actions by name.
+    // A workspace whose controls go to a game directly: Off Kilter's actions by name.
     val peak = sensLevel().gyro.emulatorControls
     val tabs = remember(extras, physical, peak) {
         LibraryTab.entries.filter { !(physical && it == LibraryTab.PHONE) && (peak || it != LibraryTab.PEAK) }

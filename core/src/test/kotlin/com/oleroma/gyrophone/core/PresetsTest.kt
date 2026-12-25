@@ -233,6 +233,7 @@ class PresetsTest {
         val touch = w.mappings.filter { !it.source.isWorkspaceInput }.map { it.target }.toSet()
         assertEquals(PeakActions.targets.toSet(), touch)
         assertEquals(PeakActions.all.size, touch.size)
+        assertEquals("Off Kilter", w.name)
         // The picker offers each, and an attached controller has all but the touchpad click.
         assertTrue(Describe.allTargets.containsAll(PeakActions.targets))
         val pad = w.pads.single().mappings.map { it.target }.toSet()

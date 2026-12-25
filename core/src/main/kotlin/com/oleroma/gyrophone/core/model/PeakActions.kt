@@ -1,8 +1,8 @@
 package com.oleroma.gyrophone.core.model
 
 /**
- * What the game Peak does with each gamepad output while it reads GP's controls directly
- * ([GyroSettings.emulatorControls]): the mapping library's Peak tab. An action is that plain output, so
+ * (Named for the game's first name, Peak.) What the game Off Kilter does with each gamepad output while it reads GP's controls directly
+ * ([GyroSettings.emulatorControls]): the mapping library's Off Kilter tab. An action is that plain output, so
  * it goes on any touch or physical button, stick or trigger the output fits, and is saved as one.
  */
 object PeakActions {
@@ -37,6 +37,6 @@ object PeakActions {
 
     val targets: List<OutputTarget> = all.map { it.target }
 
-    /** [t]'s Peak name with the output it is, as its chips on the cards say ("Fire · RT"); null = not Peak's. */
+    /** [t]'s Off Kilter name with the output it is, as its chips on the cards say ("Fire · RT"); null = not Off Kilter's. */
     fun label(t: OutputTarget): String? = names[t]?.let { it + " · " + Describe.shortTarget(t) }
 }

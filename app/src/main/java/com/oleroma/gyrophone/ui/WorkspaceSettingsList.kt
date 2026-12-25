@@ -297,7 +297,7 @@ internal fun WorkspaceSettings(
             if (level.shows(g("emulatorControls"))) {
                 OverrideSwitch(
                     "Controls for games",
-                    "For games that read GP directly, such as Peak: buttons, sticks and triggers go to the same local server " +
+                    "For games that read GP directly, such as Off Kilter: buttons, sticks and triggers go to the same local server " +
                         "as Motion for emulators, and GP's virtual controller on the PC stays at rest. Leave it off for emulators " +
                         "and every other game, or their buttons do nothing.",
                     ws.gyro.emulatorControls, own(g("emulatorControls")), reset(g("emulatorControls")), children = kids(g("emulatorControls")),

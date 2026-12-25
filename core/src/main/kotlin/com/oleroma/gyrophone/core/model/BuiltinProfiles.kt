@@ -191,10 +191,10 @@ object BuiltinProfiles {
         pads = listOf(anyPad(kbmPadMappings())),
     )
 
-    // Peak
+    // Off Kilter
 
     /**
-     * Everything the game Peak uses, named by what it does there. Fire, Aim and Ratchet lie at the top
+     * Everything the game Off Kilter uses, named by what it does there. Fire, Aim and Ratchet lie at the top
      * edge for the index fingers, with a second Fire at the right thumb, so none needs a new grip.
      */
     private val peakControls: List<TouchControl> = run {
@@ -226,7 +226,7 @@ object BuiltinProfiles {
 
     private fun peakMappings(): List<Mapping> {
         fun pad(id: String, button: GamepadButton) = touch(id, OutputTarget.Pad(button))
-        // Peak alone turns the view: the PC's mouse stays still, whatever the Defaults' touchpad does.
+        // Off Kilter alone turns the view: the PC's mouse stays still, whatever the Defaults' touchpad does.
         val noTouchpad = Bindings.defaultTouchpadMappings(TouchpadSettings()).map { it.source }.distinct().map { Mapping(it, OutputTarget.NoOutput) }
         return listOf(
             Mapping(InputSource.TouchStick("move", StickAxis.X), OutputTarget.PadAxis(GamepadAxis.LX)),
@@ -234,7 +234,7 @@ object BuiltinProfiles {
             pad("sprint", GamepadButton.LS),
             touch("aim", OutputTarget.PadAxis(GamepadAxis.LT)),
             touch("fire", OutputTarget.PadAxis(GamepadAxis.RT)), touch("fire2", OutputTarget.PadAxis(GamepadAxis.RT)),
-            // Peak does the ratchet itself, so this is a plain L1: the phone's motion never pauses.
+            // Off Kilter does the ratchet itself, so this is a plain L1: the phone's motion never pauses.
             pad("ratchet", GamepadButton.LB),
             pad("jump", GamepadButton.A), pad("crouch", GamepadButton.B),
             pad("reload", GamepadButton.X), pad("next", GamepadButton.Y),
@@ -247,13 +247,13 @@ object BuiltinProfiles {
     }
 
     /**
-     * For the game Peak, which reads the phone's motion, buttons and sticks from the companion's local
+     * For the game Off Kilter, which reads the phone's motion, buttons and sticks from the companion's local
      * server: no virtual controller, no gyro mouse. An attached controller works too. Offered by "Add
      * workspace" only, not in new profiles.
      */
     val peakWorkspace = Workspace(
         id = "peak",
-        name = "Peak",
+        name = "Off Kilter",
         touchControls = peakControls,
         mappings = peakMappings(),
         gyro = gyro(GyroMode.SENSOR_OFF).copy(emulatorMotion = true, emulatorControls = true),

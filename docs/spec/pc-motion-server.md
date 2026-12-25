@@ -8,7 +8,7 @@ A game on the PC can read the phone's raw gyro and accelerometer, and its button
 - On the phone: **Motion for emulators** on in the workspace being played (Workspace › Gyro, off by default), and the pad open. The server starts with the first motion that arrives with it on, and then runs until the companion closes.
 - For buttons and sticks: **Controls for games** on in that workspace too (off by default). GP's virtual pad then stays at rest. Off, they read as at rest here and go to the virtual pad.
 - GP's own gyro mouse off in that workspace, or it moves the mouse as well.
-- The **Peak** workspace ("+" capsule › Peak) has all of this set.
+- The **Off Kilter** workspace ("+" capsule › Off Kilter) has all of this set.
 
 ## Axes and units
 
@@ -83,7 +83,7 @@ With **Controls for games** on:
 - After 50 ms without a packet the state is repeated. Take 250 ms of silence as everything let go.
 - Paused, locked or without the phone, one packet with everything at rest comes.
 - Outputs are the workspace's gamepad ones: A Cross, B Circle, X Square, Y Triangle, LB / RB L1 / R1, View Share, Menu Options, Guide PS, Share the touchpad click. M1 to M4 have no place here.
-- What Peak does with each is in `core/.../model/PeakActions.kt`, the mapping library's Peak tab.
+- What Off Kilter does with each is in `core/.../model/PeakActions.kt`, the mapping library's Off Kilter tab.
 
 ## Latency
 
