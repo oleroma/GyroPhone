@@ -196,7 +196,7 @@ class PresetsTest {
         val e = MappingEngine(single(BuiltinProfiles.peakWorkspace))
         val bits = mapOf(
             "ratchet" to GamepadButton.LB, "sprint" to GamepadButton.LS, "jump" to GamepadButton.A, "crouch" to GamepadButton.B,
-            "reload" to GamepadButton.X, "next" to GamepadButton.Y, "settings" to GamepadButton.BACK,
+            "reload" to GamepadButton.X, "next" to GamepadButton.Y, "swap" to GamepadButton.RB, "settings" to GamepadButton.BACK,
             "recentre" to GamepadButton.START, "gyro" to GamepadButton.SHARE,
         )
         for ((id, button) in bits) {
@@ -228,7 +228,8 @@ class PresetsTest {
         val pad = w.pads.single().mappings.map { it.target }.toSet()
         assertEquals(setOf<OutputTarget>(OutputTarget.Pad(GamepadButton.SHARE)), touch - pad)
         assertEquals("Fire · RT", PeakActions.label(OutputTarget.PadAxis(GamepadAxis.RT)))
-        assertEquals(null, PeakActions.label(OutputTarget.Pad(GamepadButton.RB)))
+        assertEquals("Swap hands · RB", PeakActions.label(OutputTarget.Pad(GamepadButton.RB)))
+        assertEquals(null, PeakActions.label(OutputTarget.Pad(GamepadButton.RS)))
     }
 
     @Test fun presetsRoundTripAsJson() {

@@ -22,6 +22,7 @@ object PeakActions {
         pad("Crouch", GamepadButton.B),
         pad("Reload", GamepadButton.X),
         pad("Next weapon", GamepadButton.Y),
+        pad("Swap hands", GamepadButton.RB),
         pad("Treat wound", GamepadButton.DPAD_UP),
         pad("Lean mode", GamepadButton.DPAD_DOWN),
         pad("Gyro sensitivity −", GamepadButton.DPAD_LEFT),

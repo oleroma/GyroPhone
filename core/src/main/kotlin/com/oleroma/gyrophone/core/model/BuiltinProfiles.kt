@@ -211,6 +211,8 @@ object BuiltinProfiles {
             control("crouch", b, "Crouch", p(0.945f, 0.60f, 0.15f), p(0.91f, 0.70f, 0.14f)),
             control("reload", b, "Reload", p(0.795f, 0.60f, 0.15f), p(0.61f, 0.70f, 0.14f)),
             control("next", b, "Next", p(0.87f, 0.44f, 0.15f), p(0.76f, 0.625f, 0.14f)),
+            // The gun to the other hand: by the thumb while the index finger fires, and the other way round.
+            control("swap", b, "Swap", p(0.745f, 0.42f, 0.15f), p(0.88f, 0.54f, 0.14f)),
             control("wound", b, "Wound", p(0.30f, 0.675f, 0.12f), p(0.22f, 0.845f, 0.11f), sq),
             control("lean", b, "Lean", p(0.30f, 0.925f, 0.12f), p(0.22f, 0.955f, 0.11f), sq),
             control("slower", b, "Sens −", p(0.2375f, 0.80f, 0.12f), p(0.10f, 0.90f, 0.11f), sq),
@@ -235,6 +237,7 @@ object BuiltinProfiles {
             pad("ratchet", GamepadButton.LB),
             pad("jump", GamepadButton.A), pad("crouch", GamepadButton.B),
             pad("reload", GamepadButton.X), pad("next", GamepadButton.Y),
+            pad("swap", GamepadButton.RB),
             pad("wound", GamepadButton.DPAD_UP), pad("lean", GamepadButton.DPAD_DOWN),
             pad("slower", GamepadButton.DPAD_LEFT), pad("faster", GamepadButton.DPAD_RIGHT),
             pad("settings", GamepadButton.BACK), pad("recentre", GamepadButton.START),
