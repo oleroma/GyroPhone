@@ -196,7 +196,7 @@ class PresetsTest {
         val e = MappingEngine(single(BuiltinProfiles.peakWorkspace))
         val bits = mapOf(
             "ratchet" to GamepadButton.LB, "sprint" to GamepadButton.LS, "jump" to GamepadButton.A, "crouch" to GamepadButton.B,
-            "reload" to GamepadButton.X, "next" to GamepadButton.Y, "swap" to GamepadButton.RB, "settings" to GamepadButton.BACK,
+            "reload" to GamepadButton.X, "next" to GamepadButton.Y, "corner" to GamepadButton.RB, "swap" to GamepadButton.RS, "settings" to GamepadButton.BACK,
             "recentre" to GamepadButton.START, "gyro" to GamepadButton.SHARE,
         )
         for ((id, button) in bits) {
@@ -216,6 +216,16 @@ class PresetsTest {
         assertEquals(GamepadState.TRIGGER_MAX, g.rt)
         assertEquals(GamepadState.TRIGGER_MAX, g.lt)
         assertTrue(g.lx > 0 && g.ly < 0)
+        e.setTouch("fire", false)
+        // Corner and the ratchet stay held with either Fire, and letting go of Fire leaves them.
+        e.setTouch("corner", true)
+        e.setTouch("ratchet", true)
+        val held = (1 shl GamepadButton.RB.bit) or (1 shl GamepadButton.LB.bit)
+        for (fire in listOf("fire", "fire2")) for (down in listOf(true, false)) {
+            e.setTouch(fire, down)
+            assertEquals(fire, held, e.snapshot().gamepad.buttons)
+            assertEquals(fire, if (down) GamepadState.TRIGGER_MAX else 0, e.snapshot().gamepad.rt)
+        }
     }
 
     @Test fun peakActionsCoverThePresetOnTouchAndOnTheController() {
@@ -228,8 +238,9 @@ class PresetsTest {
         val pad = w.pads.single().mappings.map { it.target }.toSet()
         assertEquals(setOf<OutputTarget>(OutputTarget.Pad(GamepadButton.SHARE)), touch - pad)
         assertEquals("Fire · RT", PeakActions.label(OutputTarget.PadAxis(GamepadAxis.RT)))
-        assertEquals("Swap hands · RB", PeakActions.label(OutputTarget.Pad(GamepadButton.RB)))
-        assertEquals(null, PeakActions.label(OutputTarget.Pad(GamepadButton.RS)))
+        assertEquals("Corner · RB", PeakActions.label(OutputTarget.Pad(GamepadButton.RB)))
+        assertEquals("Swap hands · RS", PeakActions.label(OutputTarget.Pad(GamepadButton.RS)))
+        assertEquals(null, PeakActions.label(OutputTarget.Pad(GamepadButton.GUIDE)))
     }
 
     @Test fun presetsRoundTripAsJson() {
