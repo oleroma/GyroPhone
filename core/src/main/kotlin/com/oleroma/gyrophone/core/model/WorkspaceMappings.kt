@@ -139,6 +139,8 @@ object WorkspaceMappings {
             is InputSource.TouchTap -> s.copy(id = to)
             is InputSource.TouchLongPress -> s.copy(id = to)
             is InputSource.TouchArea -> s.copy(id = to)
+            is InputSource.WheelSlot -> s.copy(id = to)
+            is InputSource.Spin -> s.copy(id = to)
             is InputSource.Surface -> s.copy(id = to)
             is InputSource.Gyro -> if (s.id.isEmpty()) return null else s.copy(id = to)
             is InputSource.Tilt -> if (s.id.isEmpty()) return null else s.copy(id = to)

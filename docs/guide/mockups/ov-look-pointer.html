@@ -3,12 +3,12 @@
 <script>
 const st = document.getElementById('st');
 const { tog, seg, chips, sl, sls, t, sub, hint, div, btn, pick, card, swatches } = ov, ind = ov.in;
-const T = s => w.querySelector(s + ' .tl') || w.querySelector(s);
+const T = s => w.querySelector(s + ' .wtog i, ' + s + '.wtog i') || w.querySelector(s);
 // Look tab of a Pointer overlay with the Crosshair look; Fire display Mouse Left and Aim display Mouse Right (the defaults).
 const w = ovCol(st, 'Pointer', ['Window', 'Look', 'Paint', 'Snake', 'Colours', 'Turning'], 'Look',
-  card('Pointer', hint('A see-through sphere seen from above and to the side. The laser at its centre aims along the phone\'s roll axis (out of its top edge, into the screen at rest) onto the inside; the tick at the dot shows which way the phone\'s screen faces. The beam dims while a ratchet is held.')
+  card('Pointer', hint('A see-through sphere seen from above and to the side. The beam from its centre aims along the phone\'s roll axis (out of its top edge, into the screen at rest) onto the inside; the tick at the dot shows which way the phone\'s screen faces. The beam dims while a ratchet is held.')
     + seg(['Sphere', 'Gun', 'Crosshair'], 2, 'look')
-    + ind(hint('A crosshair instead: no sphere or beam, just a crosshair lying on the sphere where the laser lands, facing its centre, so it squashes toward the edge. It turns about the beam as the Trackball\'s Roll row maps it (Lock keeps it upright, Invert turns it the other way). Draw mode still paints where it points.')
+    + ind(hint('A crosshair instead: no sphere or beam, just a crosshair lying on the sphere where the beam lands, facing its centre, so it squashes toward the edge. It turns about the beam as the Trackball\'s Roll row maps it (None keeps it upright, Invert turns it the other way). Draw mode still paints where it points.')
       + chips(['Cross', 'Cross with gap', 'Circle', 'Circle and cross', 'Dot', 'T'], 1, 'ch') + sl('Size', 4 / 28, '6°') + sl('Gap', .2, '2°') + sl('Thickness', 1.5 / 5.5, '2.0')
       + tog('Centre dot', '', 1) + tog('Outline', 'A dark edge so it shows on any background.', 1))
     + tog('Axonometric view', 'Seen from 30° round and 30° above, so a beam into the far side shows as a line. Off, face-on: a beam straight in is a dot.', 1, 'axon')
@@ -21,7 +21,7 @@ const w = ovCol(st, 'Pointer', ['Window', 'Look', 'Paint', 'Snake', 'Colours', '
       + sl('Kick size (this gun)', .45 / 1.95, '50%') + seg(['Lines only', 'Evenly, thickness too'], 0)
       + tog('Muzzle flash', 'Each shot a flash in time with the kick: white, cooling to the Flash colour (yellow), then Flash end (orange). The crosshair glows and takes those colours, then its own again; the gun\'s muzzle blasts flame as wide as its muzzle and as long as its calibre (pistol shortest, shotgun and sniper longest).', 1, 'flash')
       + tog('Simulate spread', 'Each shot lands a little off the aim point, a random way, by up to the gun\'s spread; the crosshair or gun kicks toward it and springs back. Each gun keeps its own spread.', 0, 'spread'))
-    + pick('Aim display', 'Mouse Right', 'While this button is held the crosshair shrinks and turns laser red (its Crosshair aiming colour), the gun is shouldered with a scope and a laser sight, and Draw mode paints in the Aim colours. Firing wins over aiming. Click to pick another, or None.', 'aim')
+    + pick('Aim display', 'Mouse Right', 'While this button is held the crosshair shrinks and turns red (its Crosshair aiming colour), the gun is shouldered with a scope and a laser sight, and Draw mode paints in the Aim colours. Firing wins over aiming. Click to pick another, or None.', 'aim')
     + ind(sl('Crosshair while aiming', .55 / .8, '75%', 'aimsize'))), 760);
 marks(st, [[1, w.querySelector('#look'), 'r'], [2, w.querySelector('#ch'), 'r'], [3, T('#axon'), 'r'], [4, T('#fixed'), 'r'], [5, w.querySelector('#fire .wbtn'), 'r'], [6, w.querySelector('#gun'), 'r'], [7, w.querySelector('#kick'), 'r'], [8, T('#flash'), 'r'], [9, T('#spread'), 'r'], [10, w.querySelector('#aim .wbtn'), 'r'], [11, textBox(st, w.querySelector('#aimsize .v')), 'r']]);
 </script></body></html>

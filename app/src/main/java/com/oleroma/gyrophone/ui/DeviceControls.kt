@@ -1,9 +1,9 @@
 package com.oleroma.gyrophone.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,12 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,7 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
+import com.oleroma.gyrophone.core.model.AxisHalf
+import com.oleroma.gyrophone.core.model.InputSource
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -69,8 +76,8 @@ import com.oleroma.gyrophone.core.model.DevicePresets
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/** What a control shows inside: its name, nothing (A B X Y and the D-pad: their place says which), or an icon. */
-internal enum class Mark { NAME, NONE, VIEW, MENU, HOME }
+/** What a control shows inside: its name, an arrow (the D-pad), or an icon. */
+internal enum class Mark { NAME, ARROW, VIEW, MENU, HOME }
 
 /** A control of a device drawing: what its mapping screen edits, and how it is drawn. */
 internal data class Element(
@@ -78,9 +85,15 @@ internal data class Element(
     val label: String,
     val stick: Boolean,
     val inputs: List<BindableInput>,
-    val round: Boolean = false,
     val mark: Mark = Mark.NAME,
-)
+    val part: Part = Part.KEY,
+) {
+    /** What being pressed is, for the live drawing: its main input's sources (a stick's click). */
+    val pressedBy: List<InputSource> = when {
+        inputs.any { it.mouseMotion } -> emptyList()
+        else -> (inputs.firstOrNull { it.label == "Press" || it.label == "Pull" || it.label == "Click" } ?: inputs.firstOrNull())?.sources.orEmpty()
+    }
+}
 
 /**
  * The controls of the device on screen and what is being done to them: a tap opens a control's
@@ -100,12 +113,16 @@ internal class ControlBoard {
     var dragging by mutableStateOf<String?>(null)
     var dragBy by mutableStateOf(Offset.Zero)
     var target by mutableStateOf<String?>(null)
+    /** What the real device is doing ([FollowDevice]). */
+    val live = LiveDevice()
+    /** Controls whose action stands beside the drawing, not in them ([Callouts]). */
+    var besides: Set<String> = emptySet()
     private var moved = false
 
     // Set each composition by the screen.
     var haptic: HapticFeedback? = null
     var slop = 0f
-    var count: (Element) -> Int = { 0 }
+    var says: (Element) -> Says = { Says(null, 0, off = false) }
     var onOpen: (Element) -> Unit = {}
     var onSwap: (Element, Element) -> Unit = { _, _ -> }
 
@@ -158,12 +175,12 @@ internal class ControlBoard {
     }
 }
 
-/** A board's [ControlBoard] wired to this composition: haptics, slop and what a control's remap count is. */
+/** A board's [ControlBoard] wired to this composition: haptics, slop and what a control says it does. */
 @Composable
-internal fun ControlBoard.wire(count: (Element) -> Int, onOpen: (Element) -> Unit, onSwap: (Element, Element) -> Unit): ControlBoard {
+internal fun ControlBoard.wire(says: (Element) -> Says, onOpen: (Element) -> Unit, onSwap: (Element, Element) -> Unit): ControlBoard {
     haptic = LocalHapticFeedback.current
     slop = with(LocalDensity.current) { 12.dp.toPx() }
-    this.count = count
+    this.says = says
     this.onOpen = onOpen
     this.onSwap = onSwap
     return this
@@ -191,14 +208,15 @@ internal fun DeviceControl(board: ControlBoard, e: Element, enabled: Boolean, mo
     Box(
         modifier
             .onGloballyPositioned { board.bounds[e.id] = it.boundsInRoot() }
-            .alpha(
-                when {
+            // Not Modifier.alpha: that would clip a D-pad's arm to its box.
+            .graphicsLayer {
+                alpha = when {
                     !enabled -> 0.3f
                     lifted -> 0.25f
                     board.faded(e) -> 0.3f
                     else -> 1f
-                },
-            )
+                }
+            }
             .pointerInput(e.id, enabled) {
                 if (!enabled) return@pointerInput
                 awaitEachGesture {
@@ -224,77 +242,134 @@ internal fun DeviceControl(board: ControlBoard, e: Element, enabled: Boolean, mo
                 }
             },
     ) {
-        ControlFace(e, board.count(e), selected = board.selected == e.id, target = board.target == e.id)
+        ControlFace(e, board.says(e), board.live, besides = e.id in board.besides, selected = board.selected == e.id, target = board.target == e.id)
     }
 }
 
 /**
- * How a control looks: purple when it does something other than itself, with a ↪ and how many
- * things it does; grey with nothing more when it doesn't. Its name (or icon) inside shrinks to fit,
- * and turns sideways in a tall narrow control.
+ * How a control looks: its real shape ([partOutline]) in thin lines with its name, letter or symbol.
+ * One that does something else is in the accent colour with what it does under its name ([besides]:
+ * written beside the drawing instead); one that does nothing is dashed. While the real control is
+ * pressed ([live]) it lights up, a trigger as far as it is pulled, and a stick's cap follows it.
  */
 @Composable
-internal fun ControlFace(e: Element, count: Int, selected: Boolean = false, target: Boolean = false, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val shape = if (e.round) CircleShape else RoundedCornerShape(6.dp)
-    val mapped = count > 0
-    val content = if (mapped) colors.onPrimaryContainer else colors.onSurfaceVariant
-    val ring = when {
-        target -> BorderStroke(3.dp, colors.tertiary)
-        selected -> BorderStroke(2.5.dp, colors.onSurface)
-        mapped -> BorderStroke(1.dp, colors.primary)
-        else -> BorderStroke(1.dp, colors.outline)
+internal fun ControlFace(e: Element, says: Says, live: LiveDevice, besides: Boolean = false, selected: Boolean = false, target: Boolean = false, modifier: Modifier = Modifier) {
+    val mapped = says.mapped
+    val line = when {
+        target || selected -> GpColor.text
+        mapped -> GpColor.accent
+        else -> GpColor.edge
     }
+    val mark = if (mapped) GpColor.accentText else GpColor.textDim
+    val stick = e.part == Part.STICK
     BoxWithConstraints(
         modifier
             .fillMaxSize()
             .scale(if (target) 1.1f else 1f)
-            .background(if (mapped) colors.primaryContainer else colors.surfaceContainerHighest, shape)
-            .border(ring, shape),
+            .drawWithCache {
+                val shape = partOutline(e.part, size)
+                val hair = Stroke(
+                    (if (target || selected) 2.dp else 1.dp).toPx(),
+                    pathEffect = if (says.off) PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())) else null,
+                )
+                val glow = Stroke(5.dp.toPx())
+                val accent = GpColor.accent
+                val rest = restGlass(size, accent, if (mapped && !stick) 2.6f else 1f)
+                val lit = litGlass(size, accent)
+                onDrawBehind {
+                    val level = live.level(e.id)
+                    drawPath(shape, rest)
+                    partDetail(e.part, line)
+                    if (stick) {
+                        val at = center + clampRound(live.stick(e.id)) * (size.minDimension * STICK_THROW)
+                        val r = size.minDimension * STICK_CAP
+                        val away = at != center
+                        if (away) drawLine(accent.copy(alpha = 0.6f), center, at, 1.dp.toPx())
+                        drawCircle(GpColor.glass, r, at)
+                        drawCircle(accent.copy(alpha = if (level > 0f) PRESSED_FILL else if (mapped) MAPPED_FILL else 0f), r, at)
+                        drawCircle(if (away || level > 0f) accent else line, r, at, style = Stroke(1.dp.toPx()))
+                        drawCircle(line.copy(alpha = 0.45f), r * 0.82f, at, style = Stroke(1.dp.toPx()))
+                        if (away) drawPath(shape, accent.copy(alpha = 0.16f), style = glow)
+                    } else if (level > 0f) {
+                        // A trigger fills up from its lower edge as far as it is pulled.
+                        clipRect(top = size.height * (1f - level.coerceAtMost(1f)), left = -size.width, right = size.width * 2, bottom = size.height * 2) {
+                            drawPath(shape, lit)
+                        }
+                        drawPath(shape, accent.copy(alpha = 0.22f), style = glow)
+                    }
+                    drawPath(shape, if (level > 0f) accent else line, style = hair)
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         val density = LocalDensity.current
         val w = with(density) { maxWidth.toPx() }
         val h = with(density) { maxHeight.toPx() }
-        // A circle's content has its inner square.
-        val room = if (e.round) 0.70f else 0.86f
-        val tall = h > 1.6f * w && e.mark == Mark.NAME && e.label.length > 2
+        // Round shapes' content has their inner square.
+        val room = when (e.part) {
+            Part.STICK -> 0.52f
+            Part.ROUND, Part.MOUSE_MOVE -> 0.72f
+            else -> 0.84f
+        }
+        val text = says.main.takeIf { !besides }
         val wide = w > 2.4f * h
+        val big = minOf(w, h) > with(density) { BIG_CONTROL.toPx() }
         @Composable
         fun MarkView() {
+            // Smaller over an action, which is what one looks for.
+            val size = if (text != null) 10.sp else 13.sp
+            val color = if (text != null) GpColor.textDim else mark
+            // Read while drawing: a press only redraws it.
+            val now = { if (live.level(e.id) > 0f) GpColor.text else color }
             when (e.mark) {
-                Mark.NONE -> Unit
-                Mark.NAME -> Text(
-                    e.label,
-                    fontSize = 13.sp,
-                    lineHeight = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    color = content,
-                    modifier = if (tall) Modifier.sideways() else Modifier,
-                )
-                else -> SystemIcon(e.mark, content, 18.dp)
+                Mark.NAME -> BasicText(e.label, style = LocalTextStyle.current.copy(fontSize = size, lineHeight = size, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false, color = { now() })
+                Mark.ARROW -> Canvas(Modifier.size(if (text != null) 7.dp else 9.dp)) { arrowHead(center, e.part.way ?: Offset.Zero, this.size.width / 3, now()) }
+                else -> SystemIcon(e.mark, now, if (text != null) 12.dp else 16.dp)
             }
         }
         @Composable
-        fun BadgeView() {
-            if (!mapped) return
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RemapArrow(content, 11.dp)
-                Text(count.toString(), fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, color = content)
-            }
+        fun SaysView() {
+            if (text == null) return
+            Text(
+                // Two short lines rather than one long one that has to shrink; never broken inside a word.
+                (if (!wide && !stick && text.length > ONE_LINE) text.replaceFirst(" ", "\n") else text) + if (says.more > 0) " +${says.more}" else "",
+                fontSize = if (big) 13.sp else 11.sp, lineHeight = if (big) 15.sp else 12.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, softWrap = false, textAlign = TextAlign.Center, color = GpColor.accentText,
+            )
         }
         // Laid out at full size, then shrunk as a whole to fit the control: nothing is cut off.
-        Box(Modifier.fitInside(w * room, h * room)) {
+        Box(
+            Modifier
+                .graphicsLayer {
+                    if (stick) {
+                        val at = clampRound(live.stick(e.id)) * (w * STICK_THROW)
+                        translationX = at.x
+                        translationY = at.y
+                    }
+                }
+                .fitInside(w * room, h * room),
+        ) {
             if (wide) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { MarkView(); BadgeView() }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { MarkView(); SaysView() }
             } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) { MarkView(); BadgeView() }
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) { MarkView(); SaysView() }
             }
         }
     }
 }
+
+/** A stick's place kept on the round gate: a square stick's corners reach past it. */
+private fun clampRound(p: Offset): Offset = p.getDistance().let { if (it > 1f) p / it else p }
+
+private const val MAPPED_FILL = 0.12f
+private const val PRESSED_FILL = 0.55f
+/** A stick's cap (its radius) and how far it moves, as shares of the gate's width. */
+private const val STICK_CAP = 0.36f
+private const val STICK_THROW = 0.13f
+/** An action longer than this many letters goes on two lines in a control that isn't wide. */
+private const val ONE_LINE = 5
+/** Controls at least this large say what they do in larger type. */
+private val BIG_CONTROL = 46.dp
 
 /** Content measured at its own size and drawn scaled down (never up) to fit [maxW] x [maxH] pixels, centred. */
 private fun Modifier.fitInside(maxW: Float, maxH: Float) = layout { m, _ ->
@@ -311,40 +386,11 @@ private fun Modifier.fitInside(maxW: Float, maxH: Float) = layout { m, _ ->
     }
 }
 
-/** Text turned a quarter left, laid out in its turned size. */
-private fun Modifier.sideways() = layout { m, c ->
-    val p = m.measure(Constraints(maxWidth = c.maxHeight, maxHeight = c.maxWidth))
-    layout(p.height, p.width) {
-        p.placeWithLayer((p.height - p.width) / 2, (p.width - p.height) / 2) { rotationZ = -90f }
-    }
-}
-
-/** The ↪ before a remap count. */
-@Composable
-private fun RemapArrow(color: Color, size: androidx.compose.ui.unit.Dp) {
-    Canvas(Modifier.size(size)) {
-        val u = this.size.width
-        val line = (u * 0.13f).coerceAtLeast(1f)
-        val p = Path().apply {
-            moveTo(u * 0.25f, u * 0.15f)
-            lineTo(u * 0.25f, u * 0.62f)
-            lineTo(u * 0.85f, u * 0.62f)
-        }
-        val head = Path().apply {
-            moveTo(u * 0.62f, u * 0.40f)
-            lineTo(u * 0.85f, u * 0.62f)
-            lineTo(u * 0.62f, u * 0.84f)
-        }
-        val s = Stroke(width = line, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawPath(p, color, style = s)
-        drawPath(head, color, style = s)
-    }
-}
-
 /** The View (two windows), Menu (three lines) and Home (a house) icons. */
 @Composable
-private fun SystemIcon(mark: Mark, color: Color, size: androidx.compose.ui.unit.Dp) {
+private fun SystemIcon(mark: Mark, tint: () -> Color, size: androidx.compose.ui.unit.Dp) {
     Canvas(Modifier.size(size)) {
+        val color = tint()
         val u = this.size.width
         val line = (u * 0.1f).coerceAtLeast(1.2f)
         val s = Stroke(width = line, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -405,14 +451,12 @@ internal fun BoxScope.BoardOverlay(
         val at = rect.topLeft + board.dragBy - board.origin
         with(density) {
             Surface(
-                shape = if (from.round) CircleShape else RoundedCornerShape(6.dp),
-                shadowElevation = 10.dp,
                 color = Color.Transparent,
                 modifier = Modifier
                     .offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }
                     .size(rect.width.toDp(), rect.height.toDp())
                     .scale(1.2f),
-            ) { ControlFace(from, board.count(from), selected = true) }
+            ) { ControlFace(from, board.says(from), board.live, selected = true) }
         }
     }
     // What the selected control does.
@@ -422,11 +466,11 @@ internal fun BoxScope.BoardOverlay(
         val gap = with(density) { 8.dp.roundToPx() }
         Layout(
             content = {
-                Surface(shape = RoundedCornerShape(12.dp), color = colors.surfaceContainerHigh, shadowElevation = 6.dp) {
+                Surface(Modifier.gpPanelGlass(solid = true), shape = GpShape.panel, color = Color.Transparent) {
                     Column(Modifier.widthIn(min = 150.dp, max = 260.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
                         val rows = lines(sel)
                         if (rows.isEmpty()) {
-                            Text("Not remapped", style = MaterialTheme.typography.bodyMedium)
+                            Text(if (board.says(sel).off) "Does nothing" else "Works as itself", style = MaterialTheme.typography.bodyMedium)
                         }
                         for ((what, to) in rows) {
                             Row(Modifier.padding(vertical = 2.dp)) {
@@ -459,7 +503,7 @@ internal fun BoxScope.BoardOverlay(
             onUndoGone()
         }
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = GpShape.panel,
             color = colors.inverseSurface,
             shadowElevation = 6.dp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
@@ -478,26 +522,22 @@ private const val UNDO_MS = 5000L
 @Composable
 internal fun <T> DeviceSwitch(items: List<T>, selected: T, label: (T) -> String, icon: (T) -> DeviceGlyph, onPick: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(50)
-    Row(Modifier.border(1.dp, colors.outline, shape).background(colors.surface, shape)) {
-        for ((i, it) in items.withIndex()) {
+    Row(Modifier.gpGlass(GpShape.chip).padding(horizontal = 1.dp).horizontalScroll(rememberScrollState())) {
+        for (it in items) {
             val on = it == selected
-            val segment = when (i) {
-                0 -> RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50)
-                items.lastIndex -> RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50)
-                else -> RoundedCornerShape(0)
-            }
             Row(
                 Modifier
-                    .background(if (on) colors.secondaryContainer else Color.Transparent, segment)
+                    .then(if (on) Modifier.gpGlass(GpShape.chip, true) else Modifier)
+                    .clip(GpShape.chip)
                     .clickable { onPick(it) }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .heightIn(min = 40.dp)
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                val tint = if (on) colors.onSecondaryContainer else colors.onSurfaceVariant
+                val tint = if (on) GpColor.accentText else colors.onSurfaceVariant
                 Glyph(icon(it), tint)
-                Text(label(it), style = MaterialTheme.typography.labelLarge, color = tint)
+                Text(label(it), style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
             }
         }
     }

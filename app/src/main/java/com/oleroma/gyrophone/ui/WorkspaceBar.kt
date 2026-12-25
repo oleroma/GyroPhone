@@ -7,7 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,12 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,20 +50,19 @@ internal fun WorkspaceActions(
     val current = profile.workspace(i)
     var renaming by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
-    val compact = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
 
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedButton(contentPadding = compact, onClick = { renaming = current.name }) { Text("Rename") }
-        OutlinedButton(contentPadding = compact, onClick = {
+        OutlinedButton(onClick = { renaming = current.name }) { Text("Rename") }
+        OutlinedButton(onClick = {
             val (p, at) = WorkspaceEdits.duplicate(profile, i)
             onProfileChange(p, at)
         }) { Text("Duplicate") }
         if (profile.workspaces.size > 1) {
-            TextButton(contentPadding = compact, onClick = { deleting = true }) {
+            TextButton(onClick = { deleting = true }) {
                 Text("Delete", color = MaterialTheme.colorScheme.error)
             }
         }

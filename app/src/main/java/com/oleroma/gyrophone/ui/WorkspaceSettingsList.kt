@@ -1,19 +1,17 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.Column
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
 import com.oleroma.gyrophone.core.engine.GyroMouse
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -21,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
+import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.ChildOverride
 import com.oleroma.gyrophone.core.model.GyroCurve
 import com.oleroma.gyrophone.core.model.GyroMode
@@ -65,6 +64,15 @@ internal class WorkspaceLevel(
     val resetChildren: (List<String>) -> Unit = {},
     /** The Defaults: they list their children whatever they hold. */
     val isRoot: Boolean = false,
+    /** The look above this level's: the Defaults' for a workspace, none for the Defaults. */
+    val lookAbove: ButtonLook = ButtonLook.NOTHING,
+    /** The colour above this level's: the Defaults' for a workspace; null = the app's. */
+    val accentAbove: Long? = null,
+    /** The workspaces below the Defaults with a colour of their own. */
+    val accentKids: ChildInfo? = null,
+    /** The backdrop above this level's, and the workspaces that choose their own. */
+    val backdropAbove: Boolean = true,
+    val backdropKids: ChildInfo? = null,
 ) {
     /** [kids] by keys: a level lives as long as its settings (remembered), so each row looks its children up once. */
     private val kidsOf = HashMap<List<String>, ChildInfo?>()
@@ -95,9 +103,12 @@ internal fun workspaceLevel(ws: Workspace, defaults: Workspace, update: ((Worksp
         isOwn = { it in own },
         edit = update,
         reset = { k -> update { WorkspaceDefaults.reset(it, k, defaults) } },
-        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults) } },
+        resetAll = { update { WorkspaceDefaults.resetAll(it, defaults).copy(accent = null, backdrop = null, look = ButtonLook.NOTHING) } },
         children = { k -> kids.ofWorkspace(k) },
         resetChildren = { k -> update { OverridingChildren.resetWorkspace(it, k) } },
+        lookAbove = defaults.look,
+        accentAbove = defaults.accent,
+        backdropAbove = defaults.backdrop ?: true,
     )
 }
 
@@ -148,10 +159,12 @@ internal fun defaultsLevel(runtime: GamepadRuntime, profile: Profile): Workspace
         isOwn = { it in own },
         edit = { change -> runtime.editActiveProfile { it.copy(defaults = change(it.defaults)) } },
         reset = { k -> runtime.editActiveProfile { it.copy(defaults = WorkspaceDefaults.take(k, it.defaults, builtin)) } },
-        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }) } },
+        resetAll = { runtime.editActiveProfile { p -> p.copy(defaults = WorkspaceDefaults.keys.fold(p.defaults) { r, k -> WorkspaceDefaults.take(k, r, builtin) }.copy(accent = null, backdrop = null, look = ButtonLook.NOTHING)) } },
         children = { k -> OverridingChildren.ofDefaults(kids, k) },
         resetChildren = { k -> runtime.editActiveProfile { OverridingChildren.resetDefaults(it, k) } },
         isRoot = true,
+        accentKids = accentChildren(runtime, profile),
+        backdropKids = backdropChildren(runtime, profile),
     )
 }
 
@@ -177,6 +190,8 @@ internal fun WorkspaceSettings(
     key: String,
     extra: List<SectionItem> = emptyList(),
     onSetOrientation: () -> Unit = { runtime.setOrientation(granular = false) },
+    /** What following and overriding mean at this level, beside Reset all. */
+    hint: String? = null,
 ) {
     val ws = level.ws
     fun editWs(change: (Workspace) -> Workspace) = level.edit(change)
@@ -195,7 +210,16 @@ internal fun WorkspaceSettings(
     NotSearching {
         // The jitter cutoff and smoothing are no longer shown or used here, so an old own value of theirs does not light the button.
         val retired = setOf(g("tighteningThreshold"), g("smoothingThreshold"))
-        ResetAllButton(level.parentName, WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) }) { level.resetAll() }
+        val anyOwn = WorkspaceDefaults.keys.any { it !in retired && level.shows(it) && level.isOwn(it) } || (!layer && (ws.accent != null || ws.backdrop != null || ws.look != ButtonLook.NOTHING))
+        if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { if (hint != null) Hint(hint) }
+                ResetAllButton(level.parentName, anyOwn) { level.resetAll() }
+            }
+        } else Column {
+            if (hint != null) Hint(hint)
+            ResetAllButton(level.parentName, anyOwn) { level.resetAll() }
+        }
     }
     val items = ArrayList(extra)
     items += SectionItem("gyro", "Gyro") { card, header ->
@@ -281,7 +305,7 @@ internal fun WorkspaceSettings(
                             }, label = { Text("Flipped") })
                         }
                     }
-                    TextButton(onClick = onSetOrientation) { Text("Set orientation") }
+                    OutlinedButton(onClick = onSetOrientation) { Text("Set orientation") }
                 }
             }
             if (level.shows(g("padYaw"))) {
@@ -379,13 +403,19 @@ internal fun WorkspaceSettings(
             "workspace.Controls",
             "Buttons",
             card,
-            subtitle = "How visible the touch controls are",
+            subtitle = "The workspace's colour, and how the touch controls look: theme, press effects, sliders, opacity",
             headerModifier = header,
         ) {
+            AccentRow(runtime, level)
+            BackdropRow(runtime, level)
             OverrideSlider(
                 key + "opacity", "Control opacity %.0f%%", ws.controlOpacity * 100, Profile.MIN_CONTROL_OPACITY * 100..100f, 1f,
                 own(WorkspaceDefaults.CONTROL_OPACITY), reset(WorkspaceDefaults.CONTROL_OPACITY), children = kids(WorkspaceDefaults.CONTROL_OPACITY),
             ) { v -> editWs { it.copy(controlOpacity = v / 100f) } }
+            // A look follows the Defaults field by field ([ButtonLook.over]), not through the settings' keys.
+            LookEditor(LookLevel(
+                own = ws.look, parent = level.lookAbove.over(ButtonLook.BUILT_IN), parentName = level.parentName, key = key + "look",
+            ) { l -> editWs { it.copy(look = l) } })
         }
     }
     items += SectionItem("haptics", "Haptics") { card, header ->
@@ -448,16 +478,7 @@ private fun GyroCalibration(runtime: GamepadRuntime) {
     val gp by runtime.gpDrift.collectAsState()
     if (runtime.gpDriftOffered) {
         Searchable("Drift correction", "gyro drift calibration android uncalibrated") {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(false to "Android", true to "GP").forEachIndexed { i, (v, label) ->
-                    SegmentedButton(
-                        selected = gp == v,
-                        onClick = { runtime.setGpDrift(v) },
-                        shape = SegmentedButtonDefaults.itemShape(index = i, count = 2),
-                        label = { Text(label) },
-                    )
-                }
-            }
+            GpSegments(listOf("Android", "GP"), if (gp) 1 else 0, { runtime.setGpDrift(it == 1) })
         }
     }
     if (!gp) {

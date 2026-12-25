@@ -19,9 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -99,8 +97,11 @@ class MainActivity : ComponentActivity() {
         // onResume starts the service once it may run.
         if (!canStartService()) permissionRequest.launch(permissions)
 
+        // Before the first frame, so the app never opens in another colour.
+        GpColor.setAccent(accentInUse(runtime))
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            FollowAccent(runtime)
+            GpTheme {
                 val orientation by runtime.screenOrientation.collectAsStateWithLifecycle()
                 LaunchedEffect(orientation, rotationOn) {
                     requestedOrientation = orientation.activityValue(rotationOn, displayDegrees())

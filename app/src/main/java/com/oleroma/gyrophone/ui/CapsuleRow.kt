@@ -5,24 +5,21 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -35,7 +32,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -43,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,7 +53,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.oleroma.gyrophone.core.model.BuiltinProfiles
 import com.oleroma.gyrophone.core.model.ProfileExport
 import com.oleroma.gyrophone.core.model.WorkspaceEdits
 import com.oleroma.gyrophone.runtime.GamepadRuntime
@@ -80,6 +79,8 @@ internal sealed interface Capsule {
 internal fun capsules(order: String, count: Int): List<Capsule> {
     val seen = HashSet<Char>()
     val t = order.filter { it == 'W' || (it in "DSFTC" && seen.add(it)) }.toMutableList()
+    // Never arranged: Connection comes right after the workspaces, in sight on the first start.
+    if (order.isEmpty()) t.add('C')
     // New since the order was saved: right before Settings.
     if ('D' !in t) t.add(t.indexOf('S').takeIf { it >= 0 } ?: t.size, 'D')
     if ('S' !in t) t.add('S')
@@ -133,6 +134,7 @@ internal fun CapsuleRow(
 ) {
     val profile by runtime.activeProfile.collectAsStateWithLifecycle()
     val wsIndex by runtime.workspaceIndex.collectAsStateWithLifecycle()
+    val visuals by runtime.touchVisuals.collectAsStateWithLifecycle()
     val order by runtime.capsuleOrder.collectAsStateWithLifecycle()
     val source = capsules(order, profile.workspaces.size)
     /** The live order while a capsule is dragged (a copy of [source] taken at drag start). */
@@ -142,7 +144,7 @@ internal fun CapsuleRow(
     val widths = remember { mutableStateMapOf<Capsule, Int>() }
     val shown = if (dragged == null) source else row.toList()
     var adding by remember { mutableStateOf(false) }
-    val gap = 8.dp
+    val gap = 6.dp
     val current by rememberUpdatedState(wsIndex)
     val tips = rememberSetupTips(runtime)
 
@@ -167,7 +169,7 @@ internal fun CapsuleRow(
         CapsuleChip("+", selected = false, onTap = { adding = true })
         for (c in shown) key(c) {
             val label = when (c) {
-                is Capsule.Ws -> profile.workspaces.getOrNull(c.index)?.name.orEmpty() + if (c.index == wsIndex) " ✎" else ""
+                is Capsule.Ws -> profile.workspaces.getOrNull(c.index)?.name.orEmpty()
                 Capsule.Devices -> "Controller, keyboard and mouse"
                 Capsule.App -> "App"
                 Capsule.Defaults -> "Defaults"
@@ -187,7 +189,10 @@ internal fun CapsuleRow(
                     Capsule.Defaults -> EditIcons.Tune
                     else -> null
                 },
+                // The workspace you are in: another tap edits it.
+                endIcon = GpIcons.Pencil.takeIf { c is Capsule.Ws && c.index == wsIndex },
                 selected = c is Capsule.Ws && c.index == wsIndex,
+                mark = if (c is Capsule.Ws) workspaceColour(profile, c.index, visuals.accent) else null,
                 modifier = Modifier
                     .onSizeChanged { widths[c] = it.width }
                     .zIndex(if (isDragged) 1f else 0f)
@@ -258,32 +263,25 @@ internal fun CapsuleRow(
         onError = { note(context, it) },
     )
     if (adding) {
+        val screen = LocalConfiguration.current
+        // Sideways, whichever way the phone is held now: a wheel of slots is laid out round for this screen.
+        val wide = maxOf(screen.screenWidthDp, screen.screenHeightDp).toFloat() / minOf(screen.screenWidthDp, screen.screenHeightDp)
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("Add workspace") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    val choices = listOf(
-                        "Blank" to BuiltinProfiles.blankWorkspace("Workspace ${profile.workspaces.size + 1}"),
-                        "Windows touchpad" to BuiltinProfiles.touchpadWorkspace(),
-                    ) + BuiltinProfiles.presets.map { it.name to it }
-                    for ((label, w) in choices) {
-                        Text(
-                            label,
-                            Modifier.fillMaxWidth().clickable {
-                                adding = false
-                                runtime.editActiveProfile { WorkspaceEdits.add(it, w, at = 0).first }
-                                runtime.switchWorkspace(0)
-                            }.padding(12.dp),
-                        )
-                    }
-                    // A workspace someone exported (Export in its settings): added last, never replacing one.
-                    Text(
-                        "From a file…",
-                        Modifier.fillMaxWidth().clickable {
+                    AddWorkspaceChoices(
+                        remember { newWorkspaces(profile.workspaces.size, wide) },
+                        onPick = { w ->
+                            adding = false
+                            runtime.editActiveProfile { WorkspaceEdits.add(it, w, at = 0).first }
+                            runtime.switchWorkspace(0)
+                        },
+                        onFile = {
                             adding = false
                             importFile()
-                        }.padding(12.dp),
+                        },
                     )
                 }
             },
@@ -291,6 +289,9 @@ internal fun CapsuleRow(
         )
     }
 }
+
+/** Lower than [GpDim.touch]: the row lies over the pad, and taller would take touches from the controls under it. */
+private val CAPSULE_HEIGHT = 40.dp
 
 @Composable
 private fun CapsuleChip(
@@ -303,25 +304,29 @@ private fun CapsuleChip(
     iconsText: String = "",
     /** Drawn before [text] (App's gear, Defaults' sliders). */
     icon: ImageVector? = null,
+    /** Drawn after [text]. */
+    endIcon: ImageVector? = null,
+    /** A workspace's colour: its tab's mark, and the edge of the one in use. */
+    mark: Color? = null,
 ) {
     val tap by rememberUpdatedState(onTap)
     Surface(
-        modifier = modifier.pointerInput(Unit) { detectTapGestures(onTap = { tap() }) },
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color(0xE02B313A),
+        modifier = modifier.pointerInput(Unit) { detectTapGestures(onTap = { tap() }) }.gpGlass(GpShape.button, selected, accent = mark.takeIf { selected }),
+        shape = GpShape.button,
+        color = Color.Transparent,
     ) {
         if (icons) {
             Row(
                 Modifier.semantics { contentDescription = text + if (iconsText.isEmpty()) "" else ", $iconsText" }
-                    .padding(start = 14.dp, end = if (iconsText.isEmpty()) 14.dp else 16.dp, top = 10.dp, bottom = 10.dp),
+                    .height(CAPSULE_HEIGHT).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DeviceIcons(Color.White)
+                DeviceIcons(GpColor.text)
                 if (iconsText.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         iconsText,
-                        color = Color.White,
+                        color = GpColor.text,
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -331,9 +336,15 @@ private fun CapsuleChip(
             }
             return@Surface
         }
-        val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else Color.White
+        val fg = when {
+            selected -> GpColor.accentText
+            mark != null -> GpColor.textDim
+            else -> GpColor.text
+        }
         Row(
-            Modifier.padding(start = if (icon != null) 12.dp else 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.height(CAPSULE_HEIGHT)
+                .drawBehind { if (mark != null) tabMark(mark) }
+                .padding(start = if (icon != null) 10.dp else if (mark != null) 21.dp else 12.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
@@ -348,8 +359,16 @@ private fun CapsuleChip(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 180.dp),
             )
+            if (endIcon != null) GpIcon(endIcon, Modifier.padding(start = 8.dp), 15.dp, fg, "Edit")
         }
     }
+}
+
+/** A workspace tab's colour: a small round bar before its name. */
+private fun DrawScope.tabMark(color: Color) {
+    val w = 3.dp.toPx()
+    val h = 14.dp.toPx()
+    drawRoundRect(color, Offset(10.dp.toPx(), (size.height - h) / 2), Size(w, h), CornerRadius(w / 2))
 }
 
 /** A game pad, a keyboard and a mouse, drawn in [color] side by side, each about a line of text tall. */

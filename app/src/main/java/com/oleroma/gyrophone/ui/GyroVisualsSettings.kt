@@ -21,14 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import com.oleroma.gyrophone.core.model.TRACKBALL_AS_CAMERA
@@ -179,21 +176,26 @@ internal fun GyroDisplaySettingsScreen(
         val laser = d.kind == GyroDisplayKind.LASER
         @Composable
         fun Colours() {
+            val accent = GpColor.accent.toArgb().toLong() and 0xFFFFFFFFL
+            NotSearching { DisplaySample(d, accent) }
+            if (GyroDisplayColor.anyPlain(d.kind)) SwitchRow(
+                "Match app colour", d.matchApp, "Its plain lines take the app's colour. Axes, marks and the colours you set stay.",
+            ) { set(d.copy(matchApp = it)) }
             for (c in GyroDisplayColor.of(d.kind).filter { shown(d, it) }) Searchable(c.label, "colour color") {
                 Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { picking = c }.padding(vertical = 6.dp),
+                    Modifier.fillMaxWidth().clip(GpShape.chip).clickable { picking = c }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Swatch(Color(d.color(c).toInt()))
+                    Swatch(Color(d.color(c, accent).toInt()))
                     Text(c.label, Modifier.padding(start = 12.dp).weight(1f))
                     if (c.key in d.colors) TextButton(onClick = { set(d.withColor(c, null)) }) { Text("Reset") }
                 }
             }
             if (movesShown(d)) {
                 SwitchRow("Smooth way colours", d.laserSmoothColours, "Small shakes don't flicker the Moving colours.") { set(d.copy(laserSmoothColours = it)) }
-                Hint("The Moving colours colour the crosshair, and with Colour by the way it moved the paint, by the way the beam moves (right, left, up, down, toward you, away, as the sphere's axes are when it isn't turned). A slant blends its ways' colours, as a normal map does. The crosshair keeps the last way's colour when you stop. With Colour by where it is, the paint takes them by where on the sphere it lands: its right side Moving right's colour, and so on.")
+                Hint("The crosshair takes the colour of the way the beam moves; a slant blends two. The paint does too with Colour by the way it moved.")
             }
-            if (d.colors.isNotEmpty()) TextButton(onClick = { set(d.copy(colors = emptyMap())) }) { Text("Default colours") }
+            if (d.colors.isNotEmpty() || d.matchApp) TextButton(onClick = { set(d.copy(colors = emptyMap(), matchApp = false)) }) { Text("Default colours") }
         }
         // As the PC overlays' tabs: Look (what it shows, colours) and Turning (how the pose moves); the laser pointer, with much to set, also Draw, Paint and Colours.
         val look = category(runtime, "gyroDisplayLook", "Look", "What it shows, opacity, colours", defaultOpen = true) {
@@ -247,20 +249,20 @@ internal fun GyroDisplaySettingsScreen(
 
                 GyroDisplayKind.LASER -> {
                     GroupTitle("Pointer")
-                    Hint("A see-through sphere seen from above and to the side. The pointer at its centre aims along the phone's roll axis (out of its top edge, into the screen at rest) onto the inside; the tick at the dot shows which way the phone's screen faces. The beam dims while a ratchet is held.")
+                    Hint("A beam from the sphere's centre shows where the phone's top edge points; the tick at the dot shows which way the screen faces. It dims while a ratchet is held.")
                     val look = if (d.laserRifle) 1 else if (d.laserCrosshair) 2 else 0
                     Chips(listOf("Sphere" to 0, "Gun" to 1, "Crosshair" to 2), look) { set(d.copy(laserRifle = it == 1, laserCrosshair = it == 2)) }
                     if (d.laserRifle) Indented {
-                        Hint("A gun aims instead: no sphere or beam, and Draw mode still paints where it points. Best with Axonometric view (face-on you look along the barrel). Each gun has its own model, recoil, fire rate and muzzle flash.")
+                        Hint("A gun aims instead of the beam. Best with Axonometric view: face-on you look along the barrel. Draw mode still paints where it points.")
                         Chips(Guns.ALL.mapIndexed { i, g -> g.name to i }, d.laserGun) { set(d.copy(laserGun = it)) }
                         SwitchRow("Lowered when idle", d.gunLowered, "It rests pitched down and comes up straight while you aim or fire.") { set(d.copy(gunLowered = it)) }
                         PercentSlider("Hip fire pull", d.gunHipPull, 0f..1f) { set(d.copy(gunHipPull = it)) }
                         IntSlider("Hip fire recovery %d ms", d.gunHipRecoverMs, 0..2000, 10) { set(d.copy(gunHipRecoverMs = it)) }
-                        Hint("Firing without aiming, the gun pulls back toward you this share of the way to its muzzle at the sphere's centre, and eases back over Hip fire recovery once you stop.")
+                        Hint("How far the gun pulls back toward you when you fire without aiming. It eases back over Hip fire recovery.")
                         if (d.gun().scope != null) SwitchRow("Scope while aiming", d.gunScope, "Aiming, a round scope grows onto it.") { set(d.copy(gunScope = it)) }
                     }
                     if (look == 2) Indented {
-                        Hint("A crosshair instead: no sphere or beam, just a crosshair lying on the sphere where the pointer lands, facing its centre, so it squashes toward the edge. It turns about the beam as the Trackball's Roll row maps it (Lock keeps it upright, Invert turns it the other way). Draw mode still paints where it points.")
+                        Hint("Only a crosshair where the pointer lands. The Trackball's Roll row turns it: Lock keeps it upright, Invert turns it the other way. Draw mode still paints where it points.")
                         Chips(LaserTrace.CROSSHAIRS.mapIndexed { i, n -> n to i }, d.crosshairShape) { set(d.copy(crosshairShape = it)) }
                         IntSlider("Size %d°", d.crosshairSize, 2..30) { set(d.copy(crosshairSize = it)) }
                         if (d.crosshairShape == 1 || d.crosshairShape == 3 || d.crosshairShape == 5) IntSlider("Gap %d°", d.crosshairGap, 0..10) { set(d.copy(crosshairGap = it)) }
@@ -277,7 +279,7 @@ internal fun GyroDisplaySettingsScreen(
                     if (d.laserFire != LaserFire.NONE && (d.laserDraw || look != 0)) Indented {
                         if (look != 0) {
                             Text("Kick", style = MaterialTheme.typography.bodyMedium)
-                            Hint(if (look == 2) "Each shot the crosshair jumps bigger and bounces back with the recoil of the gun picked here. Once: one kick per press. Auto rifle: keeps kicking while the button is held. Each gun keeps its own kick size and fire rate." else "Each shot the gun kicks back toward you, its muzzle jumping up, and springs back with its own recoil. Once: one kick per press. Auto rifle: keeps kicking while the button is held. Each gun keeps its own kick size and fire rate.")
+                            Hint(if (look == 2) "The crosshair kicks with the recoil of the gun picked here. Once: one kick per press. Auto rifle: kicks while held. Each gun keeps its own kick size and fire rate." else "Once: one kick per press. Auto rifle: kicks while held. Each gun keeps its own kick size and fire rate.")
                             if (look == 2) {
                                 Text("Recoil like", style = MaterialTheme.typography.bodySmall)
                                 Chips(Guns.ALL.mapIndexed { i, g -> g.name to i }, d.laserGun) { set(d.copy(laserGun = it)) }
@@ -329,7 +331,7 @@ internal fun GyroDisplaySettingsScreen(
             if (d.laserDraw) Indented {
                 IntSlider("Brush %d°", d.laserBrush, 1..20) { set(d.copy(laserBrush = it)) }
                 SwitchRow("Clear on ratchet", d.laserClearOnRatchet, "A ratchet press clears the paint (the Snake has its own).") { set(d.copy(laserClearOnRatchet = it)) }
-                Hint("The paint uncovers the sphere's own colours where it lands (the Moving colours, laid on the sphere as a normal map: right pink, left teal, up light green, down purple), or with Colour by the way it moved, the colour of each sweep's direction. Shots take the Fire colours and aiming the Aim colours, each with its own brush and glow (Shots and aiming below). Nothing is painted while a ratchet is held. Turning Draw mode off clears the drawing. A Clear displays mapping (Other targets) clears every pointer at once.")
+                Hint("Paint takes the Moving colours by where it lands, or by the sweep's direction with Colour by the way it moved. Shots and aiming have their own colours and brush (below). A held ratchet paints nothing. To clear: turn Draw mode off, or map Clear displays (Other) to a button.")
             }
             // Paint from shots and aiming (the Fire and Aim display buttons are in the Look tab).
             if (d.laserDraw && (d.laserFire != LaserFire.NONE || d.laserAim != LaserFire.NONE)) {
@@ -359,7 +361,7 @@ internal fun GyroDisplaySettingsScreen(
                 Chips(listOf("Where it is" to false, "The way it moved" to true), d.laserColourByWay) { v -> set(d.withPaintLook { copy(laserColourByWay = v) }) }
                 GroupTitle("Paint detail")
                 Chips(listOf("Low" to 0, "Normal" to 1, "High" to 2), d.laserPaintDetail.coerceIn(0, 2)) { set(d.copy(laserPaintDetail = it)) }
-                Hint("How finely Draw mode's paint is kept. Low is lightest on the battery; High is sharpest, best with the charger in. Changing it clears the paint.")
+                Hint("Low is lightest on the battery; High is sharpest, best with the charger in. Changing it clears the paint.")
                 PercentSlider("Softness", d.laserSoftness, 0f..1f) { set(d.copy(laserSoftness = it)) }
                 PercentSlider("Glow", d.laserGlow, 0f..1f) { set(d.copy(laserGlow = it)) }
                 SwitchRow("Outline", d.laserOutline, "A thin dark edge round the paint (its colour is Paint outline), so it shows on light backgrounds.") { set(d.copy(laserOutline = it)) }
@@ -369,7 +371,7 @@ internal fun GyroDisplaySettingsScreen(
                     { v -> set(d.withPaintLook { copy(laserLight = v) }) }, { v -> set(d.withPaintLook { copy(laserLightFrom = v) }) },
                     { v -> set(d.withPaintLook { copy(laserShine = v) }) },
                 )
-                Hint("Softness: how soft the paint's edge is (0 sharp); it shapes the paint as you lay it down, so changing it changes only new strokes. Where lines cross, the paint builds up and their colours blend. The Snake has its own look in the Snake tab.")
+                Hint("Softness blurs the paint's edge (0 sharp), for new strokes only. Where lines cross, their colours blend. The Snake's look is in the Snake tab.")
             }
             // One line feeds both the paint and the Snake: these steady and gate it for both.
             if (d.laserDraw || d.laserSnake) {
@@ -381,7 +383,7 @@ internal fun GyroDisplaySettingsScreen(
                 if (d.laserFire != LaserFire.NONE || d.laserAim != LaserFire.NONE) {
                     SwitchRow("Paint only while firing or aiming", d.laserFireOnly, "The beam alone leaves no trail; only shots and aiming draw.") { set(d.copy(laserFireOnly = it)) }
                 }
-                Hint("Both follow the same line, so these set the paint and the Snake together. Line smoothing steadies the line against hand shake, strongly when you move slowly and hardly when you move fast, so it may trail a slow aim a little; the beam, dot and crosshair stay as they are.")
+                Hint("For the paint and the Snake together. Line smoothing steadies hand shake, most when you move slowly, so the line may trail a slow aim a little. The beam, dot and crosshair are never smoothed.")
             }
             TextButton(onClick = { runtime.clearLaser(control.id) }) { Text("Clear") }
         }
@@ -399,7 +401,7 @@ internal fun GyroDisplaySettingsScreen(
                 PercentSlider("Tail fade", d.laserSnakeFade, 0f..1f) { set(d.copy(laserSnakeFade = it)) }
                 PercentSlider("Snake glow", d.laserSnakeGlow, 0f..1f) { set(d.copy(laserSnakeGlow = it)) }
                 SwitchRow("Clear on ratchet", d.laserSnakeClearOnRatchet, "A ratchet press clears the Snake.") { set(d.copy(laserSnakeClearOnRatchet = it)) }
-                Hint("Snake brush: how wide its head is. Taper: how much it thins toward its tail (0 keeps it the same width). Tail fade: how see-through it gets toward its tail (0 none). Snake glow: a soft glow round it (0 none).")
+                Hint("Snake brush is its head's width. Taper thins it and Tail fade makes it see-through toward the tail; 0 is none.")
             }
             if (d.laserSnake) {
                 GroupTitle("Zip back")
@@ -499,7 +501,7 @@ internal fun GyroDisplaySettingsScreen(
     picking?.let { c ->
         ColorPickerDialog(
             title = c.label,
-            initial = Color(d.color(c).toInt()),
+            initial = Color(d.color(c, GpColor.accent.toArgb().toLong() and 0xFFFFFFFFL).toInt()),
             onPick = { set(d.withColor(c, it.toArgb().toLong() and 0xFFFFFFFFL)); picking = null },
             onDismiss = { picking = null },
         )
@@ -567,7 +569,7 @@ private fun TrackballAxesSettings(d: GyroDisplay, set: (GyroDisplay) -> Unit) {
         }
         AxisEaseSettings(name, d.easeOf(i)) { set(d.withEase(i, it)) }
     }
-    Hint("None holds an axis still: nothing turns it, as Camera never rolls. On the pointer a None axis is grey and dashed with a padlock, its gimbal ring faint, and an axis lights up while the gyro turns it.")
+    Hint("None holds an axis still. On the pointer it is grey and dashed with a padlock; the others light up while the gyro turns them.")
     if (d.trackballAxes != TRACKBALL_AS_CAMERA || d.trackballOwnAxes) TextButton(onClick = { set(d.copy(trackballAxes = TRACKBALL_AS_CAMERA, trackballOwnAxes = false)) }) { Text("As the camera") }
 }
 
@@ -617,18 +619,18 @@ private fun SphereLook(
 ) {
     PercentSlider("Facing shade", shade, 0f..1f, setShade)
     PercentSlider("Inside", inside, 0.2f..1f, setInside)
-    Hint("Facing shade darkens it where the sphere's surface turns away from you, so you see its roundness (0 off). Inside: how bright the far half is, seen from inside the sphere, next to the near half seen from outside.")
+    Hint("Facing shade darkens what turns away from you (0 off). Inside: how bright the far half is next to the near one.")
     GroupTitle("Light")
     PercentSlider("Light strength", light, 0f..1f, setLight)
     Chips(listOf("Upper left" to 0, "Above" to 1, "Upper right" to 2, "Front" to 3), lightFrom.coerceIn(0, 3), setLightFrom)
     PercentSlider("Shine", shine, 0f..1f, setShine)
-    Hint("A light fixed in the scene, shining from where you pick: it stays put while the sphere or the pointer turns. Light strength darkens what faces away from it (0 off); Shine adds a glossy highlight where it reflects toward you (0 none).")
+    Hint("The light stays where you put it while the sphere turns. Light strength darkens what faces away from it (0 off); Shine adds a glossy highlight (0 none).")
 }
 
 /** A group's title inside a section, as a card title on the PC. */
 @Composable
 private fun GroupTitle(text: String) = NotSearching {
-    Text(text, Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    GpHeading(text, Modifier.padding(top = 14.dp, bottom = 4.dp))
 }
 
 /** Colour [c] is drawn on [d] (a 3D shape only uses those of its shape). */
@@ -672,10 +674,10 @@ private const val AXON_HINT = "Seen from 30° round and 30° above with the worl
 /** A colour on a checkerboard, so its transparency shows. */
 @Composable
 internal fun Swatch(c: Color, size: Int = 32) {
-    Canvas(Modifier.size(size.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color.Gray, RoundedCornerShape(6.dp))) {
+    Canvas(Modifier.size(size.dp).clip(GpShape.chip).border(1.dp, GpColor.edge, GpShape.chip)) {
         val cell = this.size.width / 4
         for (i in 0 until 4) for (j in 0 until 4) {
-            drawRect(if ((i + j) % 2 == 0) Color.LightGray else Color.White, Offset(i * cell, j * cell), androidx.compose.ui.geometry.Size(cell, cell))
+            drawRect(if ((i + j) % 2 == 0) Color(0xFF3A4550) else Color(0xFF222B34), Offset(i * cell, j * cell), androidx.compose.ui.geometry.Size(cell, cell))
         }
         drawRect(c)
     }
@@ -710,7 +712,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             Modifier.padding(16.dp).widthIn(max = 680.dp),
-            shape = RoundedCornerShape(16.dp),
+            shape = GpShape.dialog,
             color = MaterialTheme.colorScheme.surface,
         ) {
             Column(
@@ -724,7 +726,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(GpShape.chip)
                             .pickDrag { p, sz ->
                                 sat = (p.x / sz.width).coerceIn(0f, 1f)
                                 value = 1f - (p.y / sz.height).coerceIn(0f, 1f)
@@ -742,7 +744,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
                         Modifier
                             .width(32.dp)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(GpShape.chip)
                             .pickDrag { p, sz ->
                                 hue = (p.y / sz.height).coerceIn(0f, 1f) * 360f
                                 sync()
@@ -756,7 +758,7 @@ internal fun ColorPickerDialog(title: String, initial: Color, onPick: (Color) ->
                         Modifier
                             .width(32.dp)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(GpShape.chip)
                             .pickDrag { p, sz ->
                                 alpha = 1f - (p.y / sz.height).coerceIn(0f, 1f)
                                 sync()
@@ -823,7 +825,7 @@ private fun DrawScope.checkers(cell: Float) {
         var x = 0f
         var i = 0
         while (x < size.width) {
-            drawRect(if ((i + j) % 2 == 0) Color.LightGray else Color.White, Offset(x, y), Size(cell, cell))
+            drawRect(if ((i + j) % 2 == 0) Color(0xFF3A4550) else Color(0xFF222B34), Offset(x, y), Size(cell, cell))
             x += cell; i++
         }
         y += cell; j++
@@ -891,13 +893,13 @@ private fun ButtonPicker(title: String, selected: Int, hint: String, onPick: (In
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                androidx.compose.material3.OutlinedButton(onClick = { open = true }) { Text(name) }
+                OutlinedButton(onClick = { open = true }) { Text(name) }
             }
             Hint(hint)
         }
     }
     if (!open) return
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = { open = false },
         title = { Text(title) },
         text = {
@@ -943,8 +945,9 @@ private fun SavedSlider(
 ) {
     var v by remember(value) { mutableFloatStateOf(value) }
     Searchable(format(v)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(format(v), Modifier.padding(end = 8.dp))
+        Column {
+            val (name, shown) = nameAndValue(format(v))
+            SliderHeader(name, shown)
             Slider(value = v, onValueChange = { v = snap(it) }, valueRange = range, onValueChangeFinished = { onDone(v) })
         }
     }

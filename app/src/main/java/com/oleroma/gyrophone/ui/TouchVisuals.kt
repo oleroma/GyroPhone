@@ -53,8 +53,10 @@ data class TouchVisuals(
     val moveRulers: Boolean = true,
     /** Sliders on buttons: the fill bars of Position value chips and the values chips send ([ValueBarsOverlay]). */
     val positionRuler: Boolean = true,
-    /** The sliders' colour (ARGB). */
-    val rulerColor: Long = 0xFFFF9800,
+    /** The sliders' colour (ARGB) where a control's look sets none; 0 = the accent ([sliderColor]). */
+    val rulerColor: Long = 0,
+    /** The whole app's accent colour, and that of the pad controls that follow it (ARGB, [GpColor.setAccent]). */
+    val accent: Long = GpColor.DEFAULT_ACCENT,
     /** Outlines just inside the screen's edge that sway as the phone turns. */
     val gyroEdge: Boolean = false,
     /** Moved by tilt against gravity (stays while tilted) instead of by turning (springs back). */
@@ -541,3 +543,6 @@ fun MoveRulerOverlay(rulers: MoveRulers, modifier: Modifier = Modifier) {
         rulers.draw(this, SystemClock.uptimeMillis(), density)
     }
 }
+
+/** The sliders' colour as drawn. */
+internal val TouchVisuals.sliderColor: Color get() = if (rulerColor == 0L) GpColor.accent else Color(rulerColor.toInt())

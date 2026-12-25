@@ -3,7 +3,7 @@
 <script>
 const st = document.getElementById('st');
 const { tog, seg, chips, sl, sls, t, sub, hint, div, btn, pick, card, swatches } = ov, ind = ov.in;
-const T = s => w.querySelector(s + ' .tl') || w.querySelector(s);
+const T = s => w.querySelector(s + ' .wtog i, ' + s + '.wtog i') || w.querySelector(s);
 // Paint tab of a Pointer overlay with Draw mode on and the default Fire and Aim displays.
 const w = ovCol(st, 'Pointer', ['Window', 'Look', 'Paint', 'Snake', 'Colours', 'Turning'], 'Paint',
   card('Paint', tog('Draw mode', 'The beam paints the inside of the sphere as you aim; the paint stays until you clear it.', 1, 'draw')
@@ -19,6 +19,6 @@ const w = ovCol(st, 'Pointer', ['Window', 'Look', 'Paint', 'Snake', 'Colours', '
     + hint('Softness: how soft the paint\'s edge is (0 sharp); it shapes the paint as you lay it down, so changing it changes only new strokes. Where lines cross, the paint builds up and their colours blend. The Snake has its own look in the Snake tab.')
     + sub('Paint and Snake') + sl('Line smoothing', 0, 'off', 'smooth') + tog('Paint only while firing or aiming', 'The beam alone leaves no trail; only shots and aiming draw.', 0, 'only')
     + hint('Both follow the same line, so these set the paint and the Snake together. Line smoothing steadies the line against hand shake, strongly when you move slowly and hardly when you move fast, so it may trail a slow aim a little; the beam, dot and crosshair stay as they are.')
-    + btn('Clear', 'clear', '⌫')), 760);
+    + btn('Clear', 'clear', 'clear')), 760);
 marks(st, [[1, T('#draw'), 'r'], [2, w.querySelector('#brush .v'), 'r'], [3, w.querySelector('#fb .v'), 'r'], [4, T('#shot'), 'r'], [5, w.querySelector('#by'), 'r'], [6, w.querySelector('#detail'), 'r'], [7, w.querySelector('#pfrom'), 'r'], [8, w.querySelector('#smooth .v'), 'r'], [9, T('#only'), 'r'], [10, w.querySelector('#clear'), 'r']]);
 </script></body></html>

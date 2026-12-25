@@ -318,6 +318,8 @@ data class GyroDisplay(
     val turnsWith: TurnsWith = TurnsWith.PHONE,
     val opacity: Float = 0.7f,
     val colors: Map<String, Long> = emptyMap(),
+    /** Its plain lines ([GyroDisplayColor.plain]) take the app's accent colour while [colors] has none for them. */
+    val matchApp: Boolean = false,
 ) {
     /** It turns with the game's camera ([TurnsWith.CAMERA] or [TurnsWith.TRACKBALL]): no gravity, compass or turn amount. */
     val followsCamera: Boolean get() = kind.pose && turnsWith != TurnsWith.PHONE
@@ -403,6 +405,10 @@ data class GyroDisplay(
 
     /** Colour [c] as ARGB: its own or the default. */
     fun color(c: GyroDisplayColor): Long = colors[c.key] ?: c.default
+
+    /** [color], or with [matchApp] the app's [accent] (ARGB) for a plain line left unset, as see-through as its default. */
+    fun color(c: GyroDisplayColor, accent: Long): Long =
+        if (matchApp && c.plain && c.key !in colors) (c.default and 0xFF000000L) or (accent and 0xFFFFFFL) else color(c)
 
     /** The gun picked ([laserGun]). */
     fun gun(): com.oleroma.gyrophone.core.engine.Guns.Gun = com.oleroma.gyrophone.core.engine.Guns.of(laserGun)
@@ -535,7 +541,7 @@ enum class GyroDisplayColor(val kind: GyroDisplayKind, val key: String, val labe
     LASER_MOVE_TOWARD(GyroDisplayKind.LASER, "move_toward", "Moving toward you", 0xFF8080FF),
     LASER_MOVE_AWAY(GyroDisplayKind.LASER, "move_away", "Moving away", 0xFF808000),
     LASER_OUTLINE(GyroDisplayKind.LASER, "outline", "Paint outline", 0xB3000000),
-    LASER_RIFLE(GyroDisplayKind.LASER, "rifle", "Rifle", 0xFF5A616C),
+    LASER_RIFLE(GyroDisplayKind.LASER, "rifle", "Gun", 0xFF5A616C),
     LASER_FIRE(GyroDisplayKind.LASER, "fire", "Fire", 0xFFFF4A3D),
     LASER_FIRE_BEHIND(GyroDisplayKind.LASER, "fire_behind", "Fire behind", 0xFF8A1E18),
     LASER_AIM(GyroDisplayKind.LASER, "aim", "Aim", 0xFF4AD8FF),
@@ -546,7 +552,17 @@ enum class GyroDisplayColor(val kind: GyroDisplayKind, val key: String, val labe
     LASER_FLASH_END(GyroDisplayKind.LASER, "flash_end", "Flash end", 0xFFFF7A1A),
     ;
 
+    /** A white or blue line that means nothing by its colour, unlike an axis or a mark: the ones [GyroDisplay.matchApp] recolours. */
+    val plain: Boolean
+        get() = when (this) {
+            PHONE_EDGE, RING_TEXT, HORIZON_LADDER, HORIZON_RIM, DISK_RIM, DISK_MARKS, DISK_CROSS, BALL_LINES, BALL_EQUATOR, LASER_GRID -> true
+            else -> false
+        }
+
     companion object {
+        /** Whether a display of [kind] has any [plain] line. */
+        fun anyPlain(kind: GyroDisplayKind): Boolean = entries.any { it.kind == kind && it.plain }
+
         fun of(kind: GyroDisplayKind): List<GyroDisplayColor> = entries.filter { it.kind == kind }
 
         /** The laser's way colours, in [com.oleroma.gyrophone.core.engine.LaserTrace.directionColor]'s order. */

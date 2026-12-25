@@ -4,7 +4,7 @@ package com.oleroma.gyrophone.core.model
 object ControlSizing {
     /** Width and height apart: a square button or curve frame. A round control has one size. */
     val TouchControl.isRect: Boolean
-        get() = (kind == TouchKind.BUTTON || kind == TouchKind.CURVE) && shape == TouchShape.SQUARE
+        get() = (kind == TouchKind.BUTTON || kind == TouchKind.CURVE) && shape.rect
 
     /**
      * [controls] with [id] made [width] by [height] (a round one [width]) in one orientation, as the pinch does it:

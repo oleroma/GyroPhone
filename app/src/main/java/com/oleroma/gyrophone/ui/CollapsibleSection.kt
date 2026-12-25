@@ -1,5 +1,15 @@
 package com.oleroma.gyrophone.ui
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -11,7 +21,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,9 +35,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,12 +62,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 
-/** A card with a tappable header (title, optional [subtitle], chevron) that shows or hides [content]. */
+/** A panel with a tappable header (title, optional [subtitle], chevron) that shows or hides [content]. */
 @Composable
 internal fun CollapsibleSection(
     title: String,
@@ -72,48 +77,38 @@ internal fun CollapsibleSection(
     headerModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val turn by animateFloatAsState(if (expanded) 0f else -90f, label = "chevron")
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
-    ) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().then(headerModifier).clickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    if (subtitle != null) {
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+    val turn by animateFloatAsState(if (expanded) 0f else -90f, tween(GP_MOTION_MS), label = "chevron")
+    Column(modifier.fillMaxWidth().gpPanel()) {
+        Row(
+            Modifier.fillMaxWidth().then(headerModifier).clickable(onClick = onToggle).heightIn(min = GpDim.touch)
+                .padding(horizontal = GpDim.gapL, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                GpTag(title, color = GpColor.text)
+                if (subtitle != null) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    "▾",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.rotate(turn),
-                )
             }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    content = content,
-                )
-            }
+            GpChevron(turn)
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(tween(GP_MOTION_MS)) + fadeIn(tween(GP_MOTION_MS)),
+            exit = shrinkVertically(tween(GP_MOTION_MS)) + fadeOut(tween(GP_MOTION_MS)),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = GpDim.gapL, end = GpDim.gapL, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                content = content,
+            )
         }
     }
 }
@@ -161,18 +156,7 @@ internal fun RememberedSection(
     }
     if (LocalSectionAsTab.current) {
         // Its tab is picked ([ReorderableSections]): the tab names it, so only its settings, always open.
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 1.dp,
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                content = content,
-            )
-        }
+        GpPanel(modifier, content = content)
         return
     }
     CollapsibleSection(
@@ -406,7 +390,11 @@ private fun TabbedSections(runtime: GamepadRuntime, orderKey: String, items: Lis
     LaunchedEffect(current) { page?.state?.scrollTo(0) }
     val item = items.first { it.id == current }
     CompositionLocalProvider(LocalSectionAsTab provides true, LocalCardGap provides 0.dp) {
-        key(current) { item.content(Modifier, Modifier) }
+        key(current) {
+            val shown = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { shown.animateTo(1f, tween(GP_MOTION_MS)) }
+            item.content(Modifier.graphicsLayer { alpha = shown.value }, Modifier)
+        }
     }
 }
 
@@ -457,7 +445,7 @@ internal fun PinnedScope(content: @Composable () -> Unit) {
 internal val LocalSettingsTabs = compositionLocalOf<SettingsTabs?> { null }
 
 /**
- * A row of category tabs ([tabs]: id to name), [picked] highlighted, scrolling sideways when long.
+ * A row of category tabs ([tabs]: id to name), [picked] underlined, scrolling sideways when long.
  * Tap one to pick it; long press one and drag it sideways to move it ([onMove] gets the new order on drop).
  */
 @Composable
@@ -478,7 +466,24 @@ private fun CategoryTabs(
     val widths = remember { mutableStateMapOf<String, Int>() }
     var strip by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val move by rememberUpdatedState(onMove)
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current.density
     val shown = if (dragged == null) ids else row.toList()
+
+    // The picked tab is always in sight, also when it was picked last time or half off the edge.
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(picked, placed) {
+        val s = strip?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        val left = s.localPositionOf(s.findRootCoordinates(), Offset(lefts[picked] ?: return@LaunchedEffect, 0f)).x
+        val right = left + (widths[picked] ?: 0)
+        val margin = 32.dp.value * density
+        val to = when {
+            left - margin < scroll.value -> left - margin
+            right + margin > scroll.value + scroll.viewportSize -> right + margin - scroll.viewportSize
+            else -> return@LaunchedEffect
+        }
+        scroll.animateScrollTo(to.roundToInt().coerceAtLeast(0), tween(GP_MOTION_MS))
+    }
 
     /** Moves the dragged [id] past a neighbour once its middle is past the neighbour's. */
     fun reorder(id: String) {
@@ -496,8 +501,13 @@ private fun CategoryTabs(
     Row(
         Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .onGloballyPositioned { strip = it }
+            .drawBehind { drawRect(GpColor.hairline, Offset(0f, size.height - GpDim.hairline.toPx()), Size(size.width, GpDim.hairline.toPx())) }
+            .moreFade(scroll)
+            .horizontalScroll(scroll)
+            .onGloballyPositioned {
+                strip = it
+                placed = true
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -525,7 +535,6 @@ private fun CategoryTabs(
                     dragged = null
                 }
             },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (id in shown) {
@@ -539,10 +548,10 @@ private fun CategoryTabs(
                             widths[id] = it.size.width
                         },
                 ) {
-                    FilterChip(
+                    GpTab(
+                        titles[id] ?: id,
                         selected = id == picked,
                         onClick = { onPick(id) },
-                        label = { Text(titles[id] ?: id, maxLines = 1) },
                         modifier = Modifier.graphicsLayer {
                             if (isDragged) {
                                 translationX = fingerX - grab - (lefts[id] ?: 0f)
@@ -550,7 +559,7 @@ private fun CategoryTabs(
                                 scaleY = 1.05f
                                 shadowElevation = 8f
                             }
-                        },
+                        }.background(if (isDragged) GpColor.surface3 else Color.Transparent),
                     )
                 }
             }

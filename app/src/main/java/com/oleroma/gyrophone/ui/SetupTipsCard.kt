@@ -6,14 +6,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,15 +47,12 @@ internal fun rememberSetupTips(runtime: GamepadRuntime): List<SetupTip> {
 internal fun SetupTipsCard(tips: List<SetupTip>) {
     if (tips.isEmpty()) return
     val context = LocalContext.current
-    val c = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(12.dp), color = c.secondaryContainer, contentColor = c.onSecondaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Setup tips", style = MaterialTheme.typography.titleSmall)
-            tips.forEach { tip ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tip.text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    tip.fix?.let { fix -> OutlinedButton(onClick = { open(context, fix) }) { Text(fix.label) } }
-                }
+    GpPanel {
+        GpHeading("Setup tips", color = GpColor.warn)
+        tips.forEach { tip ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(tip.text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                tip.fix?.let { fix -> OutlinedButton(onClick = { open(context, fix) }) { Text(fix.label) } }
             }
         }
     }

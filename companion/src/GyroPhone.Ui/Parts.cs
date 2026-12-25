@@ -24,6 +24,9 @@ internal static class Parts
         return t;
     }
 
+    /// <summary>A page's name.</summary>
+    public static TextBlock PageTitle(string name) => Text(name, "PageTitle");
+
     public static TextBlock Glyph(string glyph, string brush = "TextBrush", double size = 16)
     {
         var t = new TextBlock { Text = glyph, Style = Style("Icon"), FontSize = size };
@@ -31,11 +34,11 @@ internal static class Parts
         return t;
     }
 
-    /// <summary>A card with an optional small-caps title; returns the card and the panel its rows go into.</summary>
+    /// <summary>A card with an optional title; returns the card and the panel its rows go into.</summary>
     public static (Border Card, StackPanel Body) Card(string? title = null)
     {
         var body = new StackPanel();
-        if (title != null) body.Children.Add(Text(title, "Caps"));
+        if (title != null) body.Children.Add(Text(title, "CardTitle"));
         var card = new Border { Style = Style("Card"), Child = body };
         return (card, body);
     }
@@ -137,7 +140,7 @@ internal sealed class Seg<T> where T : notnull
     public Seg(Action<T> pick, bool chips, params (string Label, T Value)[] options)
     {
         string group = Guid.NewGuid().ToString("N");
-        Panel panel = chips ? new WrapPanel() : new StackPanel { Orientation = Orientation.Horizontal };
+        Panel panel = new WrapPanel(); // segments too: cut off, a choice in a narrow window couldn't be picked
         foreach (var (label, value) in options)
         {
             var b = new RadioButton { Content = label, GroupName = group, Style = Parts.Style(chips ? "Chip" : "Seg") };
@@ -190,7 +193,7 @@ internal sealed class SliderRow
             IsSnapToTickEnabled = true,
             Value = min,
         };
-        _value = Parts.Text(format(min), "Sub");
+        _value = Parts.Text(format(min), "Value");
         _value.Margin = new Thickness(12, 0, 0, 0);
         _value.VerticalAlignment = VerticalAlignment.Center;
         _slider.ValueChanged += (_, e) =>
@@ -254,6 +257,10 @@ internal sealed class Sparkline : FrameworkElement
     private const int Points = 120;
     private readonly double[] _p50 = new double[Points], _p99 = new double[Points];
     private int _count, _head;
+    // A property, so another accent colour redraws the graph also while nothing is added to it.
+    private static readonly DependencyProperty LineProperty = Hud.Brush<Sparkline>("Line");
+
+    public Sparkline() => SetResourceReference(LineProperty, "AccentBrush");
 
     public void Add(double p50Ms, double p99Ms)
     {
@@ -284,7 +291,7 @@ internal sealed class Sparkline : FrameworkElement
         for (int i = 0; i < _count; i++) max = Math.Max(max, _p99[i]);
         max *= 1.15;
         Draw(dc, _p99, (Brush)FindResource("FaintBrush"), 1, w, h, max);
-        Draw(dc, _p50, (Brush)FindResource("AccentBrush"), 1.6, w, h, max);
+        Draw(dc, _p50, (Brush)GetValue(LineProperty), 1.4, w, h, max);
     }
 
     private void Draw(DrawingContext dc, double[] data, Brush brush, double thickness, double w, double h, double max)

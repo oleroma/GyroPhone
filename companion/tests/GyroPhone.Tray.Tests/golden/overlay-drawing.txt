@@ -44,3 +44,12 @@ shape-axon 5F9F6CC45F62E841
 shape-cube A4AAB1C25F407AC6
 shape-gimbal 83C8943A99803A31
 shape-waiting 6DFC29BAD5A215B7
+phone-looks F0D58CCC72D73F4F
+phone-looks-turned D45A518D1E073D6B
+phone-looks-held 9F286A5051DEBF17
+phone-looks-recoloured 920F993E51894998
+phone-sliders 34BF869FB3DAFE2F
+phone-dial D02FB018A81EC869
+phone-dial-held EE9B2B93B02A26E6
+phone-dial-mixed E6A750D2F5A3AF6C
+phone-dial-turned 35DE8D7C6324857E

@@ -95,6 +95,12 @@ data class Workspace(
      * preset's, a library button's, one brought back by Undo) never follows a new one.
      */
     val namedSensLastId: Int = 0,
+    /** How its touch controls look; what it leaves open follows the Defaults' (in [Profile.defaults], [ButtonLook.BUILT_IN]). */
+    val look: ButtonLook = ButtonLook.NOTHING,
+    /** The colour (ARGB) the whole app and pad take while it is active; null follows the Defaults' ([Profile.accentAt]). */
+    val accent: Long? = null,
+    /** Light and the rings of instruments behind its controls; null follows the Defaults' ([Profile.backdropAt]). */
+    val backdrop: Boolean? = null,
 ) {
     /**
      * Some gyro mapping may be measured against gravity (World or Player space): the workspace's,
@@ -172,7 +178,7 @@ val InputSource.isTouch: Boolean
             this is InputSource.TouchSwipe || this is InputSource.TouchRelease || this is InputSource.TouchDoubleTap ||
             this is InputSource.TouchTap || this is InputSource.TouchLongPress ||
             this is InputSource.TouchArea || this is InputSource.Surface || this is InputSource.Gyro ||
-            this is InputSource.Tilt || this is InputSource.Shake || this is InputSource.Finger
+            this is InputSource.Tilt || this is InputSource.Shake || this is InputSource.Finger || slideInput
 
 /** A source of the workspace touchpad ([InputSource.Surface] with no control id). */
 val InputSource.isTouchpad: Boolean

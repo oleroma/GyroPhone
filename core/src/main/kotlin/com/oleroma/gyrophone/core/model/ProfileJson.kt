@@ -19,20 +19,25 @@ object ProfileJson {
 
     fun encode(profile: Profile): String = json.encodeToString(Profile.serializer(), profile)
 
-    fun decode(text: String): Profile {
+    /** [json], an enum value it does not know (a newer build's shape or look) read as that setting's default. */
+    private val coercing = Json(json) { coerceInputValues = true }
+
+    fun decode(text: String): Profile = decode(text, json)
+
+    private fun decode(text: String, json: Json): Profile {
         val obj = json.parseToJsonElement(text).jsonObject
         val profile = if ("workspaces" in obj) json.decodeFromJsonElement(Profile.serializer(), obj)
         else migrate(json.decodeFromJsonElement(LegacyProfile.serializer(), obj))
         return normalize(profile)
     }
 
-    /** A profile read by [decodeLenient], and how many mappings it had to leave out. */
+    /** A profile read by [decodeLenient], and how many things it had to leave out (never 0 when it lost any). */
     class Lenient(val profile: Profile, val dropped: Int)
 
     /**
      * [text] read like [decode], but when that fails (a newer build's action or input this one does
      * not know), with each mapping it cannot read left out, so one unknown mapping cannot hide the
-     * whole profile. Null when even that fails.
+     * whole profile, and a setting's value it does not know as its default. Null when even that fails.
      */
     fun decodeLenient(text: String): Lenient? {
         runCatching { return Lenient(decode(text), 0) }
@@ -51,7 +56,10 @@ object ProfileJson {
                 else -> e
             }
             val pruned = prune(json.parseToJsonElement(text), null)
-            if (dropped == 0) null else Lenient(decode(json.encodeToString(JsonElement.serializer(), pruned)), dropped)
+            val rest = json.encodeToString(JsonElement.serializer(), pruned)
+            // Nothing left out, yet unreadable: a setting's value is lost, which counts too (the file is then kept aside).
+            runCatching { decode(rest).takeIf { dropped > 0 } }.getOrNull()?.let { Lenient(it, dropped) }
+                ?: Lenient(decode(rest, coercing), dropped + 1)
         }.getOrNull()
     }
 

@@ -132,6 +132,21 @@ class OverlayFeedTest {
         assertEquals(true, PacketType.isPhoneToHost(PacketType.OVERLAY_FRAMES))
     }
 
+    @Test fun anOverriddenBarIsAFlagOfItsMark() {
+        val f = OverlayFeed()
+        f.setLayout(layout)
+        fun blob(vararg over: Boolean): ByteArray {
+            f.setFrames(OverlayFrames(34.5f, 2.75f, 0, listOf(OverlayMark("a", false, false, true, emptyList(), over.mapIndexed { i, o -> OverlayBar(i, 0.5f, 0, o) }))))
+            return f.framesSnapshot()!!.second
+        }
+        assertEquals(4, blob(false, false).getU8(13))
+        // The rest of the blob is as before: an older PC reads it all.
+        val second = blob(false, true)
+        assertEquals(4 or 16, second.getU8(13))
+        second[13] = 4
+        assertEquals(blob(false, false).hex(), second.hex())
+    }
+
     @Test fun litControlsReplaceTouchedOnes() {
         val f = OverlayFeed()
         f.setLayout(layout.copy(controls = layout.controls + layout.controls[0].copy(id = "b")))

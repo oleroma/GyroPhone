@@ -5,12 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,27 +53,24 @@ fun HapticFeelEditor(feel: HapticFeel, held: Boolean, onChange: (HapticFeel) -> 
             }
         } else {
             var strength by remember(feel) { mutableFloatStateOf(feel.strength.toFloat()) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Strength " + strength.roundToInt(), Modifier.padding(end = 8.dp))
-                Slider(
-                    value = strength,
-                    onValueChange = { strength = it.roundToInt().toFloat() },
-                    valueRange = 1f..255f,
-                    onValueChangeFinished = { onChange(feel.copy(strength = strength.roundToInt())) },
-                )
-            }
+            SliderHeader("Strength", "${strength.roundToInt()}")
+            Slider(
+                value = strength,
+                onValueChange = { strength = it.roundToInt().toFloat() },
+                valueRange = 1f..255f,
+                onValueChangeFinished = { onChange(feel.copy(strength = strength.roundToInt())) },
+            )
             if (!held) {
                 var length by remember(feel) { mutableFloatStateOf(feel.lengthMs.toFloat()) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Length " + length.roundToInt() + " ms", Modifier.padding(end = 8.dp))
-                    Slider(
-                        value = length,
-                        onValueChange = { length = it.roundToInt().toFloat() },
-                        valueRange = HapticFeel.MIN_LENGTH_MS.toFloat()..HapticFeel.MAX_LENGTH_MS.toFloat(),
-                        onValueChangeFinished = { onChange(feel.copy(lengthMs = length.roundToInt())) },
-                    )
-                }
-            }
+                SliderHeader("Length", "${length.roundToInt()} ms")
+                Slider(
+                    value = length,
+                    onValueChange = { length = it.roundToInt().toFloat() },
+                    valueRange = HapticFeel.MIN_LENGTH_MS.toFloat()..HapticFeel.MAX_LENGTH_MS.toFloat(),
+                    onValueChangeFinished = { onChange(feel.copy(lengthMs = length.roundToInt())) },
+                )
+                TickPicture(strength / 255f, length / HapticFeel.MAX_LENGTH_MS)
+            } else TickPicture(strength / 255f, 1f)
         }
     }
 }

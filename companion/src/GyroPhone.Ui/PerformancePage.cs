@@ -58,7 +58,7 @@ internal sealed class PerformancePage : Page
     public PerformancePage(ICompanion app, Window owner, ImageSource? icon)
     {
         _app = app;
-        _root.Children.Add(Parts.Text("Performance", "H1"));
+        _root.Children.Add(Parts.PageTitle("Performance"));
         var intro = Parts.Text("The phone link live and Diagnostics. " +
             "Measured only while this page is open (and while Diagnostics is on).", "Sub");
         intro.Margin = new Thickness(0, 0, 0, 14);
@@ -88,7 +88,7 @@ internal sealed class PerformancePage : Page
         lb.Children.Add(_linkBig);
         lb.Children.Add(_linkSub);
         var latRow = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-        _latBig = Parts.Text("", "Big");
+        _latBig = Parts.Text("", "Value", 24);
         _latBig.Margin = new Thickness(0, 0, 10, 0);
         _latSub = Parts.Text("", "Sub");
         _latSub.VerticalAlignment = VerticalAlignment.Bottom;
@@ -125,7 +125,7 @@ internal sealed class PerformancePage : Page
         gb.Children.Add(_diag);
         _keep = new SliderRow("Keep", HostSettings.MinKeepMinutes, DebugTrace.MaxKeepMinutes, 1, v => $"{v:0} min", v => app.SetDiagnosticsMinutes((int)v));
         gb.Children.Add(_keep.View);
-        var recordTitle = Parts.Text("Record", "Caps");
+        var recordTitle = Parts.Text("Record", "CardTitle");
         recordTitle.Margin = new Thickness(0, 10, 0, 0);
         gb.Children.Add(recordTitle);
         gb.Children.Add(Parts.Text("The link, the phone's numbers and each press are always recorded. Every second of a record is the same whole second " +
@@ -151,7 +151,7 @@ internal sealed class PerformancePage : Page
         gb.Children.Add(_diagSub);
 
         // A/B test: one thing switched back and forth in the same session, each phase marked in the log
-        var abTitle = Parts.Text("A/B test", "Caps");
+        var abTitle = Parts.Text("A/B test", "CardTitle");
         abTitle.Margin = new Thickness(0, 14, 0, 0);
         gb.Children.Add(abTitle);
         gb.Children.Add(Parts.Text("Switches one thing back and forth every few minutes while you play, and marks each switch in the log, " +
@@ -269,7 +269,8 @@ internal sealed class PerformancePage : Page
 
         // The companion's own log
         var (debug, db) = Parts.Card("Log");
-        _logPath = Parts.Text("", "Sub");
+        _logPath = Parts.Text("", "Value", 12);
+        _logPath.TextWrapping = TextWrapping.Wrap;
         db.Children.Add(_logPath);
         db.Children.Add(Parts.Row(Parts.Button("Open log folder", app.OpenLogFolder, glyph: "")));
         _root.Children.Add(debug);
@@ -532,8 +533,7 @@ internal sealed class PerformancePage : Page
 
     private static TextBlock Num(string text, bool best)
     {
-        var t = Parts.Text(text);
-        t.TextWrapping = TextWrapping.NoWrap;
+        var t = Parts.Text(text, "Value", 12.5);
         if (best)
         {
             t.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
