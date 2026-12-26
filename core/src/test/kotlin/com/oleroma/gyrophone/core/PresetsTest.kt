@@ -209,6 +209,21 @@ class PresetsTest {
             assertEquals(id, hat, e.snapshot().gamepad.hat)
             e.setTouch(id, false)
         }
+        // One button for the two that open the tuning window together.
+        e.setTouch("tuning", true)
+        assertEquals((1 shl GamepadButton.LB.bit) or (1 shl GamepadButton.BACK.bit), e.snapshot().gamepad.buttons)
+        e.setTouch("tuning", false)
+        assertEquals(0, e.snapshot().gamepad.buttons)
+        e.setTouchStick("look", -1f, 1f)
+        assertTrue(e.snapshot().gamepad.let { it.rx < 0 && it.ry > 0 })
+        e.setTouchStick("look", 0f, 0f)
+        // All that a fight uses, held at once.
+        val fight = listOf("fire", "aim", "corner", "swap", "ratchet", "reload", "crouch")
+        fight.forEach { e.setTouch(it, true) }
+        val all = listOf(GamepadButton.RB, GamepadButton.RS, GamepadButton.LB, GamepadButton.X, GamepadButton.B)
+        assertEquals(all.fold(0) { r, b -> r or (1 shl b.bit) }, e.snapshot().gamepad.buttons)
+        assertTrue(e.snapshot().gamepad.let { it.rt == GamepadState.TRIGGER_MAX && it.lt == GamepadState.TRIGGER_MAX })
+        fight.forEach { e.setTouch(it, false) }
         e.setTouch("fire", true)
         e.setTouch("aim", true)
         e.setTouchStick("move", 1f, -1f)
@@ -239,7 +254,7 @@ class PresetsTest {
         val pad = w.pads.single().mappings.map { it.target }.toSet()
         assertEquals(setOf<OutputTarget>(OutputTarget.Pad(GamepadButton.SHARE)), touch - pad)
         assertEquals("Fire · RT", PeakActions.label(OutputTarget.PadAxis(GamepadAxis.RT)))
-        assertEquals("Corner · RB", PeakActions.label(OutputTarget.Pad(GamepadButton.RB)))
+        assertEquals("Shoot round a corner (hold) · RB", PeakActions.label(OutputTarget.Pad(GamepadButton.RB)))
         assertEquals("Swap hands · RS", PeakActions.label(OutputTarget.Pad(GamepadButton.RS)))
         assertEquals(null, PeakActions.label(OutputTarget.Pad(GamepadButton.GUIDE)))
     }

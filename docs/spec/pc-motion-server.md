@@ -89,6 +89,10 @@ With **Controls for games** on:
 
 Nothing on the input path waits for a game. gp-rx copies each new sample, and each change of the controls, into a fixed queue and wakes gp-dsu-tx, which sends it: one thread wake and one local datagram on top of GP's own path. That added time has not been measured on Windows. The game should read the socket on its own thread and use every sample waiting, not one a frame.
 
+## Checking for stutter
+
+`python tools/motion-client/timing.py [seconds] [out.csv]` on the PC, while the game plays: a second client of the server, so it gets the packets the game gets. It writes each packet's arrival beside the sample's own time and sums up the rate, the gaps, the bunching and how much later than the fastest each came. Even sample times with uneven arrivals: held up on the way (Wi-Fi, or a busy PC), so a game must play samples by their times, not turn by what has come since its last picture. Gaps in the sample times: more packets in a row were lost than each repeats. Both even while the game stutters: look in the game. A game that reads one packet a picture falls behind for good.
+
 ## Recording a capture
 
 `tools/motion-client/capture.cpp` (build lines at its top) asks for four moves in turn (still, yaw left, pitch up, roll left), writes every sample to a CSV with the move's name, and prints the rate and the degrees turned. It needs someone holding the phone.

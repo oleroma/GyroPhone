@@ -195,13 +195,15 @@ object BuiltinProfiles {
 
     /**
      * Everything the game Off Kilter uses, named by what it does there. Fire, Aim and Ratchet lie at the top
-     * edge for the index fingers, with a second Fire at the right thumb, so none needs a new grip.
+     * edge for the index fingers, with a second Fire at the right thumb; Corner, Swap, Reload and Crouch
+     * around that thumb. So nothing used in a fight needs a new grip.
      */
     private val peakControls: List<TouchControl> = run {
         val b = TouchKind.BUTTON
         val sq = TouchShape.SQUARE
         listOf(
             control("move", TouchKind.STICK, "Move", p(0.13f, 0.54f, 0.36f), p(0.25f, 0.70f, 0.40f)),
+            control("look", TouchKind.STICK, "Look", p(0.52f, 0.76f, 0.26f), p(0.75f, 0.36f, 0.30f)),
             control("sprint", b, "Sprint", p(0.27f, 0.42f, 0.14f), p(0.10f, 0.56f, 0.12f)),
             control("aim", b, "Aim", p(0.16f, 0.15f, 0.21f), p(0.36f, 0.13f, 0.22f), sq),
             control("ratchet", b, "Ratchet", p(0.28f, 0.15f, 0.21f), p(0.12f, 0.13f, 0.22f), sq),
@@ -210,17 +212,18 @@ object BuiltinProfiles {
             control("jump", b, "Jump", p(0.87f, 0.76f, 0.15f), p(0.76f, 0.775f, 0.14f)),
             control("crouch", b, "Crouch", p(0.945f, 0.60f, 0.15f), p(0.91f, 0.70f, 0.14f)),
             control("reload", b, "Reload", p(0.795f, 0.60f, 0.15f), p(0.61f, 0.70f, 0.14f)),
-            control("next", b, "Next", p(0.87f, 0.44f, 0.15f), p(0.76f, 0.625f, 0.14f)),
+            control("next", b, "Weapon", p(0.87f, 0.44f, 0.15f), p(0.76f, 0.625f, 0.14f)),
             // Held while firing: by the thumb with the upper Fire, by the index finger with the lower one.
             control("corner", b, "Corner", p(0.72f, 0.40f, 0.19f), p(0.88f, 0.54f, 0.16f)),
-            control("swap", b, "Swap", p(0.62f, 0.42f, 0.13f), p(0.50f, 0.64f, 0.12f)),
-            control("wound", b, "Wound", p(0.30f, 0.675f, 0.12f), p(0.22f, 0.845f, 0.11f), sq),
+            control("swap", b, "Swap", p(0.955f, 0.40f, 0.13f), p(0.50f, 0.64f, 0.12f)),
+            control("wound", b, "Bandage", p(0.30f, 0.675f, 0.12f), p(0.22f, 0.845f, 0.11f), sq),
             control("lean", b, "Lean", p(0.30f, 0.925f, 0.12f), p(0.22f, 0.955f, 0.11f), sq),
             control("slower", b, "Sens −", p(0.2375f, 0.80f, 0.12f), p(0.10f, 0.90f, 0.11f), sq),
             control("faster", b, "Sens +", p(0.3625f, 0.80f, 0.12f), p(0.34f, 0.90f, 0.11f), sq),
             control("settings", b, "Menu", p(0.42f, 0.13f, 0.12f), p(0.30f, 0.54f, 0.13f), sq),
-            control("gyro", b, "Gyro", p(0.50f, 0.13f, 0.12f), p(0.48f, 0.54f, 0.13f), sq),
-            control("recentre", b, "Centre", p(0.58f, 0.13f, 0.12f), p(0.66f, 0.54f, 0.13f), sq),
+            control("tuning", b, "Tuning", p(0.495f, 0.13f, 0.12f), p(0.30f, 0.44f, 0.13f), sq),
+            control("gyro", b, "Gyro", p(0.57f, 0.13f, 0.12f), p(0.48f, 0.54f, 0.13f), sq),
+            control("recentre", b, "Centre", p(0.645f, 0.13f, 0.12f), p(0.66f, 0.54f, 0.13f), sq),
         )
     }
 
@@ -231,6 +234,8 @@ object BuiltinProfiles {
         return listOf(
             Mapping(InputSource.TouchStick("move", StickAxis.X), OutputTarget.PadAxis(GamepadAxis.LX)),
             Mapping(InputSource.TouchStick("move", StickAxis.Y), OutputTarget.PadAxis(GamepadAxis.LY)),
+            Mapping(InputSource.TouchStick("look", StickAxis.X), OutputTarget.PadAxis(GamepadAxis.RX)),
+            Mapping(InputSource.TouchStick("look", StickAxis.Y), OutputTarget.PadAxis(GamepadAxis.RY)),
             pad("sprint", GamepadButton.LS),
             touch("aim", OutputTarget.PadAxis(GamepadAxis.LT)),
             touch("fire", OutputTarget.PadAxis(GamepadAxis.RT)), touch("fire2", OutputTarget.PadAxis(GamepadAxis.RT)),
@@ -242,6 +247,8 @@ object BuiltinProfiles {
             pad("wound", GamepadButton.DPAD_UP), pad("lean", GamepadButton.DPAD_DOWN),
             pad("slower", GamepadButton.DPAD_LEFT), pad("faster", GamepadButton.DPAD_RIGHT),
             pad("settings", GamepadButton.BACK), pad("recentre", GamepadButton.START),
+            // The tuning window opens with L1 and Share together.
+            pad("tuning", GamepadButton.LB), pad("tuning", GamepadButton.BACK),
             pad("gyro", GamepadButton.SHARE), // a DualShock's touchpad click
         ) + noTouchpad
     }
