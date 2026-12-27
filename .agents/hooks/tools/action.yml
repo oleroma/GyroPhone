@@ -1,0 +1,44 @@
+name: Tools
+description: What the CI machine needs before the hooks run, for fallback.yml and cache.yml
+inputs:
+  part:
+    description: The part this machine builds, in a repo that shares a build among several
+    default: ""
+runs:
+  using: composite
+  steps:
+    # The app's part, and the full checks, which have no part.
+    - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6
+      if: inputs.part == 'apk' || inputs.part == ''
+      with:
+        distribution: temurin
+        java-version: 17
+    - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      if: inputs.part == 'apk' || inputs.part == ''
+      with:
+        # The default also asks for the old "tools" package, which the SDK no longer has.
+        packages: platform-tools
+    - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      if: inputs.part == 'apk' || inputs.part == ''
+      with:
+        cache-provider: basic
+    # Gradle's build cache, saved by every run so the next build on this branch, or a new
+    # branch's first build, reuses the newest outputs. The basic cache above is keyed by the
+    # build files, so it's saved once and then only restored, and its build cache goes stale.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      if: inputs.part == 'apk' || inputs.part == ''
+      with:
+        path: ~/.gradle/caches/build-cache-1
+        key: gradle-build-cache-${{ github.run_id }}
+        restore-keys: gradle-build-cache-
+    - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+      if: inputs.part == 'companion'
+      with:
+        dotnet-version: 10.0.x
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      if: inputs.part == 'companion'
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ hashFiles('companion/**/*.csproj', 'companion/Directory.Build.props') }}
+        restore-keys: nuget-
+    # The driver needs nothing: the runner has the Visual Studio C++ tools, and hooks/build gets the WDK from NuGet.
