@@ -25,7 +25,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Claims the build number every part uses, and finds the parts the branch changed.
+  # Claims the build number every part uses, and finds the parts the branch changed. This job and the last
+  # one ping Pipe, once for the whole run.
   number:
     if: ${{ !inputs.checks }}
     runs-on: ubuntu-latest
@@ -35,9 +36,13 @@ jobs:
       parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run ping, started
+        uses: ./.agents/ci/ping
+        with:
+          state: started
       - name: Tools for the parts to build
         id: parts
-        run: echo "parts=$(bash .agents/hooks/parts | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+        run: echo "parts=$(bash .agents/python parts | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
       - name: Build number
         id: n
         run: n="$(bash .agents/build-number)" && echo "n=$n" >> "$GITHUB_OUTPUT"
@@ -75,19 +80,25 @@ jobs:
       timeout: 30
     secrets: inherit
 
-  # Runs only when every part that ran passed (a part the branch didn't change is skipped).
   built:
     needs: [number, android, companion, driver]
-    if: always() && !inputs.checks && !failure() && !cancelled()
+    if: always() && !inputs.checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Only when every part that ran passed (a part the branch didn't change is skipped).
       - name: Mark the commit built
+        if: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.android.outputs.version || needs.companion.outputs.version || needs.driver.outputs.version }}
         run: bash .agents/python ci-mark built "$VERSION"
+      - name: Post ping, ended
+        if: always()
+        uses: ./.agents/ci/ping
+        with:
+          state: ended
 
   full-checks:
     if: ${{ inputs.checks }}

@@ -6,7 +6,7 @@
 # (the fallback workflow tests each part on the runner that builds it)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-if [ $# -gt 0 ]; then parts="$*"; else parts="$(bash .agents/hooks/parts)"; fi
+if [ $# -gt 0 ]; then parts="$*"; else parts="$(bash .agents/python parts)"; fi
 
 if grep -qw apk <<<"$parts"; then
   ./gradlew :core:test

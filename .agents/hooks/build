@@ -6,7 +6,7 @@
 # A part that isn't built has no build file, so agent-install leaves it as installed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-if [ $# -gt 0 ]; then parts="$*"; else parts="$(bash .agents/hooks/parts)"; fi
+if [ $# -gt 0 ]; then parts="$*"; else parts="$(bash .agents/python parts)"; fi
 
 # The version is 0.1.<build number>, read by app/build.gradle.kts and stamped into the companion.
 # BUILD_NUMBER comes from .agents/build-number, run by agent-build pc and fallback.yml.

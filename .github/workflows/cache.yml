@@ -32,7 +32,7 @@ jobs:
       - id: parts
         env:
           BEFORE: ${{ github.event.before }}
-        run: echo "parts=$(bash .agents/hooks/parts "$BEFORE" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+        run: echo "parts=$(bash .agents/python parts "$BEFORE" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
 
   # The Gradle cache: what the apk part's quick-test and build hooks compile, without running
   # the tests.

@@ -1,42 +1,18 @@
-#!/usr/bin/env bash
-# Prints the parts this branch changed since it left main, one per line: apk, companion and/or driver.
-# Usage: parts [<base commit>]; with a base, the parts changed since that commit instead
-# (cache.yml passes the commit main was at before the push).
-# quick-test, build and full-check test, build and check only these parts, so a change to the
-# app doesn't rebuild or reinstall the companion, and the other way around.
-#   apk:       app/, core/ and the Gradle files
-#   companion: companion/, plus the protocol test vectors in core/ that its tests read
-#   driver:    driver/ and input-driver/ (the optional pad driver and input driver; built on Windows only)
-# Docs, media/ and tools/ belong to no part. Any other change (hooks, workflows, ...) prints
-# all of them, and so does a branch that changed no part, so every build has something to test.
-set -euo pipefail
-cd "$(dirname "$0")/../.."
-
-if [ $# -gt 0 ]; then
-  base="$(git rev-parse --verify -q "$1^{commit}" || true)"
-else
-  # A CI checkout holds only the branch's last commit: fetch the history to compare with.
-  unshallow=""
-  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then unshallow=--unshallow; fi
-  git fetch -q $unshallow origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-  base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
-fi
-
-apk=0 companion=0 driver=0
-if [ -n "$base" ]; then
-  while IFS= read -r f; do
-    case "$f" in
-      core/src/test/resources/protocol/*) apk=1 companion=1 ;;
-      app/* | core/* | gradle/* | gradlew | gradlew.bat | build.gradle.kts | settings.gradle.kts | gradle.properties) apk=1 ;;
-      companion/*) companion=1 ;;
-      driver/* | input-driver/*) driver=1 ;;
-      *.md | media/* | tools/* | .gitignore | .gitattributes) ;;
-      *) apk=1 companion=1 driver=1 ;;
-    esac
-  done < <(git diff --name-only "$base" HEAD)
-fi
-if [ "$apk$companion$driver" = 000 ]; then apk=1 companion=1 driver=1; fi
-
-if [ "$apk" = 1 ]; then echo apk; fi
-if [ "$companion" = 1 ]; then echo companion; fi
-if [ "$driver" = 1 ]; then echo driver; fi
+# The files of each app: apk is the phone app, companion the Windows one, driver the optional pad and input drivers.
+# "<files> <app> ...": the first line that matches a changed file counts, "*" also matches "/" and "-" is no app.
+# Pipeline files and docs count for no app; a branch that changed no app builds all of them.
+# A file no line matches changes all of them.
+# The companion's tests read the protocol's test vectors.
+core/src/test/resources/protocol/*  apk companion
+core/*               apk
+app/*                apk
+gradle/*             apk
+gradlew*             apk
+build.gradle.kts     apk
+settings.gradle.kts  apk
+gradle.properties    apk
+companion/*          companion
+driver/*             driver
+input-driver/*       driver
+media/*              -
+tools/*              -
