@@ -1,13 +1,13 @@
 package com.oleroma.gyrophone.ui
 
+import com.oleroma.gyrophone.core.model.slideInputs
+import com.oleroma.gyrophone.core.model.ButtonLook
 import com.oleroma.gyrophone.core.model.NamedSens
 import android.content.res.Configuration
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.material3.Switch
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -15,11 +15,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
@@ -47,12 +47,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
@@ -61,7 +57,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -98,7 +93,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -111,14 +105,25 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.unit.toSize
 import com.oleroma.gyrophone.core.hid.HidUsage
 import com.oleroma.gyrophone.core.model.BindableInput
+import com.oleroma.gyrophone.core.model.ActionColors
+import com.oleroma.gyrophone.core.model.ActionUses
 import com.oleroma.gyrophone.core.model.ButtonLibrary
+import com.oleroma.gyrophone.core.model.CheckKind
+import com.oleroma.gyrophone.core.model.ChipSpread
+import com.oleroma.gyrophone.core.model.MappingCheck
 import com.oleroma.gyrophone.core.model.LibraryButton
 import com.oleroma.gyrophone.core.model.MappingPreset
 import com.oleroma.gyrophone.core.model.MappingPresets
@@ -181,7 +186,12 @@ internal class EditedProfile(val shown: Profile, val index: Int, val read: () ->
 
 private const val MIN_SPLIT = 0.25f
 private const val MAX_SPLIT = 0.75f
+/** A button's list of its action wheel's slots or its dial's two ways, beside those by finger count. */
+private const val SLIDE_LIST = 5
 private const val PREF_SPLIT = "map.split"
+
+/** The library's view last used ([LibraryView]); Try it is not kept: the editor opens ready to map. */
+private const val PREF_VIEW = "map.view"
 private const val PREF_RECENT = "map.recent"
 internal const val PREF_ORDER = "map.order."
 /**
@@ -270,7 +280,7 @@ private class MapPreset(
 
 private enum class LibraryTab(val label: String) {
     RECENT("Recent"), PRESETS("Presets"), KEYBOARD("Keyboard"), MOUSE("Mouse"), GAMEPAD("Gamepad"),
-    GYRO("Gyro"), SENSITIVITY("Sensitivity"), TOUCH("Touch"), PHONE("Phone"), LAYERS("Layers"), OTHER("Other"),
+    MACROS(Describe.MACROS), GYRO("Gyro"), SENSITIVITY("Sensitivity"), TOUCH("Touch"), PHONE("Phone"), LAYERS("Layers"), OTHER("Other"),
 }
 
 private fun group(name: String): List<OutputTarget> =
@@ -280,6 +290,7 @@ private fun tabTargets(tab: LibraryTab, extras: List<OutputTarget>): List<Output
     LibraryTab.KEYBOARD -> group("Keyboard")
     LibraryTab.MOUSE -> group("Mouse") + group("Mouse motion")
     LibraryTab.GAMEPAD -> group("Gamepad buttons") + group("Gamepad sticks & triggers")
+    LibraryTab.MACROS -> group(Describe.MACROS)
     LibraryTab.GYRO -> group("Gyro")
     LibraryTab.PHONE -> group("Phone")
     LibraryTab.TOUCH -> group("Touch")
@@ -292,7 +303,7 @@ private fun tabTargets(tab: LibraryTab, extras: List<OutputTarget>): List<Output
 }
 
 /** What [Describe.pickerGroups] reads of an input: inputs alike in these are offered the same targets. */
-private data class PickerKind(val analog: Boolean, val swipe: Boolean, val extra: List<OutputTarget>, val mouseMotion: Boolean)
+private data class PickerKind(val analog: Boolean, val swipe: Boolean, val extra: List<OutputTarget>, val mouseMotion: Boolean, val mouseSpeed: Boolean)
 
 /**
  * [allowedTargets] by [PickerKind] (main thread): a drag asks for it on every move, frame and
@@ -302,8 +313,8 @@ private val allowedByKind = HashMap<PickerKind, Set<OutputTarget>>()
 
 /** The targets [input]'s picker offers ([Describe.pickerGroups]). */
 private fun allowedTargets(input: BindableInput): Set<OutputTarget> =
-    allowedByKind.getOrPut(PickerKind(input.analog, input.swipe, input.extra, input.mouseMotion)) {
-        Describe.pickerGroups(input.analog, input.swipe, input.extra, input.mouseMotion).flatMapTo(HashSet()) { it.second }
+    allowedByKind.getOrPut(PickerKind(input.analog, input.swipe, input.extra, input.mouseMotion, input.mouseSpeed)) {
+        Describe.pickerGroups(input.analog, input.swipe, input.extra, input.mouseMotion, input.mouseSpeed).flatMapTo(HashSet()) { it.second }
     }
 
 /** Whether [t] may be mapped to an input offering [allowed]: haptics always, variants of an offered kind too. */
@@ -318,10 +329,11 @@ private fun allows(allowed: Set<OutputTarget>, t: OutputTarget): Boolean {
         is OutputTarget.TouchSens -> allowed.any { it is OutputTarget.TouchSens && it.axis == t.axis }
         OutputTarget.GyroHold -> OutputTarget.GyroPause in allowed
         // Layer actions, (Let go), Black screen, Set orientation, Clear displays, workspace switches,
-        // Fullscreen and Nothing go where button outputs do.
+        // Fullscreen, Nothing, sequences, typed text and camera turns go where button outputs do.
         is OutputTarget.Layer, OutputTarget.LayerBack, OutputTarget.LetGo, OutputTarget.BlackScreen,
         is OutputTarget.SetOrientation, OutputTarget.ClearDisplays, is OutputTarget.Calibrate, OutputTarget.NoOutput,
-        OutputTarget.PreviousWorkspace, OutputTarget.NextWorkspace, OutputTarget.Fullscreen ->
+        OutputTarget.PreviousWorkspace, OutputTarget.NextWorkspace, OutputTarget.Fullscreen,
+        is OutputTarget.Sequence, is OutputTarget.TypeText, is OutputTarget.Turn ->
             allowed.any { it is OutputTarget.Key }
         else -> false
     }
@@ -331,18 +343,30 @@ private fun isSurface(input: BindableInput) = input.sources.firstOrNull() is Inp
 
 /**
  * A chip's text: its trigger's badge unless On touch ("Tap · Q"), its target, then marks for its
- * How and options: ¹ once, ⟲ toggle, ↻ cycle, ⏱ delays.
+ * How and options: ¹ once, ×2 repeat; with [marks] also ⟲ toggle, ↻ cycle and ⏱ delays, which a chip draws ([ChipMarks]).
  */
-private fun chipText(badge: String, target: OutputTarget, o: MapOptions?, range: String? = null): String = buildString {
+private fun chipText(badge: String, target: OutputTarget, o: MapOptions?, range: String? = null, marks: Boolean = true): String = buildString {
     if (badge.isNotEmpty()) append(badge).append(" · ")
     append(Describe.shortTarget(target))
     if (range != null) append(" ").append(range)
     if (o != null) {
-        if (o.mode.mark.isNotEmpty()) append(" ").append(o.mode.mark)
+        if (o.mode.mark.isNotEmpty() && (marks || o.mode != How.TOGGLE)) append(" ").append(o.mode.mark)
         if (o.mode == How.REPEAT) append(o.repeat.coerceIn(MapOptions.MIN_REPEAT, MapOptions.MAX_REPEAT))
-        if (o.cycle) append(" ↻")
-        if (o.startDelayMs > 0 || o.endDelayMs > 0 || o.minHoldMs != MapOptions.DEFAULT_MIN_HOLD_MS) append(" ⏱")
+        if (marks && o.cycle) append(" ↻")
+        if (marks && o.timed) append(" ⏱")
     }
+}
+
+/** It starts or ends later, or lasts longer, than its input. */
+private val MapOptions.timed: Boolean get() = startDelayMs > 0 || endDelayMs > 0 || minHoldMs != MapOptions.DEFAULT_MIN_HOLD_MS
+
+/** The drawn marks after a chip's text: toggle, cycle, delays. */
+@Composable
+private fun ChipMarks(o: MapOptions?, tint: Color) {
+    if (o == null) return
+    if (o.mode == How.TOGGLE) GpIcon(GpIcons.Toggle, Modifier.padding(end = 5.dp), 15.dp, tint, "Toggle")
+    if (o.cycle) GpIcon(GpIcons.Cycle, Modifier.padding(end = 5.dp), 14.dp, tint, "Cycle")
+    if (o.timed) GpIcon(GpIcons.Clock, Modifier.padding(end = 5.dp), 14.dp, tint, "Delays")
 }
 
 /** Card title in messages: surface actions carry their finger count. */
@@ -366,6 +390,8 @@ internal fun kindKey(c: TouchControl) = when {
 /** A card's key in the remembered order: its label, surface ones (and a swipe button's hold) without the finger count. */
 internal fun orderKey(control: TouchControl, input: BindableInput): String =
     when {
+        // The same place whatever the wheel's slot count or labels.
+        input.sources.first() is InputSource.WheelSlot -> "w:" + (input.sources.first() as InputSource.WheelSlot).slot
         isSurface(input) -> "f:" + input.label.replace(FINGERS_PREFIX, "")
         control.swipes && input.sources.first() is InputSource.Touch -> "f:" + SurfaceInput.HOLD.label
         else -> actionLabel(control, input)
@@ -441,7 +467,7 @@ private fun presetsFor(
  * [onStart] gets the root position. The screen follows the finger from there, so the drag goes on
  * when this element scrolls out of its list or moves under the finger.
  */
-private fun Modifier.dragSource(
+internal fun Modifier.dragSource(
     key: Any?,
     coords: Array<LayoutCoordinates?>,
     longPress: Boolean = true,
@@ -494,7 +520,7 @@ internal fun controlKindName(c: TouchControl): String = when {
  * with their targets as chips) and a library of targets share the screen, split by a draggable
  * divider: tap a card to select it and a target to add it there, or long-press and drag a target
  * onto a card, or a chip to another card (or back onto the library to remove it). A card is
- * reordered by its ⠿ handle. Near the pane's top or bottom edge a drag scrolls the cards.
+ * reordered by its handle. Near the pane's top or bottom edge a drag scrolls the cards.
  * Every change goes to [onMappingsChange] and can be undone.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -533,7 +559,7 @@ internal fun ControlMappingScreen(
     physicalGyro: List<ButtonGyro>? = null,
     /** A physical device's keys' own settings ([KeyTiming]): their How, which their chips follow; null = not a physical control. */
     physicalTimings: List<KeyTiming>? = null,
-    /** The actions' own settings (their ⚙) and the shared ones (Settings); null = none. */
+    /** The actions' own settings (their gear) and the shared ones (Settings); null = none. */
     settings: MappingSettings? = null,
     /**
      * What the level above maps each of the control's actions to in the edited set (in the control's
@@ -736,6 +762,7 @@ internal fun ControlMappingScreen(
     val presets = builtins + ownPresets + libraryPresets
     val extras = remember(inputs) { inputs.flatMap { it.extra }.distinct() }
 
+    // Which list shows: a finger count, 0 = gyro, [SLIDE_LIST] = its wheel or dial.
     var fingers by remember(control.id) { mutableIntStateOf(1) }
     // A touch button (or stick) keeps its own card order; the touchpad and physical controls one per kind.
     val ownOrder = onControlChange != null && !control.isTouchpadStandIn && control.physicalDevice == null && physicalInputs == null
@@ -788,6 +815,7 @@ internal fun ControlMappingScreen(
     // Every card of the list shown (the finger count's on a swipe button), before folding.
     val cardsAll = (if (!surfaceCards) (if (physicalMotionId != null && fingers == 0) Bindings.gyroInputs(physicalMotionId) else inputs)
     else if (fingers == 0) Bindings.gyroInputs(control.id) + Bindings.motionInputs(control.id)
+    else if (fingers == SLIDE_LIST) slideInputs(control)
     else Bindings.swipeInputs(control, fingers)).filterNot(Bindings::isTriggerOf)
 
     // A swipe button: one list per finger count (hold, taps, moves, swipes...); the button's own
@@ -907,6 +935,8 @@ internal fun ControlMappingScreen(
     // The buzz chip being set up: its input, target and which of that target's chips (n).
     var hapticDraft by remember { mutableStateOf<Triple<BindableInput, OutputTarget, Int>?>(null) }
     var layerDraft by remember { mutableStateOf<Pair<BindableInput, OutputTarget.Layer>?>(null) }
+    // An output that does nothing until it is set up (a sequence, typed text), and where it goes.
+    var actionDraft by remember { mutableStateOf<Pair<BindableInput, OutputTarget>?>(null) }
     var setMenu by remember { mutableStateOf<MappingSet?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var split by remember {
@@ -1010,10 +1040,11 @@ internal fun ControlMappingScreen(
         change(next, "Mapped " + ok.joinToString(" + ") { Describe.shortTarget(it) } + " to " + actionTitle(currentControl, input))
     }
 
-    /** Adds [t] to [input]; a layer action is set up first (a buzz is added as it is, its chip opens its settings). */
+    /** Adds [t] to [input]; a layer action, an empty sequence and an empty text are set up first (a buzz is added as it is, its chip opens its settings). */
     fun pick(input: BindableInput, t: OutputTarget) {
         when {
             t is OutputTarget.Layer && t.set < 0 -> layerDraft = input to t
+            ChipEdit.needsSetup(t) && allows(allowedTargets(input), t) -> actionDraft = input to t
             else -> assign(input, t)
         }
     }
@@ -1485,14 +1516,14 @@ internal fun ControlMappingScreen(
     var zoneDialog by remember { mutableStateOf<Pair<BindableInput, Int?>?>(null) }
     var actionDialog by remember { mutableStateOf<BindableInput?>(null) }
 
-    /** The settings of [card]'s Area and Outside while they map something: on its ⚙. */
+    /** The settings of [card]'s Area and Outside while they map something: on its gear. */
     fun areaGears(card: BindableInput): List<@Composable () -> Unit> =
         wheresOf(card).drop(1).filterNotNull().filter { wi ->
             trigInputs(wi).any { (_, ti) -> Bindings.targets(view, ti).isNotEmpty() }
         }.mapNotNull { settings?.action?.invoke(it) }
     var sharedOpen by remember { mutableStateOf(false) }
 
-    /** What [input]'s ⚙ opens: its own settings, or a held direction's zones; null = no ⚙. */
+    /** What [input]'s gear opens: its own settings, or a held direction's zones; null = no gear. */
     fun gearOf(input: BindableInput): (() -> Unit)? {
         if (settings?.action?.invoke(input) != null) return { actionDialog = input }
         if (areaGears(input).isNotEmpty()) return { actionDialog = input }
@@ -1512,7 +1543,7 @@ internal fun ControlMappingScreen(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    /** The ⠿ handle of a card: drags the card within its group. */
+    /** The handle of a card: drags the card within its group. */
     fun startCardDrag(input: BindableInput, at: Offset) {
         val src = input.sources.first()
         val g = groupsNow.indexOfFirst { list -> list.any { it.sources.first() == src } }
@@ -1630,7 +1661,7 @@ internal fun ControlMappingScreen(
                     val w0 = (c as? RowItem.Chip)?.where ?: from?.let { whereOn(card, it.sources.first()) } ?: 0
                     val w = if (zone > 0 && !zoned(wheresOf(card).getOrNull(w0))) 0 else w0
                     val zi = wheresIn(card, zone).getOrNull(w) ?: zin(card, zone)
-                    if (from == null && (d.target as? OutputTarget.Layer)?.set?.let { it < 0 } == true) {
+                    if (from == null && ((d.target as? OutputTarget.Layer)?.set?.let { it < 0 } == true || ChipEdit.needsSetup(d.target))) {
                         pick(zi, d.target)
                     } else {
                         if (from == null) addRecent(d.target)
@@ -1771,6 +1802,35 @@ internal fun ControlMappingScreen(
         }
     }
 
+    // Worked out once per edit, while the editor is open.
+    val facts = rememberControlFacts(level ?: workspace ?: edited.shown.workspace(edited.index), control, editSet, mappings, parentView, control.physicalDevice, controlInputs, physicalTimings)
+
+    /** A tap on check [c]: selects and shows the card it is about; for a tap that waits also the card's Tap time. */
+    fun goTo(c: MappingCheck) {
+        c.set?.let { if (it != editSet && c.source == null) onEditSet(it) }
+        val src = c.source ?: return
+        val at = shown.indexOfFirst { card -> linesOf(card).any { whereOn(it, src) != null } }
+        if (at < 0) {
+            // On another list (a finger count's, the gyro's, the wheel's): that list, with it selected.
+            if (surfaceCards || physicalMotionId != null) fingers = when (src) {
+                is InputSource.Surface -> src.fingers
+                is InputSource.WheelSlot -> SLIDE_LIST
+                is InputSource.Gyro -> 0
+                else -> 1
+            }
+            selectedSrc = src
+            return
+        }
+        val line = linesOf(shown[at]).first { whereOn(it, src) != null }
+        selectedSrc = line.sources.first()
+        if (c.kind == CheckKind.TAP_WAITS) gearOf(shown[at])?.invoke()
+        val heads = 1 + (if (control.kind == TouchKind.STICK && !physical) 1 else 0) + (if (surfaceCards || physicalMotionId != null) 1 else 0)
+        scope.launch { listState.animateScrollToItem(heads + at) }
+    }
+
+    /** Applies check [c]'s fix, as one Undo step. */
+    fun fix(c: MappingCheck) = step(c.fixLabel ?: c.text) { emit(allMappings + c.fix) }
+
     val colors = MaterialTheme.colorScheme
     val actionsPane: @Composable () -> Unit = {
         LazyColumn(
@@ -1782,6 +1842,9 @@ internal fun ControlMappingScreen(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item(key = "readout") {
+                ControlReadout(facts.summary, facts.checks, ::goTo, ::fix, Modifier.animateItem())
+            }
             if (control.kind == TouchKind.STICK && !physical) {
                 item(key = "presets") {
                     Row(
@@ -1809,7 +1872,7 @@ internal fun ControlMappingScreen(
                             if (fingers == 0) {
                                 Text(
                                     "While this is held: a gyro axis it maps does that instead of what the workspace maps it to " +
-                                        "(faded until it maps its own); ⚙ sets the axis's sensitivity while held.",
+                                        "(faded until it maps its own); its gear sets the axis's sensitivity while held.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -1837,12 +1900,27 @@ internal fun ControlMappingScreen(
                                 if (physicalInputs == null) {
                                     FilterChip(selected = fingers == 0, onClick = { fingers = 0 }, label = { Text("Gyro") })
                                 }
+                                if (ownOrder) {
+                                    FilterChip(selected = fingers == SLIDE_LIST, onClick = { fingers = SLIDE_LIST }, label = { Text("Wheel & dial") })
+                                }
+                            }
+                            if (fingers == SLIDE_LIST) {
+                                WheelDialHeader(
+                                    control, view, control.look.over(ButtonLook.BUILT_IN), selected?.sources?.first(),
+                                    onSlot = { s ->
+                                        selectedSrc = s
+                                        // After the readout and the header.
+                                        val at = list.indexOfFirst { it.sources.first() == s }
+                                        if (at >= 0) scope.launch { listState.animateScrollToItem(at + 2) }
+                                    },
+                                    update = { change -> onControlChange?.invoke(change) },
+                                )
                             }
                             if (fingers == 0) {
                                 Text(
                                     if (control.isTouchpadStandIn) {
                                         "Gyro: what turning the phone does while gyro is on (roll and pitch move the mouse unless " +
-                                                "mapped otherwise; ⚙ sets an axis's own sensitivity). Tilt: how far it leans " +
+                                                "mapped otherwise; its gear sets an axis's own sensitivity). Tilt: how far it leans " +
                                                 "(sideways from upright, forward and back from where it was when tilt started); full at 30°."
                                     } else {
                                         "While this is pressed: a gyro axis it maps does that instead of what the workspace maps it to; " +
@@ -2067,6 +2145,7 @@ internal fun ControlMappingScreen(
                         buttons = buttons,
                         timing = timingLine(input),
                         hover = (dragTarget != null || dragCard != null) && fits && (hovered == input || hoverHere),
+                        armed = (dragTarget != null || dragCard != null) && fits,
                         blocked = !fits,
                         lifted = cardDrag?.input == input,
                         note = if (zoneCount > 1 && !zonesWork) {
@@ -2095,6 +2174,63 @@ internal fun ControlMappingScreen(
             },
         )
     }
+    var libraryView by remember {
+        mutableStateOf(LibraryView.entries.firstOrNull { it.name == runtime.uiPref(PREF_VIEW) } ?: LibraryView.LIST)
+    }
+    val showView = { v: LibraryView ->
+        libraryView = v
+        if (v != LibraryView.TRY) runtime.setUiPref(PREF_VIEW, v.name)
+    }
+    val combo = remember(control.id, selectedSrc) { PictureCombo() }
+    // When what is tapped in the library fires on the selected card: On touch again with each card.
+    var addWhen by remember(control.id, selected?.sources?.first()) { mutableStateOf(Trigger.HOLD) }
+    val addTriggers = remember(selected) { selected?.let(Bindings::triggersOf).orEmpty() }
+    // The selected card's input a tap in the library adds to.
+    val addTo = remember(selected, addWhen) { selected?.let { trig(it, if (addWhen in addTriggers) addWhen else Trigger.HOLD) } }
+    // Where Try it's stage is: two fingers on it are no Undo.
+    var tryStage by remember { mutableStateOf(Rect.Zero) }
+    val libraryHead: @Composable () -> Unit = {
+        LibraryViewBar(libraryView, showView, Modifier.padding(horizontal = 8.dp))
+        if (libraryView != LibraryView.TRY && selected != null && addTriggers.size > 1) {
+            WhenStrip(addTriggers, addWhen, { trigLabel(selected, it) }, { addWhen = it }, Modifier.padding(horizontal = 10.dp))
+        }
+    }
+
+    /** The library as a drawing to pick from, or Try it. */
+    val otherLibrary: @Composable () -> Unit = {
+        if (libraryView == LibraryView.TRY) {
+            val ws = facts.workspace
+            val shortSide = LocalConfiguration.current.smallestScreenWidthDp
+            val sends = facts.watched.firstOrNull { it.set == editSet && !it.target.nothing }?.target ?: OutputTarget.NoOutput
+            val look = remember(control.look, ws.look, sends, GpColor.accent) {
+                ShownLook(control.look.over(ws.look.over(edited.shown.defaults.look)).over(ButtonLook.BUILT_IN), Color(ActionColors.of(sends).toInt()), GpColor.accent)
+            }
+            TryPane(
+                TryWhat(
+                    ws, edited.shown.defaults, control, facts.watched, control.isTouchpadStandIn,
+                    if (physical) inputs.flatMap { it.sources } else null, if (physical) mappings else emptyList(),
+                    facts.tapMs, editSet, control.size * shortSide,
+                ),
+                look, control.label.ifBlank { if (sends.nothing) "" else Describe.shortTarget(sends) },
+                Modifier.padding(horizontal = 8.dp), onStage = { tryStage = it },
+            )
+        } else {
+            val card = addTo?.let { to ->
+                val on = Bindings.targets(view, to).mapNotNullTo(HashSet()) { ActionUses.keyOf(it) }
+                PictureCard(to.analog, { allows(selectedAllowed, it) }, { ActionUses.keyOf(it) in on }, if (physical) null else control.id)
+            }
+            ActionPicture(
+                libraryView, card, facts.uses, combo,
+                onAdd = { ts -> addTo?.let { assignAll(it, ts) } },
+                onRemove = { t ->
+                    addTo?.let { to -> Bindings.targets(view, to).firstOrNull { ActionUses.keyOf(it) == ActionUses.keyOf(t) }?.let { remove(to, it) } }
+                },
+                onDrag = { t, at -> startDrag(Dragged.Target(t, null), at) },
+                Modifier.padding(horizontal = 8.dp),
+                dragging = (dragged as? Dragged.Target)?.takeIf { it.from == null }?.target,
+            )
+        }
+    }
     val chipCarried = (dragged as? Dragged.Target)?.let { it.from != null || it.sensFrom != null } == true
     // Read through derived state, so a moving finger doesn't recompose the panes every frame.
     val overLibrary by remember { derivedStateOf { (dragged as? Dragged.Target)?.let { it.from != null || it.sensFrom != null } == true && libraryBounds.contains(dragPos) } }
@@ -2116,49 +2252,54 @@ internal fun ControlMappingScreen(
             tab == LibraryTab.SENSITIVITY -> tabTargets(tab, extras) + namedTargets
             else -> tabTargets(tab, extras)
         }
-        val current = selected?.let { Bindings.targets(view, it) }.orEmpty()
+        val current = addTo?.let { Bindings.targets(view, it) }.orEmpty()
         Box(Modifier.fillMaxSize().onGloballyPositioned { c ->
             val b = c.boundsInRoot()
             if (b != libraryBounds) libraryBounds = b
         }) {
-            Column(Modifier.fillMaxSize().background(colors.surfaceContainerLow).imePadding().padding(top = 8.dp)) {
-                SettingsSearchField(
-                    query,
-                    { query = it },
-                    Modifier.padding(horizontal = 12.dp),
-                    placeholder = "Search, e.g. W, LT, wheel",
-                )
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            if (libraryView != LibraryView.LIST) Column(
+                Modifier.fillMaxSize().gpPanelGlass().padding(top = 6.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                libraryHead()
+                otherLibrary()
+            } else Column(Modifier.fillMaxSize().gpPanelGlass().imePadding().padding(top = 6.dp)) {
+                libraryHead()
+                Row(Modifier.padding(horizontal = 12.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    SettingsSearchField(query, { query = it }, Modifier.weight(1f), placeholder = "Search: W, LT, wheel")
                     FilterChip(
                         selected = false,
                         enabled = selected != null,
                         onClick = { capturing = true },
-                        label = { Text("⌨ Press a key") },
+                        leadingIcon = { GpIcon(GpIcons.Keyboard) },
+                        label = { Text("Press a key") },
                     )
-                    if (q.isEmpty()) {
-                        for (t in tabs) FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) })
-                    }
                 }
-                if (presetsTab) PresetLegend(Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-                Text(
-                    when {
-                        presetsTab -> "Tap to add or replace · long-press to drag onto a card"
-                        selected == null -> "Long-press a target to drag it onto an action."
-                        else -> "Tap to add to " + actionTitle(control, selected) + " · long-press to drag"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+                val tabScroll = rememberScrollState()
+                if (q.isEmpty()) Row(
+                    Modifier.moreFade(tabScroll).horizontalScroll(tabScroll).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    for (t in tabs) FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t.label) })
+                }
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                ) {
+                    // Scrolls away with the list, which gets its line on a phone held sideways.
+                    if (presetsTab) PresetLegend(Modifier.padding(vertical = 2.dp))
+                    Text(
+                        when {
+                            presetsTab -> "Tap to add or replace · long-press to drag onto a card"
+                            selected == null -> "Long-press a target to drag it onto an action."
+                            else -> "Tap to add to " + actionTitle(control, addTo ?: selected) + " · long-press to drag"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
                     if (shownPresets.isEmpty() && shownTargets.isEmpty()) {
                         Text(
                             when {
@@ -2181,7 +2322,6 @@ internal fun ControlMappingScreen(
                                 // A chip or card preset goes onto the selected card: greyed where it doesn't fit.
                                 enabled = p.level == PresetLevel.BUTTON || presetFits(p, selected),
                                 mapped = p.stick?.let { presetMatches(view, inputs, it) } == true,
-                                preset = true,
                                 level = p.level,
                                 dragging = (dragged as? Dragged.Preset)?.preset == p ||
                                     (chip != null && (dragged as? Dragged.Target)?.let { it.preset == p } == true),
@@ -2201,13 +2341,14 @@ internal fun ControlMappingScreen(
                         }
                         for (t in shownTargets) {
                             LibraryChip(
-                                text = Describe.shortTarget(t),
+                                // On the Keyboard tab the mark already says that it is a key.
+                                text = Describe.shortTarget(t).let { if (q.isEmpty() && tab == LibraryTab.KEYBOARD) it.removePrefix("Key ") else it },
                                 enabled = selected != null && allows(selectedAllowed, t),
                                 mapped = t in current,
-                                preset = false,
+                                target = t,
                                 dragging = (dragged as? Dragged.Target)?.let { it.from == null && it.preset == null && it.target == t } == true,
                                 dragKey = t,
-                                onClick = { selected?.let { pick(it, t) } },
+                                onClick = { addTo?.let { pick(it, t) } },
                                 onDragStart = { at -> startDrag(Dragged.Target(t, null), at) },
                             )
                         }
@@ -2249,11 +2390,7 @@ internal fun ControlMappingScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            "🗑  🗑  🗑",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = if (overLibrary) colors.onErrorContainer else colors.outline,
-                        )
+                        GpIcon(GpIcons.Bin, size = 44.dp, tint = if (overLibrary) colors.onErrorContainer else colors.outline)
                         Text(
                             if (overLibrary) "Release to remove" else "Drop here to remove",
                             style = MaterialTheme.typography.titleSmall,
@@ -2272,7 +2409,7 @@ internal fun ControlMappingScreen(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     // A two-finger tap undoes, a three-finger tap redoes, as in edit mode.
-                    .fingerTaps(onTwo = { undoLast() }, onThree = { redoLast() })
+                    .fingerTaps(onTwo = { undoLast() }, onThree = { redoLast() }, skip = { libraryView == LibraryView.TRY && tryStage.contains(origin + it) })
                     .onGloballyPositioned { origin = it.positionInRoot() }
                     .pointerInput(Unit) {
                         // Once a source starts a drag, the finger is followed here, before the panes see it.
@@ -2343,10 +2480,18 @@ internal fun ControlMappingScreen(
                             }
                     }
                     val actionButtons: @Composable () -> Unit = {
-                            // Changed since the last step (one still being typed or dragged): Undo takes that back first.
-                            val unrecorded = remember(history, edited.shown) { !EditHistory.same(history.now, edited.shown) }
+                            // One Settings: a touch control's own page (its look and the settings its actions
+                            // share), else the shared settings (the touchpad's: the workspace's).
+                            val shared = settings?.shared
+                            val ownSettings = onSettings != null && !control.isTouchpadStandIn && physicalInputs == null
+                            val openSettings: (() -> Unit)? = when {
+                                ownSettings -> onSettings
+                                shared != null -> ({ sharedOpen = true })
+                                else -> onSettings
+                            }
+                            if (openSettings != null) BarButton(GpIcons.Gear, "Settings", openSettings)
                             Box {
-                                TextButton(onClick = { sortMenu = true }, contentPadding = compact) { Text("Sort ▾") }
+                                BarButton(GpIcons.Sort, "Sort") { sortMenu = true }
                                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                                     DropdownMenuItem(
                                         text = { Text("Default") },
@@ -2376,14 +2521,14 @@ internal fun ControlMappingScreen(
                             val bulk = bulkInputs()
                             if (bulk.any { Bindings.targets(parentView, it).isNotEmpty() && Bindings.targets(view, it).isNotEmpty() }) {
                                 var asking by remember { mutableStateOf(false) }
-                                TextButton(onClick = { asking = true }, contentPadding = compact) { Text("↺ Reset all") }
+                                BarButton(GpIcons.Reset, "Reset all") { asking = true }
                                 if (asking) ConfirmResetAll(
                                     "Every action follows $parentName again; what it maps here goes.",
                                     { asking = false },
                                 ) { asking = false; followAll() }
                             }
                             if (bulk.any { (Bindings.targets(view, it).ifEmpty { Bindings.targets(parentView, it) }).any { t -> t != OutputTarget.NoOutput } }) {
-                                TextButton(onClick = { clearAll() }, contentPadding = compact) { Text("✕ Clear all") }
+                                BarButton(GpIcons.Close, "Clear all") { clearAll() }
                             }
                             // The whole control as a button preset (its mappings in the edited layer, its settings).
                             if (bulk.any { Bindings.targets(view, it).any { t -> t != OutputTarget.NoOutput } }) {
@@ -2404,57 +2549,53 @@ internal fun ControlMappingScreen(
                                     }
                                 }, contentPadding = compact) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("+")
+                                        GpIcon(GpIcons.Plus, size = 12.dp)
                                         PresetIcon(PresetLevel.BUTTON, colors.primary)
                                         Text("Preset")
                                     }
                                 }
                             }
-                            // One Settings: a touch control's own page (its look and the settings its actions
-                            // share), else the shared settings (the touchpad's: the workspace's).
-                            val shared = settings?.shared
-                            val ownSettings = onSettings != null && !control.isTouchpadStandIn && physicalInputs == null
-                            val openSettings: (() -> Unit)? = when {
-                                ownSettings -> onSettings
-                                shared != null -> ({ sharedOpen = true })
-                                else -> onSettings
-                            }
-                            if (openSettings != null) TextButton(onClick = openSettings, contentPadding = compact) { Text("⚙ Settings") }
-                            TextButton(
-                                onClick = { undoLast() },
-                                enabled = history.undo.isNotEmpty() || unrecorded,
-                                contentPadding = compact
-                            ) { Text("↶ Undo") }
-                            TextButton(
-                                onClick = { redoLast() },
-                                enabled = history.redo.isNotEmpty() && !unrecorded,
-                                contentPadding = compact
-                            ) { Text("↷ Redo") }
+                    }
+                    // Outside the scrolling row: Undo is never a scroll away.
+                    val undoButtons: @Composable () -> Unit = {
+                            // Changed since the last step (one still being typed or dragged): Undo takes that back first.
+                            val unrecorded = remember(history, edited.shown) { !EditHistory.same(history.now, edited.shown) }
+                            BarIcon(GpIcons.Undo, "Undo", history.undo.isNotEmpty() || unrecorded) { undoLast() }
+                            BarIcon(GpIcons.Redo, "Redo", history.redo.isNotEmpty() && !unrecorded) { redoLast() }
                     }
                     val doneButton: @Composable () -> Unit = {
                             FilledTonalButton(onClick = onClose, contentPadding = compact) { Text("Done") }
                     }
-                    val barRow = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+                    val barScroll = rememberScrollState()
+                    val barFade = Modifier.moreFade(barScroll).horizontalScroll(barScroll)
                     // The bar sits on its own background, divided from the editor under it.
-                    Column(Modifier.fillMaxWidth().background(colors.surfaceContainer)) {
+                    Column(Modifier.fillMaxWidth().gpBar()) {
                         if (portrait) {
                             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { titleBar() }
                                 doneButton()
                             }
-                            Row(barRow, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                layerChips(); actionButtons()
+                            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    Modifier.weight(1f).then(barFade).padding(start = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    layerChips(); actionButtons()
+                                }
+                                undoButtons()
                             }
                         } else {
                             Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Row(
-                                    Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 16.dp, top = 2.dp, bottom = 2.dp),
+                                    Modifier.weight(1f).then(barFade).padding(start = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     titleBar(); layerChips(); actionButtons()
                                 }
+                                undoButtons()
+                                Spacer(Modifier.width(4.dp))
                                 doneButton()
                             }
                     }
@@ -2503,17 +2644,19 @@ internal fun ControlMappingScreen(
                                 (dragPos.y - origin.y).roundToInt() - 64.dp.roundToPx(),
                             )
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (removing) colors.errorContainer else colors.inverseSurface,
+                        shape = CHIP_SHAPE,
+                        color = if (removing) colors.errorContainer else GpColor.accentFill,
+                        contentColor = if (removing) colors.onErrorContainer else GpColor.accentText,
+                        border = BorderStroke(1.5.dp, if (removing) GpColor.error else GpColor.accent),
                         shadowElevation = 8.dp,
                     ) {
-                        Text(
-                            if (removing) "🗑 Remove " + label else label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (removing) colors.onErrorContainer else colors.inverseOnSurface,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        )
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                            when {
+                                removing -> GpIcon(GpIcons.Bin, size = 16.dp)
+                                d is Dragged.Target -> GpIcon(actionIcon(d.target), size = 16.dp)
+                            }
+                            Text(if (removing) "Remove $label" else label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -2570,7 +2713,7 @@ internal fun ControlMappingScreen(
                 listOfNotNull(mapped(Trigger.TAP, Trigger.LONG_PRESS), mapped(Trigger.DOUBLE_TAP))
             }
         ).mapNotNull { settings?.action?.invoke(it) } + areaGears(input)
-        if (content != null || timingContents.isNotEmpty()) ContextCard("⚙ " + actionTitle(control, input), onDismiss = { actionDialog = null }) {
+        if (content != null || timingContents.isNotEmpty()) ContextCard(actionTitle(control, input), onDismiss = { actionDialog = null }) {
             content?.invoke()
             for (c in timingContents) c()
         }
@@ -2640,6 +2783,8 @@ internal fun ControlMappingScreen(
         var granular by remember(chip) { mutableStateOf((chip.target as? OutputTarget.SetOrientation)?.granular == true) }
         // Calibrate's countdown and measuring time, applied with the rest.
         var calibrate by remember(chip) { mutableStateOf(chip.target as? OutputTarget.Calibrate) }
+        // A sequence's, typed text's, camera turn's or mouse stick's settings, applied with the rest.
+        var action by remember(chip) { mutableStateOf(chip.target.takeIf { hasActionOptions(it, zi) }) }
         // A button's touch card: a chip can move between its Touch, Area and Outside (Where); the Swipe
         // card's between its directions (Any, ↑ → ↓ ←), in its zone.
         val group = groupOf(input)
@@ -2670,9 +2815,12 @@ internal fun ControlMappingScreen(
             value = chipValue(chip.target, zi.sources.first(), Bindings.entry(view, ti, chip.target, chip.n), sensLevel().gyro),
             position = zi.sources.first() is InputSource.Finger,
             buttonHow = ti.sources.firstOrNull()?.let { chipButtonHow(it, chip.target) },
-            onApply = { tr, o, w, r, pd ->
+            cycleResetMs = ChipEdit.cycleReset(currentMappings, ti),
+            others = ChipSpread.others(view, ti, chip.target, chip.n),
+            onApply = { tr, o, w, r, pd, all ->
                 chipDialog = null
-                val target = (chip.target as? OutputTarget.SetOrientation)?.copy(granular = granular) ?: calibrate ?: chip.target
+                val target = (chip.target as? OutputTarget.SetOrientation)?.copy(granular = granular) ?: calibrate
+                    ?: action?.let(::settledAction)?.takeUnless(ChipEdit::needsSetup) ?: chip.target
                 val destInput = if (whereInputs.isEmpty()) zi else inputAt(w)
                 val dest = trig(destInput, if (tr in Bindings.triggersOf(destInput)) tr else Trigger.HOLD)
                 // Another trigger: it leaves this one's chips and joins that one's (keeping their order); one
@@ -2681,11 +2829,19 @@ internal fun ControlMappingScreen(
                 var k = -1
                 val at = es.indexOfFirst { it.target == chip.target && ++k == chip.n }
                 val now = Bindings.Entry(target, o, r, pd)
+                var next = if (dest == ti && at >= 0) Bindings.setEntries(currentMappings, ti, es.toMutableList().apply { set(at, now) })
+                else Bindings.removeEntry(currentMappings, ti, chip.target, chip.n).let { base ->
+                    Bindings.setEntries(base, dest, Bindings.entries(base, dest) + now)
+                }
+                // What its other axis, and the chips it takes turns with, share goes to them in the same step.
+                if (target is OutputTarget.MouseAxis && target.stick != (chip.target as OutputTarget.MouseAxis).stick) {
+                    next = ChipEdit.withStickSpeed(next, dest.sources.first(), target, target.stick)
+                }
+                if (o?.cycle == true) next = ChipEdit.withCycleReset(next, dest, o.cycleResetMs)
+                // Its combo's other keys take its When and How along.
+                if (all) next = ChipSpread.spread(next, ti, dest, o)
                 change(
-                    if (dest == ti && at >= 0) Bindings.setEntries(currentMappings, ti, es.toMutableList().apply { set(at, now) })
-                    else Bindings.removeEntry(currentMappings, ti, chip.target, chip.n).let { base ->
-                        Bindings.setEntries(base, dest, Bindings.entries(base, dest) + now)
-                    },
+                    next,
                     Describe.shortTarget(chip.target) + ": " + trigLabel(if (whereInputs.isEmpty()) input else inputAt(w), tr) +
                             if (o == null) "" else " with options",
                 )
@@ -2738,7 +2894,7 @@ internal fun ControlMappingScreen(
                             "must stay still for all of it. Pressing the button again while it counts or measures cancels.",
                     ) { v -> calibrate = c.copy(measureS = v.toInt()) }
                 } }
-            } else null,
+            } else action?.let { a -> { ActionOptions(a, sensLevel().gyro.gameCountsPer360, runtime) { action = it } } },
         )
     }
     val shared = settings?.shared
@@ -2766,6 +2922,18 @@ internal fun ControlMappingScreen(
                 assign(input, configured)
             },
             onCancel = { layerDraft = null },
+        )
+    }
+    actionDraft?.let { (input, t) ->
+        ActionDraftDialog(
+            start = t,
+            countsPer360 = sensLevel().gyro.gameCountsPer360,
+            runtime = runtime,
+            onOk = { configured ->
+                actionDraft = null
+                assign(input, configured)
+            },
+            onCancel = { actionDraft = null },
         )
     }
     setMenu?.let { st ->
@@ -2871,13 +3039,13 @@ internal fun ControlMappingScreen(
     }
     if (capturing) {
         Dialog(onDismissRequest = { capturing = false }) {
-            Surface(shape = RoundedCornerShape(20.dp), color = colors.surface, tonalElevation = 6.dp) {
+            Surface(Modifier.dialogPanel(), shape = GpShape.dialog, color = Color.Transparent) {
                 KeyCapturePanel(
                     runtime = runtime,
                     accepts = { t -> selected?.let { allows(allowedTargets(it), t) } == true },
                     onKeys = { ts ->
                         capturing = false
-                        selected?.let { assignAll(it, ts) }
+                        addTo?.let { assignAll(it, ts) }
                     },
                     onCancel = { capturing = false },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp).padding(16.dp),
@@ -2901,7 +3069,7 @@ private class ChipContext(
 
 /** A card's title-row buttons; a null one is not shown. */
 private class CardButtons(
-    /** The action's own settings, opened by a ⚙ before its title. */
+    /** The action's own settings, opened by a gear before its title. */
     val onGear: (() -> Unit)?,
     /** ✕: it maps nothing, overriding the level above. */
     val onClear: (() -> Unit)?,
@@ -2915,7 +3083,7 @@ private class CardButtons(
     /** The Buzz switch: every chip of the card ticks the phone as it presses (nothing of its own to buzz: none). */
     val buzz: Boolean?,
     val onBuzz: () -> Unit,
-    /** The ⠿ handle starts moving the card. */
+    /** The handle starts moving the card. */
     val onHandleDrag: (Offset) -> Unit,
 )
 
@@ -2935,6 +3103,8 @@ private fun ActionCard(
     /** When its triggers fire (a line under the chips); null = none. */
     timing: String?,
     hover: Boolean,
+    /** What is being dragged could be dropped on this card. */
+    armed: Boolean,
     blocked: Boolean,
     /** This card is being moved by its handle: it is raised and outlined where it will land. */
     lifted: Boolean,
@@ -2947,11 +3117,12 @@ private fun ActionCard(
     /** A gyro axis card's Sensitivity line under its chips; null = none. */
     sens: SensLine? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
     val selected = main.selected
     val row = main.row
     val empty = if (lines != null) lines.none { l -> l.row.any { it is RowItem.Chip } } else row.none { it is RowItem.Chip }
-    val nothing = row.isEmpty() && main.others.all { it.isEmpty() } && main.inherited.isEmpty()
+    // Nothing to show under the title: the card is one line, so more of them fit.
+    val nothing = if (lines != null) lines.isEmpty() else row.isEmpty() && main.others.all { it.isEmpty() } && main.inherited.isEmpty()
+    val oneLine = nothing && sens == null && timing == null && note == null
     Surface(
         onClick = main.onClick,
         modifier = modifier
@@ -2959,121 +3130,123 @@ private fun ActionCard(
             .alpha(
                 when {
                     blocked -> 0.45f
-                    empty && !selected && !hover -> 0.7f
                     else -> 1f
                 },
             )
+            .cardFrame(
+                when {
+                    hover -> CardLook.HOVER
+                    lifted -> CardLook.LIFTED
+                    armed -> CardLook.FITS
+                    selected -> CardLook.SELECTED
+                    empty -> CardLook.EMPTY
+                    else -> CardLook.MAPPED
+                },
+            )
             .onGloballyPositioned { onBounds(it.boundsInRoot()) },
-        shape = RoundedCornerShape(16.dp),
-        color = when {
-            hover -> colors.tertiaryContainer
-            lifted || selected -> colors.primaryContainer
-            else -> colors.surfaceContainerHigh
-        },
-        border = when {
-            hover -> BorderStroke(2.dp, colors.tertiary)
-            lifted -> BorderStroke(2.dp, colors.primary)
-            selected -> BorderStroke(1.dp, colors.primary)
-            else -> null
-        },
-        shadowElevation = if (lifted) 8.dp else 0.dp,
+        shape = CARD_SHAPE,
+        color = Color.Transparent,
+        contentColor = GpColor.text,
     ) {
         Column(
-            Modifier.animateContentSize().padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.animateContentSize().padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = if (oneLine) 2.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            ActionCardTitle(title, main, buttons, hover, lifted)
-            when {
-                lines != null -> CardLines(lines, ctx, hover)
-                nothing -> Text(
-                    if (hover) "Release to map" else "Drop here",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-                else -> ChipRow(main, ctx)
+            ActionCardTitle(
+                title, main, buttons, hover, lifted,
+                hint = when {
+                    !nothing -> null
+                    hover -> "Release to map"
+                    selected && !armed -> "Tap an output to add it"
+                    else -> "Drop here"
+                },
+            )
+            if (!oneLine) Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    nothing -> Unit
+                    lines != null -> CardLines(lines, ctx)
+                    else -> ChipRow(main, ctx)
+                }
+                if (sens != null) SensLineRow(sens, ctx)
+                if (timing != null) Text(timing, style = MaterialTheme.typography.bodySmall, color = GpColor.textDim)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = GpColor.error)
             }
-            if (sens != null) SensLineRow(sens, ctx)
-            if (timing != null) Text(timing, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = colors.error)
         }
     }
 }
 
-/** A switch pill in a card's title row ([label], filled while [on]): Inherit, Buzz. */
+/** A switch in a card's title row ([label], lit while [on]): Inherit, Buzz. */
 @Composable
-private fun CardPill(label: String, on: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .padding(start = 4.dp)
-            .height(28.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (on) colors.primary else Color.Transparent)
-            .border(1.dp, if (on) colors.primary else colors.outlineVariant, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (on) colors.onPrimary else colors.onSurfaceVariant,
-        )
+private fun CardPill(label: String, on: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
+    val ink = if (on) GpColor.accentText else GpColor.textDim
+    // Drawn lower than the finger gets.
+    Box(Modifier.heightIn(min = 40.dp).toggleable(on, role = Role.Switch) { onClick() }.padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .height(26.dp)
+                .clip(CHIP_SHAPE)
+                .background(if (on) GpColor.accentFill else GpColor.surface2)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            if (icon != null) GpIcon(icon, size = 14.dp, tint = ink)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = ink)
+        }
     }
 }
 
-/** A card's title row: ⚙, the title, Inherit, Buzz, save as preset, ✕ and ↺, the zone a drag lands in, and the ⠿ handle. */
+/** A card's title row: its settings, the title, what an empty card says ([hint]), Inherit, Buzz, save as preset, clear and reset, the zone a drag lands in, and the handle. */
 @Composable
-private fun ActionCardTitle(title: String, main: CardLine, buttons: CardButtons, hover: Boolean, lifted: Boolean) {
-    val colors = MaterialTheme.colorScheme
+private fun ActionCardTitle(title: String, main: CardLine, buttons: CardButtons, hover: Boolean, lifted: Boolean, hint: String?) {
     val handleCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val handleDrag by rememberUpdatedState(buttons.onHandleDrag)
     val buzz = buttons.buzz
     val landingZone = main.landingZone
     Row(verticalAlignment = Alignment.CenterVertically) {
-        buttons.onGear?.let { onGear ->
-            Box(
-                Modifier.padding(end = 6.dp).size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onGear),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("⚙", style = MaterialTheme.typography.titleMedium, color = colors.primary)
-            }
+        buttons.onGear?.let { IconTap(GpIcons.Gear, "Settings of $title", it, tint = GpColor.accent) }
+        Row(
+            Modifier.weight(1f).padding(start = if (buttons.onGear == null) 10.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GpTag(
+                title,
+                Modifier.weight(1f, fill = false),
+                when {
+                    main.selected || hover -> GpColor.accentText
+                    hint != null -> GpColor.textDim
+                    else -> GpColor.text
+                },
+            )
+            if (hint != null) Text(
+                hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hover) GpColor.accentText else GpColor.textOff,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = if (main.selected && !hover) colors.onPrimaryContainer else colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        buttons.inherit?.let { on -> CardPill("Inherit", on, buttons.onInherit) }
-        if (buzz != null) CardPill("Buzz", buzz, buttons.onBuzz)
+        buttons.inherit?.let { on -> CardPill("Inherit", on, onClick = buttons.onInherit) }
+        if (buzz != null) CardPill("Buzz", buzz, GpIcons.Buzz, buttons.onBuzz)
         buttons.onSavePreset?.let { onSavePreset ->
             Row(
-                Modifier.height(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onSavePreset).padding(horizontal = 6.dp),
+                Modifier.height(36.dp).clip(CHIP_SHAPE).clickable(onClickLabel = "Save as card preset", onClick = onSavePreset).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text("+", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
-                PresetIcon(PresetLevel.CARD, colors.onSurfaceVariant)
+                GpIcon(GpIcons.Plus, size = 12.dp, tint = GpColor.textDim)
+                PresetIcon(PresetLevel.CARD, GpColor.textDim)
             }
         }
-        for ((label, action) in listOf("✕" to buttons.onClear, "↺" to buttons.onFollow)) if (action != null) {
-            Box(
-                Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = action),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, style = MaterialTheme.typography.titleMedium, color = colors.onSurfaceVariant)
-            }
-        }
+        buttons.onClear?.let { IconTap(GpIcons.Close, "Map nothing", it) }
+        buttons.onFollow?.let { IconTap(GpIcons.Reset, "Follow the level above again", it) }
         if (landingZone >= 0) {
             Text(
                 if (main.stickOuter) (if (landingZone == 0) "→ Regular" else "→ Outer")
                 else "→ Zone " + (landingZone + 1) + if (landingZone >= main.others.size) " (new)" else "",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.tertiary,
+                color = GpColor.accent,
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
         }
@@ -3083,45 +3256,31 @@ private fun ActionCardTitle(title: String, main: CardLine, buttons: CardButtons,
                 .dragSource("handle", handleCoords, longPress = false) { handleDrag(it) },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                "⠿",
-                color = if (lifted) colors.primary else colors.onSurfaceVariant,
-                style = MaterialTheme.typography.titleLarge,
-            )
+            GpIcon(GpIcons.Grip, tint = if (lifted) GpColor.accent else GpColor.edge, label = "Move $title")
         }
     }
 }
 
-/** A card's labelled lines (the Swipe card's directions), each with its label, ⚙ and chip row. */
+/** A card's labelled lines (the Swipe card's directions), each with its label, gear and chip row. */
 @Composable
-private fun CardLines(lines: List<CardLine>, ctx: ChipContext, hover: Boolean) {
+private fun CardLines(lines: List<CardLine>, ctx: ChipContext) {
     val colors = MaterialTheme.colorScheme
-    if (lines.isEmpty()) Text(
-        if (hover) "Release to map" else "Drop here",
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.onSurfaceVariant,
-    )
     for (ln in lines) key(ln.key) {
         Column(
             Modifier.onGloballyPositioned { ln.onBounds(it.boundsInRoot()) },
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(
-                Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = ln.onClick).padding(horizontal = 2.dp),
+                Modifier.clip(CHIP_SHAPE).clickable(onClick = ln.onClick).padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ln.onGear?.let { g ->
-                    Box(
-                        Modifier.padding(end = 4.dp).size(28.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = g),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("⚙", style = MaterialTheme.typography.titleSmall, color = colors.primary)
-                    }
+                    IconTap(GpIcons.Gear, "Settings of ${ln.label}", g, tint = GpColor.accent)
                 }
                 if (ln.label.isEmpty()) Text(
                     "New",
                     style = MaterialTheme.typography.labelLarge,
-                    color = colors.tertiary,
+                    color = colors.primary,
                 ) else DirectionLabel(
                     ln.label,
                     color = if (ln.selected) colors.primary else colors.onSurfaceVariant,
@@ -3132,7 +3291,7 @@ private fun CardLines(lines: List<CardLine>, ctx: ChipContext, hover: Boolean) {
                     "  → Zone " + (ln.landingZone + 1) + if (ln.landingZone >= ln.others.size) " (new)" else "",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = colors.tertiary,
+                    color = colors.primary,
                 )
             }
             if (ln.row.isEmpty() && ln.inherited.isEmpty()) Text(
@@ -3192,7 +3351,7 @@ private fun SensLineRow(line: SensLine, ctx: ChipContext) {
         Text(
             "Sensitivity",
             style = MaterialTheme.typography.labelLarge,
-            color = if (line.landing) colors.tertiary else colors.onSurfaceVariant,
+            color = if (line.landing) colors.primary else colors.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
         if (line.own == null && line.faded == null && !line.landing) {
@@ -3207,33 +3366,23 @@ private fun SensLineRow(line: SensLine, ctx: ChipContext) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))
+                .clip(GpShape.chip)
+                .background(GpColor.bg)
+                .border(GpDim.hairline, GpColor.hairline, GpShape.chip)
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when {
                 // A dropped chip takes the line's one place: shown where it lands.
-                line.landing -> Box(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(colors.tertiary.copy(alpha = 0.18f))
-                        .border(2.dp, colors.tertiary, RoundedCornerShape(8.dp))
-                        .heightIn(min = 32.dp)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(landingLabel ?: "", style = MaterialTheme.typography.labelLarge, color = colors.tertiary, maxLines = 1)
-                }
+                line.landing -> LandingChip(landingLabel ?: "")
 
                 line.own != null -> Row(
                     Modifier
                         .dragSource("sens", ownCoords) { at -> line.onDrag(at) }
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CHIP_SHAPE)
                         .clickable(onClick = line.onClick)
-                        .background(if (setId == MappingSet.BASE) colors.secondaryContainer else setColor(setId).copy(alpha = 0.35f))
+                        .chipBody(if (setId == MappingSet.BASE) null else setColor(setId))
                         .heightIn(min = 32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3250,9 +3399,9 @@ private fun SensLineRow(line: SensLine, ctx: ChipContext) {
                 else -> Row(
                     Modifier
                         .alpha(0.5f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CHIP_SHAPE)
                         .clickable(onClick = line.onClick)
-                        .border(1.dp, colors.outline, RoundedCornerShape(8.dp))
+                        .border(1.dp, colors.outline, CHIP_SHAPE)
                         .heightIn(min = 32.dp)
                         .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -3295,7 +3444,7 @@ private class CardLine(
     val onInheritedDrag: (Faded, Offset) -> Unit,
     val onInheritedClick: (Faded) -> Unit,
     val onClick: () -> Unit,
-    /** The line's own settings (a Move card's X and Y), opened by a ⚙ before its label; null = none. */
+    /** The line's own settings (a Move card's X and Y), opened by a gear before its label; null = none. */
     val onGear: (() -> Unit)? = null,
     /** A stick direction: its one separator starts its outer zone, labelled Outer. */
     val stickOuter: Boolean = false,
@@ -3321,10 +3470,10 @@ private fun ChipRow(line: CardLine, ctx: ChipContext) {
         Modifier
             .fillMaxWidth()
             .onGloballyPositioned { line.onRowBounds(it.boundsInRoot()) }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(GpShape.chip)
             // Plain inside, whatever the card's highlight, so the chips stay easy to read.
-            .background(colors.surface)
-            .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))
+            .background(GpColor.bg)
+            .border(GpDim.hairline, GpColor.hairline, GpShape.chip)
             .drawWithContent {
                 drawContent()
                 val w = ROW_SHADE_DP.dp.toPx()
@@ -3353,7 +3502,7 @@ private fun ChipRow(line: CardLine, ctx: ChipContext) {
                 Row(
                     Modifier
                         .alpha(0.5f)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CHIP_SHAPE)
                         .background(colors.surfaceVariant)
                         .clickable { onOther(n) }
                         .heightIn(min = 32.dp)
@@ -3383,9 +3532,9 @@ private fun ChipRow(line: CardLine, ctx: ChipContext) {
                 Modifier
                     .dragSource("p" to f, coords) { inheritedDrag(f, it) }
                     .alpha(0.5f)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(CHIP_SHAPE)
                     .clickable { inheritedClick(f) }
-                    .border(1.dp, colors.outline, RoundedCornerShape(8.dp))
+                    .border(1.dp, colors.outline, CHIP_SHAPE)
                     .heightIn(min = 32.dp)
                     .padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -3414,22 +3563,23 @@ private fun ChipRow(line: CardLine, ctx: ChipContext) {
                     Modifier
                         .onGloballyPositioned { line.onItemBounds(item, Rect(it.positionInRoot(), it.size.toSize())) }
                         .dragSource(item, chipCoords) { chipDrag(item, it) }
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(CHIP_SHAPE)
                         .clickable { chipClick(item) }
-                        .background(
-                            if (setId == MappingSet.BASE) colors.secondaryContainer else setColor(setId).copy(alpha = 0.35f),
-                        )
+                        .chipBody(if (setId == MappingSet.BASE) null else setColor(setId))
                         .heightIn(min = 32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (setId != MappingSet.BASE) SetNumber(setId, Modifier.padding(start = 6.dp))
+                    Spacer(Modifier.width(if (setId == MappingSet.BASE) 9.dp else 6.dp))
                     Text(
-                        chipText(line.badge(item.trigger, item.where), t, line.optionsOf(item), line.rangeOf(item)),
+                        chipText(line.badge(item.trigger, item.where), t, line.optionsOf(item), line.rangeOf(item), marks = false),
                         style = MaterialTheme.typography.labelLarge,
                         color = fg,
                         maxLines = 1,
-                        modifier = Modifier.padding(start = if (setId == MappingSet.BASE) 10.dp else 6.dp, end = 10.dp),
+                        modifier = Modifier.padding(start = 6.dp, end = 5.dp),
                     )
+                    ChipMarks(line.optionsOf(item), fg)
+                    Spacer(Modifier.width(5.dp))
                 }
             }
 
@@ -3466,17 +3616,7 @@ private fun ChipRow(line: CardLine, ctx: ChipContext) {
 
             RowItem.Landing -> key(item) {
                 if (landingLabel != null) {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.tertiary.copy(alpha = 0.18f))
-                            .border(2.dp, colors.tertiary, RoundedCornerShape(8.dp))
-                            .heightIn(min = 32.dp)
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(landingLabel, style = MaterialTheme.typography.labelLarge, color = colors.tertiary, maxLines = 1)
-                    }
+                    LandingChip(landingLabel)
                 } else {
                     ZoneDivider(0, end = false, addZone = false, landing = true) {}
                 }
@@ -3506,11 +3646,11 @@ private fun ZoneDivider(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val c = if (landing) colors.tertiary else colors.primary
+    val c = colors.primary
     Row(
         modifier
-            .clip(RoundedCornerShape(8.dp))
-            .then(if (landing) Modifier.background(colors.tertiary.copy(alpha = 0.18f)) else Modifier.clickable(onClick = onClick))
+            .clip(CHIP_SHAPE)
+            .then(if (landing) Modifier.background(colors.primary.copy(alpha = 0.18f)) else Modifier.clickable(onClick = onClick))
             .heightIn(min = 32.dp)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3523,7 +3663,7 @@ private fun ZoneDivider(
                 modifier = Modifier.padding(end = 4.dp),
             )
         }
-        Box(Modifier.width(if (landing) 4.dp else 3.dp).height(28.dp).clip(RoundedCornerShape(2.dp)).background(c))
+        Box(Modifier.width(if (landing) 4.dp else 3.dp).height(28.dp).background(c))
         if (end && addZone) {
             Text("+", style = MaterialTheme.typography.labelLarge, color = c, modifier = Modifier.padding(start = 4.dp))
         }
@@ -3533,19 +3673,20 @@ private fun ZoneDivider(
 /** How wide the shadow at a mapping row's scrollable end is. */
 private const val ROW_SHADE_DP = 20
 
-/** A mapping set's number in a circle of its colour. */
 /** A mapping set's colour (sets have no colour of their own: picked from a palette by id). */
 internal fun setColor(id: Int): Color = SET_COLORS[(id - 1).mod(SET_COLORS.size)]
 
 private val SET_COLORS = listOf(
-    Color(0xFF42A5F5), Color(0xFFFFA726), Color(0xFF66BB6A), Color(0xFFAB47BC), Color(0xFFEF5350),
-    Color(0xFF26C6DA), Color(0xFFD4E157), Color(0xFFEC407A), Color(0xFF8D6E63),
+    Color(0xFF6CB2F0), Color(0xFFEBA84F), Color(0xFF79C982), Color(0xFFB98CE3), Color(0xFFEE7873),
+    Color(0xFF55CBD8), Color(0xFFCBD867), Color(0xFFEB82AC), Color(0xFFB4978A),
 )
 
+/** A mapping set's number in a small cut box of its colour. */
 @Composable
 private fun SetNumber(id: Int, modifier: Modifier = Modifier) {
-    Box(modifier.size(18.dp).background(setColor(id), CircleShape), contentAlignment = Alignment.Center) {
-        Text(id.toString(), style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold)
+    val c = setColor(id)
+    Box(modifier.size(18.dp).paneBox(c.copy(alpha = 0.22f), Color.Transparent, 5.dp), contentAlignment = Alignment.Center) {
+        Text(id.toString(), style = MaterialTheme.typography.labelSmall.copy(fontFamily = GP_MONO, letterSpacing = 0.sp), color = c, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -3553,21 +3694,19 @@ private fun SetNumber(id: Int, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SetChip(label: String, id: Int, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val line = if (id == MappingSet.BASE) GpColor.accent else setColor(id)
     Row(
         Modifier
             .padding(horizontal = 2.dp)
-            .clip(shape)
-            .background(if (selected) colors.secondaryContainer else colors.surface)
-            .border(1.dp, if (selected) colors.secondary else colors.outlineVariant, shape)
+            .clip(CHIP_SHAPE)
+            .background(if (selected) lerp(GpColor.surface2, line, 0.24f) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .heightIn(min = 32.dp)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (id != MappingSet.BASE) SetNumber(id, Modifier.padding(end = 6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) GpColor.text else GpColor.textDim, maxLines = 1)
     }
 }
 
@@ -3577,7 +3716,6 @@ private fun LibraryChip(
     text: String,
     enabled: Boolean,
     mapped: Boolean,
-    preset: Boolean,
     /** Being dragged: highlighted. */
     dragging: Boolean,
     dragKey: Any,
@@ -3585,42 +3723,34 @@ private fun LibraryChip(
     onDragStart: (Offset) -> Unit,
     /** A preset's level, shown by its icon before the text; null = none (a target). */
     level: PresetLevel? = null,
+    /** What it maps, for its mark; null = a preset. */
+    target: OutputTarget? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val start by rememberUpdatedState(onDragStart)
-    val (bg, fg) = when {
-        dragging -> colors.primary to colors.onPrimary
-        mapped -> colors.primaryContainer to colors.onPrimaryContainer
-        preset -> colors.tertiaryContainer to colors.onTertiaryContainer
-        else -> colors.surfaceContainerHighest to colors.onSurface
-    }
-    Box(
+    val lit = dragging || mapped
+    val ink = if (lit) GpColor.accentText else GpColor.text
+    val mark = if (lit) GpColor.accent else GpColor.textDim
+    Row(
         Modifier
             .alpha(if (enabled || dragging) 1f else 0.38f)
             .dragSource(dragKey, coords) { start(it) }
-            .shadow(if (dragging) 6.dp else 0.dp, RoundedCornerShape(10.dp))
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg)
+            .gpGlass(CHIP_SHAPE, lit)
+            .clip(CHIP_SHAPE)
             .clickable(enabled = enabled, onClick = onClick)
+            .semantics { if (mapped) stateDescription = "Mapped" }
             .heightIn(min = 36.dp)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (level != null) PresetIcon(level, fg)
-            Text(
-                if (mapped) "✓ " + text else text,
-                style = MaterialTheme.typography.labelLarge,
-                color = fg,
-                maxLines = 1,
-            )
-        }
+        if (level != null) PresetIcon(level, mark, Modifier.size(14.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
     }
 }
 
 /**
- * A preset level's icon: a chip (a small pill), a card (a card holding a pill), a whole button (a
+ * A preset level's icon: a chip (a small box), a card (a panel holding a chip), a whole button (a
  * round button with a card in it).
  */
 @Composable
@@ -3628,22 +3758,14 @@ internal fun PresetIcon(level: PresetLevel, color: Color, modifier: Modifier = M
     Canvas(modifier.size(16.dp)) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.11f)
-        fun pill(x: Float, y: Float, pw: Float, ph: Float, fill: Boolean) {
-            val r = CornerRadius(ph / 2f, ph / 2f)
-            if (fill) drawRoundRect(color, Offset(x, y), Size(pw, ph), r)
-            else drawRoundRect(color, Offset(x, y), Size(pw, ph), r, style = stroke)
-        }
+        val stroke = Stroke(width = w * 0.09f)
+        fun box(x: Float, y: Float, bw: Float, bh: Float) = drawRect(color, Offset(w * x, h * y), Size(w * bw, h * bh))
+        fun frame(x: Float, y: Float, bw: Float, bh: Float) =
+            drawPath(panePath(Offset(w * x, h * y), Size(w * bw, h * bh), w * 0.16f), color, style = stroke)
         when (level) {
-            PresetLevel.CHIP -> pill(w * 0.08f, h * 0.3f, w * 0.84f, h * 0.4f, fill = true)
-            PresetLevel.CARD -> {
-                drawRoundRect(color, Offset(w * 0.06f, h * 0.14f), Size(w * 0.88f, h * 0.72f), CornerRadius(w * 0.14f), style = stroke)
-                pill(w * 0.24f, h * 0.4f, w * 0.52f, h * 0.2f, fill = true)
-            }
-            PresetLevel.BUTTON -> {
-                drawCircle(color, radius = w * 0.44f, style = stroke)
-                drawRoundRect(color, Offset(w * 0.3f, h * 0.36f), Size(w * 0.4f, h * 0.28f), CornerRadius(w * 0.06f))
-            }
+            PresetLevel.CHIP -> { frame(0.08f, 0.27f, 0.84f, 0.46f); box(0.3f, 0.45f, 0.4f, 0.1f) }
+            PresetLevel.CARD -> { frame(0.06f, 0.12f, 0.88f, 0.76f); box(0.24f, 0.29f, 0.3f, 0.08f); box(0.24f, 0.5f, 0.52f, 0.2f) }
+            PresetLevel.BUTTON -> { drawCircle(color, radius = w * 0.44f, style = stroke); box(0.3f, 0.36f, 0.4f, 0.28f) }
         }
     }
 }
@@ -3770,7 +3892,6 @@ private fun SplitHandle(landscape: Boolean, onMove: (Float) -> Unit, onEnd: () -
     val end by rememberUpdatedState(onEnd)
     Box(
         (if (landscape) Modifier.fillMaxHeight().width(20.dp) else Modifier.fillMaxWidth().height(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
             .pointerInput(landscape) {
                 detectDragGestures(onDragEnd = { end() }, onDragCancel = { end() }) { change, amount ->
                     change.consume()
@@ -3781,9 +3902,8 @@ private fun SplitHandle(landscape: Boolean, onMove: (Float) -> Unit, onEnd: () -
     ) {
         Box(
             Modifier
-                .size(if (landscape) 4.dp else 40.dp, if (landscape) 40.dp else 4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(MaterialTheme.colorScheme.outline),
+                .size(if (landscape) 2.dp else 40.dp, if (landscape) 40.dp else 2.dp)
+                .background(GpColor.edge),
         )
     }
 }
@@ -3901,7 +4021,7 @@ private fun chipRange(target: OutputTarget, current: AxisRange?, g: GyroSettings
 
 /**
  * The workspace's named sensitivities ([NamedSens]) in the library's Sensitivity tab: add a gyro
- * or touch one, rename (✎) or delete (✕) each. Their chips are in the list above, to map onto sliders.
+ * or touch one, rename (the pencil) or delete (the bin) each. Their chips are in the list above, to map onto sliders.
  */
 @Composable
 private fun NamedSensManager(
@@ -3913,7 +4033,7 @@ private fun NamedSensManager(
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-            "Your sensitivities: map one onto a slider to set it, and pick it in a sensitivity's ⚙ (\"follows\") to use it. " +
+            "Your sensitivities: map one onto a slider to set it, and pick it in a sensitivity's settings (\"follows\") to use it. " +
                 "Deleting one leaves what followed it at the value it gave.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
@@ -3929,8 +4049,8 @@ private fun NamedSensManager(
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(onClick = { onRename(ns) }) { Text("✎") }
-                TextButton(onClick = { onDelete(ns) }) { Text("✕") }
+                IconTap(GpIcons.Pencil, "Rename " + ns.name, { onRename(ns) }, box = GpDim.touch)
+                IconTap(GpIcons.Bin, "Delete " + ns.name, { onDelete(ns) }, box = GpDim.touch)
             }
         }
     }

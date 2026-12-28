@@ -21,6 +21,8 @@ One input can press several outputs, and several inputs can press one output. Th
 | Gyro axis | `Gyro(axis, id)` | Yaw, pitch or roll in °/s. Each card's ⚙ has a **Space** (Local, World, Player for yaw), following the workspace's Gyro space unless set; the title names it ("Local pitch", "World yaw", "Player yaw"). A Sensitivity chip dragged over the card shows its **Sensitivity** line: dropped there, the axis follows that sensitivity (tap the chip there for its Scale or Remove); see [Gyro math](phone-gyro-math.md). See [Gyro math](phone-gyro-math.md). |
 | Tilt | `Tilt(X/Y, half, id)` | −1..1, full at the tilt range. Sideways is the phone's turn about the axis through its screen, like a steering wheel, at any hold, even lying flat on a lap ([Gyro sensors](phone-gyro-sensors.md)). |
 | Shake | `Shake(id)` | A short press. |
+| Action wheel slot | `WheelSlot(id, slot)` | One slot of a touch button's [action wheel](#action-wheel-and-dial): 0 at the top, then clockwise, −1 the middle one. A short press as the finger lets go on it, or held while it points there. |
+| Dial step | `Spin(id, CLOCKWISE/COUNTER)` | One step of a touch button that is a [dial](#action-wheel-and-dial): a short press each. |
 | Where the finger is | `Finger(id, axis)` | On a touch button (`id`) or the workspace touchpad (`""`, its first finger): **Position X** (0 at the left edge to 1 at the right), **Position Y** (0 at the bottom to 1 at the top); on round buttons also **Position distance** (centre 0 to rim 1) and **Position angle** (a dial: 0 at the top, clockwise, 1 once around, jumping back to 0 there). The first finger on it counts; slid off the button it stays at the nearest edge. Active from touch-down to lift. Its ⚙ (`FingerAxisSettings`, a button's `TouchControl.fingers`, the touchpad's `Workspace.padFingers`): **Live** (follows the finger) or **Locked** (where the finger landed, until the lift), and **Deadzones**, one slider with two handles: 0 up to the first, full from the second, even between. The engine measures it from the pad area and the button's placement (`MappingEngine.setPadArea`, `fingerTrack`). |
 
 `id` on gyro, tilt and shake is `""` for the workspace's (always) or a touch button's (only while it is held, taking that input over).
@@ -33,8 +35,11 @@ One input can press several outputs, and several inputs can press one output. Th
 | Game pad axis | `PadAxis(axis, scale)` | LX, LY, RX, RY, LT, RT. A digital input gives ±scale; −1 inverts. |
 | Key | `Key(usage, mode)` | HID usage. `mode` Hold / Toggle / Next key only is from before options; old ones are turned into Toggle mappings on load (`ToggleUpgrade`). Media keys and the volume keys are HID usages too. |
 | Mouse button | `Mouse(button)` | Left, right, middle, back, forward. |
-| Mouse motion | `MouseAxis(motion, scale)` | Move X, Move Y, Scroll, Scroll sideways. Follows a motion input (touch travel, gyro, mouse); scrolling is natural (the page follows the finger), −1 reverses. |
-| Wheel step | `Wheel(step)` | One notch up (+1) or down (−1) per press. |
+| Mouse motion | `MouseAxis(motion, scale)` | Move X, Move Y, Scroll, Scroll sideways. Follows a motion input (touch travel, gyro, mouse); scrolling is natural (the page follows the finger), −1 reverses. On a stick axis or Tilt it is a speed instead: see [Sticks that move the mouse](#sticks-that-move-the-mouse). |
+| Wheel step | `Wheel(step)`, `SideWheel(step)` (saved as `side_wheel`) | One notch up (+1) or down (−1), or right (+1) or left (−1), per press. |
+| Turn | `Turn(degrees, way, overMs)` (saved as `turn`) | Turns the camera an exact angle: see [Macros](#macros). |
+| Sequence | `Sequence(steps, stopOnLetGo, name)` (saved as `sequence`) | One press plays a list of steps once: see [Macros](#macros). |
+| Type text | `TypeText(text, enter)` (saved as `type_text`) | One press types a text: see [Macros](#macros). |
 | Ratchet | `GyroPause`, `GyroPauseAxis(axis)` | See [Gyro math](phone-gyro-math.md). `GyroHold` from old files works as a ratchet. |
 | Toggle gyro | `GyroToggle` | Swaps the gyro's ratchet mode until the workspace changes. |
 | Switch apps | `SwitchApps` | From a surface's Move X: Alt held while the fingers stay down, Tab or Shift+Tab per 80 dp of travel. |
@@ -61,9 +66,30 @@ The editor's target picker (`ui/BindingEditor.kt`) groups these and has a search
 
 **Key names follow the PC.** A key output is a key position (a HID usage), and the PC turns it into a character with its own keyboard layout. So the PC companion sends what each character key types on its current layout (KEY_LABELS, see protocol.md), and the phone names keys by that (`HidUsage.label`): on an Italian layout the key above Enter shows as "Ù" and the one left of 1 as "\". The last PC's names are kept while none is connected; before any PC has sent them, keys show their US names. Changing the PC's layout renames keys; mappings keep their key positions.
 
+### Sticks that move the mouse
+
+A **Mouse move X/Y** or **Scroll** output on a stick's X or Y axis (touch or physical) or on Tilt keeps moving while the axis is off its rest, as fast as it is pushed (`StickSpeed`, `engine/StickMouse.kt`). The quickest way there: the stick presets **Mouse** and **Scroll**. Tap the chip for its settings: the speed at full push (degrees a second once the workspace's game is set, else mouse counts a second; notches a second for scrolling), the **curve** (Linear, Soft, Aggressive) and **Reverse**. Speed and curve are written to both axes of the stick in the one Undo step, so diagonals stay straight; Reverse is the axis's own. Left alone it is 180° (or 1500 counts, or 12 notches) a second, linear.
+
+- The motion goes by time, not by how often something is sent: a first step at once, then every 4 ms, the parts of a count kept for the next step. It adds to the gyro and the touchpad.
+- The stick's own deadzone and tuning apply first; a physical stick without tuning has the default 10 % deadzone here, so it doesn't drift. A flick stick turns the camera its own way and these outputs do nothing on it.
+
+### Macros
+
+The library's **Macros** tab. All of them are played by the phone, so the PC and the game see plain keys, buttons and mouse motion. (Some games forbid macros: that is the player's call.)
+
+- **Turn** (`engine/CameraTurn.kt`): 0 to 360° left, right, up or down (tap the slider to type an exact angle), at once or evenly over up to 2 s. It needs the workspace's game (Gyro settings, Game): without it it does nothing and its settings say so. Turns add up, and the part of a count left over is kept, so four 90° turns end where they began.
+- **Sequence** (`engine/SequencePlayer.kt`, `ui/SequenceEditor.kt`): up to 32 steps, 30 s in all. **Tap** presses an output for its time, **Press** leaves it down until its **Release** (or the end), **Wait** does nothing for a while. Outputs: keys, mouse buttons, wheel notches, game pad buttons, turns (wheel notches and turns only as a Tap).
+  - Each press plays it **once**, however long it is held; it never loops, and pressing again while it plays does nothing. **Stop when let go** ends it as the button is let go.
+  - Whatever it holds is let go when it ends, is stopped, the layer or workspace changes, or the PC disconnects. A sequence on the very button that changes the layer keeps playing. A key that a button or another sequence holds too stays down until the last lets go.
+  - Every press shows on the PC for at least the shortest press time (40 ms), with as long a gap before the same key again or after a modifier is let go, so very short steps take a little longer than set.
+  - Editor: drag **≡** to reorder; tap a step's word (TAP, PRESS, RELEASE) to change it, its output to pick another, its time to type it. **Press a key** under a step takes a combo too (Ctrl + C becomes three steps). **● Record** writes down what you press on the phone's or the PC's keyboard, mouse or controller, with its timing (`SequenceRecorder`).
+- **Type text** (`TextTyping`): up to 100 characters, then **Enter** if set. Keys are found among the names the PC sent for its layout first, then on the US layout with Shift. Characters no key types are named in the settings and left out; on another layout than US, symbols that may come out differently are named too.
+
+An empty Sequence or Type text opens its settings when it is added, and is added with Add. Older GP versions leave out mappings with outputs they don't know and keep the rest.
+
 ## When, How and Where
 
-Each mapping chip opens its own settings (`ui/MappingChipDialog.kt`): **Where**, **When**, **How**, "Also ends on" and Advanced.
+Each mapping chip opens its own settings (`ui/MappingChipDialog.kt`): **Where**, **When**, **How**, "Also ends on" and Advanced. **Same for the N other chips here** (when the action has others that press plainly) gives them this chip's When, How and Advanced too, in one Undo step (`ChipSpread.kt`).
 
 **Where** (touch buttons and sticks): **Touch** (the press itself), **Inside**, **Outside**. Inside and Outside run the same gesture rules as a touch, with entering as the touch-down and leaving as the lift.
 
@@ -100,7 +126,7 @@ Inputs that offer triggers (`Triggers.supports`): physical keys, touch buttons, 
 
 **Range** (axis chips: game pad axes and triggers, Gyro sensitivity; `Mapping.range`, `AxisRange`): a slider with two handles setting what the input's 0 and full send, the output moving evenly between them while the input is active (a finger on the button, a held swipe direction, any other input off its rest; inactive it sends nothing, so a trigger at rest stays at 0). Dragging one handle past the other reverses it. A pad axis or trigger is in % (0–100 %); Gyro sensitivity in RWS when the workspace knows its game, else counts per degree, the slider up to the Slider cap ([Settings](phone-settings.md)). The chip shows its range ("RT 10–85 %", "Sens 4.00–6.00"). An input's own deadzones (finger ⚙, tilt deadzone and range, a controller's stick tuning) come first, the range after.
 
-**Advanced**: **Start delay**, **End delay**, **Hold time** (each up to 2000 ms; Hold time, the shortest the output lasts, starts at 80 ms and shows **Reset to 80 ms** once changed, so a quick tap stays down long enough for apps that check keys every few tens of ms, such as OBS hotkeys, which need a combo seen on two checks about 25-31 ms apart; set it lower or higher per mapping), and **Cycle**: the mappings of one input and set with Cycle on take turns, one per activation, in list order.
+**Advanced**: **Start delay**, **End delay**, **Hold time** (each up to 2000 ms; Hold time, the shortest the output lasts, starts at 80 ms and shows **Reset to 80 ms** once changed, so a quick tap stays down long enough for apps that check keys every few tens of ms, such as OBS hotkeys, which need a combo seen on two checks about 25-31 ms apart; set it lower or higher per mapping), and **Cycle**: the mappings of one input and set with Cycle on take turns, one per activation, in list order. **Starts over after** (off by default, up to 30 s; the slider shows once Cycle is on and counts for all of them) makes the first come next again after that long without a press.
 
 A mapping with options runs through its own `core/.../engine/Shaper.kt`, which works out the activations from the source's level and the clock, then applies How, delays and ends. Every press lasts at least the minimum pulse, so a snapshot always shows it.
 
@@ -149,7 +175,7 @@ Direction tracking (pies, samples, heading lock and "turn after", zones) is `cor
 
 `TouchControl` (`core/.../model/Profile.kt`): id, kind (`BUTTON`, `STICK`, `DISPLAY`, and `FULLSCREEN` for the old nav corners), label, centre and size (fraction of the pad's shorter side, 0.06..3), circle or rectangle (with an aspect), a separate portrait placement, and:
 
-- **Sticks**: deadzone (share of the radius that counts as centred) and **zones**: "4, diagonals press two" (each half on its own), 4 zones, or 8 zones (a diagonal fires its own mapping, or both neighbours when it has none). Stick presets in the editor: Left stick, Right stick, WASD, Arrow keys, D-pad, None.
+- **Sticks**: deadzone (share of the radius that counts as centred) and **zones**: "4, diagonals press two" (each half on its own), 4 zones, or 8 zones (a diagonal fires its own mapping, or both neighbours when it has none). Stick presets in the editor: Left stick, Right stick, WASD, Arrow keys, D-pad, Mouse, Scroll ([sticks that move the mouse](#sticks-that-move-the-mouse)), None.
 - **Stick directions' outer zone** (touch sticks and controller sticks): each direction card (Left, Right, Up, Down, and a touch stick's diagonals) has one **separator** in its row, always shown and labelled **Outer**. Chips before it are the plain direction; chips after it fire in its outer zone, on top of the ones before it (W before it and Shift after it sprints). Drag a chip across it, or drag the separator, to move chips between the two; each move is one Undo step. **Tapping the separator** opens the outer zone's settings: the **Outer ring** (how far the stick is pushed; the whole stick's, every direction uses it), with the stick picture (that direction bright) for a controller stick. There are no separate Outer cards (`Bindings.stickOuter`, `stickDir` in the editor).
 - **Overlap**: where controls overlap, the front one under a finger gets it (`hitOrder`: Front, then Auto by size with smaller in front, then Back). **Shares touches**: a finger landing here while another control is in front works this one too.
 - **Zone interrupt** (Inside mappings): a finger sliding in stops what it was doing (cursor, stick, another button) while inside; **resume** restarts it when the finger leaves.
@@ -159,6 +185,25 @@ Direction tracking (pies, samples, heading lock and "turn after", zones) is `cor
 
 **Buzz** (a card's **Buzz** pill in the mapping editor, beside its title): every chip of the card that does something (not a haptic chip itself, not Nothing) gets `Mapping.buzz`, and the phone ticks as the chip presses (and lets go, by its control's or the workspace's Ticks play), in its control's feel or else the workspace's, only while a PC is connected. It is per chip, so it follows each chip's own When and How: a Tap chip ticks on the tap, a long press chip on the long press. A chip added to a card with Buzz on buzzes too; tapping the pill again turns it off for all of them; each is an Undo step. The pill shows only on a card with chips of its own in the set edited (faded inherited chips keep their own level's Buzz). The engine watches buzz chips like haptic ticks (`MappingEngine.collectHaptics`), on the snapshot, never on an input thread's event.
 
+### Action wheel and dial
+
+A touch button can also be one of these (`TouchControl.slide`: Off, Action wheel or Dial; `core/.../model/SlideInputs.kt`). Choose it in the button's mapping editor, list **Wheel & dial** (after 4 fingers and Gyro), or in its settings → **Wheel and dial**, where the other settings are. Switching between them keeps the other one's settings and mappings. Slots and dial steps are ordinary cards: any target, How, layer, combo or preset, and they are copied, duplicated and deleted with their button. A build that doesn't know them skips only their mappings.
+
+**Action wheel** (`WheelSettings`, `core/.../engine/ActionWheel.kt`): hold the button, slide toward a slot, let go.
+
+- **Slots** 2–12 (default 8), the first at the top, the rest clockwise; fewer slots keep the mappings of those taken away. **Middle slot** (off): letting go in the middle fires it. **Opens after** 0–1000 ms (150). **Fires**: On release (default) or While pointing (a slot is held as long as the finger points at it; a fast flick still gives a full press). A slot's own label is in its card's ⚙; without one the wheel shows what it maps.
+- It opens where the finger is once the delay is over. Not obvious: on a button without one-finger swipes, moves or touchpad inputs of its own, a flick past 14 dp opens it at once, so a known slot needs no wait. On a button that has them, a slide before the delay stays that swipe, and the wheel is for a touch held first.
+- Directions count from where the finger was when it opened, 26 dp to point at a slot, and less toward a near screen edge (half the room left, at least 6 dp). The drawing alone moves to stay on the screen. A slot keeps up to 4° past its border, so a finger on a border doesn't flicker.
+- Letting go in the middle cancels. A quick tap is still the button's Tap. Once the finger points at a slot, has moved 8 dp or is past the Tap time with the wheel open, the touch is the wheel's: no tap, long press, swipe or release of the button. The button's own On touch stays held all along, so a layer or ratchet on it works while the wheel is open, and a layer held that way still counts for the slot let go on.
+- The first finger on the button has the wheel; others don't touch it. A touch the system takes away fires nothing. With no slot mapped in the layers in use, the wheel does not open.
+
+**Dial** (`DialSettings`, `core/.../engine/JogDial.kt`): turn a finger round the button's middle; each step fires **Spin clockwise** or **Spin counter-clockwise** once.
+
+- **Steps per turn** 6–72 (default 24). It turns once the finger has moved 6 dp, counting from where it landed; then the touch is the dial's (no tap or swipe). The middle (20 % of the button's half size, at least 10 dp) is dead: crossing it turns nothing.
+- What only needs firing (wheel steps, layer switches) without a How of its own fires in the touch event itself, as often as the finger turned. Keys and buttons need a press each: steps queue up in order (to 256) and none is dropped; with more than 3 waiting, plain ones play at twice the speed. Steps nothing sent for half a second (no PC) are dropped by the next turn.
+
+Both **tick** (own switch, on) with the button's Haptics feel, on another slot or a step, at most once a packet, and only while a PC is connected. Neither runs any code on the touch path of a workspace that has none.
+
 ## How the engine runs it
 
 `MappingEngine` is thread safe: touch input comes from the UI thread, gyro and accelerometer from the sensor threads, and the link's pump calls `snapshot()` on its own thread.
@@ -167,10 +212,11 @@ Direction tracking (pies, samples, heading lock and "turn after", zones) is `cor
 - **Event targets** (wheel steps, toggle gyro, layer actions) fire once per engagement however many held sources map to them, so one input written to several sources (a trigger's axis and its L2 key) can't double-fire. An analog trigger axis mapped to a pad trigger stops that side's digital L2/R2 key from also driving it.
 - **No lost edges.** A key or touch pressed and released between two snapshots still shows in one (`keyForOutput`, the touchpad's pulse queues, the minimum pulse of 40 ms or one report interval + 12 ms, whichever is longer).
 - **Snapshot.** `snapshot()` returns the `HidState` (pad, keyboard with every held key in press order, mouse buttons, mouse and wheel motion drained since the last snapshot) and runs the haptic sink and the camera sink outside the lock. `onChange` wakes the sender after every input change.
+- **Macros.** Sequences, turns and mouse sticks have no thread or timer of their own: they run inside the snapshots, which their next due time asks for (`touchpadDeadlineNanos()`), and only while something plays or a stick is pushed. With none mapped a snapshot checks a few flags.
 - **Releases.** Changing workspace, profile or link, leaving the pad, or the host disconnecting releases everything and goes back to Base (`reset()`).
 
 The debug trace (`core/.../debug/DebugTrace.kt`), when on, logs each input edge with what it maps to in the set in use, each output change, and layer and workspace changes.
 
 ## Key files
 
-`core/.../model/Mapping.kt`, `Triggers.kt`, `Bindings.kt`, `Inheritance.kt`, `ToggleUpgrade.kt`, `SurfaceField.kt`, `Profile.kt` (`TouchControl`, `TouchpadSettings`, `SurfaceSettings`, `DirSettings`, `MoveSettings`, `HoldZone`), `core/.../engine/MappingEngine.kt`, `Touchpad.kt`, `SurfaceMap.kt`, `DirectionTracker.kt`, `ButtonGestures.kt`, `Shaper.kt`, `SwipeGuide.kt`, `app/.../ui/ControlMappingScreen.kt`, `MappingChipDialog.kt`, `BindingEditor.kt`, `DirectionSettings.kt`, `ActionSettings.kt`.
+`core/.../model/Mapping.kt`, `Triggers.kt`, `Bindings.kt`, `Inheritance.kt`, `ToggleUpgrade.kt`, `SurfaceField.kt`, `Profile.kt` (`TouchControl`, `TouchpadSettings`, `SurfaceSettings`, `DirSettings`, `MoveSettings`, `HoldZone`), `core/.../engine/MappingEngine.kt`, `Touchpad.kt`, `SurfaceMap.kt`, `DirectionTracker.kt`, `ButtonGestures.kt`, `ActionWheel.kt`, `JogDial.kt`, `SlideInputs.kt`, `Shaper.kt`, `SwipeGuide.kt`, `StickMouse.kt`, `CameraTurn.kt`, `SequencePlayer.kt`, `core/.../model/Actions.kt` (`StickSpeed`, `SequenceStep`, `TextTyping`), `app/.../ui/ControlMappingScreen.kt`, `MappingChipDialog.kt`, `ActionEditors.kt`, `SequenceEditor.kt`, `BindingEditor.kt`, `DirectionSettings.kt`, `ActionSettings.kt`, `ChipSpread.kt`.

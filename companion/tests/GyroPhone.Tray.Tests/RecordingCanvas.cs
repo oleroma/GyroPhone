@@ -73,6 +73,8 @@ internal sealed class RecordingCanvas : ICanvas
     public void FillRectangle(Color color, RectangleF r) => Line(nameof(FillRectangle), color, r);
     public void DrawRectangle(Color color, float width, RectangleF r, bool dashed = false) => Line(nameof(DrawRectangle), color, width, r, dashed);
     public void FillBall(RectangleF r, PointF litAt, Color lit, Color body) => Line(nameof(FillBall), r, litAt, lit, body);
+    public void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb) => Line(nameof(FillGradient), points, a, b, ca, cb);
+    public void FillRadial(PointF[] points, PointF middle, float r, Color ca, Color cb, Color cc, float from, float mid) => Line(nameof(FillRadial), points, middle, r, ca, cb, cc, from, mid);
 
     public void DrawPixels(RectangleF dest, int w, int h, int[] pixels, long stamp)
     {
@@ -86,8 +88,8 @@ internal sealed class RecordingCanvas : ICanvas
     public void PushClipRect(RectangleF r) => Line(nameof(PushClipRect), r);
     public void PushTransform(Matrix3x2 m) => Line(nameof(PushTransform), m);
     public void Pop() => Line(nameof(Pop));
-    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v) => Line(nameof(DrawText), text, px, bold, color, r, h, v);
+    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v, bool mono = false) => Line(nameof(DrawText), text, px, bold, color, r, h, mono ? $"{v} mono" : v);
 
     /// <summary>A fixed width per letter, so the layout around text doesn't depend on fonts.</summary>
-    public SizeF MeasureText(string text, float px, bool bold) => new(text.Length * px * (bold ? 0.6f : 0.55f), px * 1.2f);
+    public SizeF MeasureText(string text, float px, bool bold, bool mono = false) => new(text.Length * px * (bold ? 0.6f : 0.55f), px * 1.2f);
 }

@@ -93,7 +93,9 @@ fun GyroDisplaysLayer(
     val density = LocalDensity.current
     val renderer = remember { GyroDisplaysRenderer(runtime) }
     renderer.density = density
-    SideEffect { renderer.input = GyroDisplaysRenderer.Input(boxes, editing, selected, selectedColor, edge) }
+    // Handed over as a plain number: the renderer draws on its own thread.
+    val accent = GpColor.accent.toArgb().toLong() and 0xFFFFFFFFL
+    SideEffect { renderer.input = GyroDisplaysRenderer.Input(boxes, editing, selected, selectedColor, edge, accent) }
     DisposableEffect(renderer) { onDispose { renderer.dispose() } }
     AndroidView(
         factory = { ctx ->
@@ -122,6 +124,8 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
     class Input(
         val boxes: List<DisplayBox>, val editing: Boolean, val selected: Set<String>, val selectedColor: (String) -> Color,
         val edge: TouchVisuals? = null,
+        /** The app's accent colour (ARGB), for a display with [GyroDisplay.matchApp]. */
+        val accent: Long = GpColor.DEFAULT_ACCENT,
     )
 
     @Volatile var input = Input(emptyList(), false, emptySet(), { Color.White })
@@ -387,7 +391,7 @@ internal class GyroDisplaysRenderer(private val runtime: GamepadRuntime) : Surfa
                     st.lower = 1f - (raises[b.control.id] ?: 1f)
                     st.hip = (hips[b.control.id] ?: 0f) * shownAs.gunHipPull.coerceIn(0f, 1f)
                     val k0 = DrawProbe.now()
-                    st.drawDisplay(this, runtime.gyroFeed(b.control.id), d, b.control.id, b.box, runtime.gyroLiveAxes)
+                    st.drawDisplay(this, runtime.gyroFeed(b.control.id), d, b.control.id, b.box, runtime.gyroLiveAxes, inp.accent)
                     DrawProbe.kindSince(d.kind.ordinal, k0)
                     if (inp.editing) {
                         val sel = b.control.id in inp.selected
@@ -632,9 +636,9 @@ private class VisState {
     fun horizonRollDeg() = Math.toDegrees(atan2(m[3], m[4]).toDouble()).toFloat()
     fun pitchDeg() = Math.toDegrees(asin((-m[5]).coerceIn(-1f, 1f)).toDouble()).toFloat()
 
-    fun drawDisplay(scope: DrawScope, feed: GyroDisplayFeed?, d: GyroDisplay, id: String, box: Rect, live: Int) = with(scope) {
+    fun drawDisplay(scope: DrawScope, feed: GyroDisplayFeed?, d: GyroDisplay, id: String, box: Rect, live: Int, accent: Long) = with(scope) {
         val op = d.opacity.coerceIn(0.05f, 1f)
-        fun col(c: GyroDisplayColor) = Color(d.color(c).toInt()).let { it.copy(alpha = it.alpha * op) }
+        fun col(c: GyroDisplayColor) = Color(d.color(c, accent).toInt()).let { it.copy(alpha = it.alpha * op) }
         when (d.kind) {
             GyroDisplayKind.PHONE -> {
                 poseOf(feed, d)

@@ -1,5 +1,8 @@
 package com.oleroma.gyrophone.core
 
+import com.oleroma.gyrophone.core.model.PressEffect
+import com.oleroma.gyrophone.core.model.ButtonLook
+import com.oleroma.gyrophone.core.model.TouchShape
 import com.oleroma.gyrophone.core.model.BuiltinProfiles
 import com.oleroma.gyrophone.core.model.ButtonLibrary
 import com.oleroma.gyrophone.core.model.DirSettings
@@ -143,5 +146,18 @@ class SavedDataRobustnessTest {
         // Saved once more, it is kept once.
         assertEquals(saved, ButtonLibrary.encode(now, saved))
         assertEquals(ButtonLibrary.encode(now), ButtonLibrary.encode(now, "not a list"))
+    }
+
+    @Test fun anUnknownShapeOrLookFallsBackToTheDefaultNotTheWholeProfile() {
+        val c = TouchControl("a", TouchKind.BUTTON, "A", 0.5f, 0.5f, shape = TouchShape.PILL, look = ButtonLook(press = PressEffect.SCAN, glow = 0.5f))
+        val w = Workspace("w", "W", touchControls = listOf(c), mappings = listOf(Mapping(InputSource.Touch("a"), OutputTarget.Key(4))))
+        val newer = ProfileJson.encode(single(w)).replace("\"PILL\"", "\"NEWER\"").replace("\"SCAN\"", "\"NEWER\"")
+        assertTrue(runCatching { ProfileJson.decode(newer) }.isFailure)
+        val read = ProfileJson.decodeLenient(newer)!!
+        assertTrue("counted, so the file is kept aside", read.dropped > 0)
+        val back = read.profile.workspaces.single()
+        assertEquals(w.mappings, back.mappings)
+        assertEquals(ButtonLook(glow = 0.5f), back.touchControls.single().look)
+        assertNull(ProfileJson.decodeLenient("{\"workspaces\": 3}"))
     }
 }

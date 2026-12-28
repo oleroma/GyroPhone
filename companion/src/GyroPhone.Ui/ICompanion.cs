@@ -64,7 +64,9 @@ public sealed record CompanionView(
     bool RecordFrames = true,
     // "Hold keys through gaps" (ms) and "Pause Wi-Fi scans while playing" on Performance › Link gaps.
     int HoldThroughGapMs = 1000,
-    bool PauseWifiScans = true);
+    bool PauseWifiScans = true,
+    // "Colour" on App: the windows' accent, or null while GP's own is followed.
+    int? Accent = null);
 
 /// <summary>"Use the Rust input program" on Performance › Input program.</summary>
 public enum RustInputState
@@ -124,6 +126,8 @@ public interface ICompanion
     // App
     void ToggleAutoStart();
     void SetTrayClick(TrayClickAction action);
+    /// <summary>"Colour": the windows' accent, or null for GP's own. Open windows change at once.</summary>
+    void SetAccent(int? argb);
     void OpenLogFolder();
     /// <summary>"Diagnostics" (Performance): everything logs into a ring of the last Keep minutes, here and on the phone.</summary>
     void ToggleDiagnostics();

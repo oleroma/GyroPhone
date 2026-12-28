@@ -119,6 +119,13 @@ object ProfileExport {
         val now = WorkspaceDefaults.apply(w.copy(ownSettings = own), to)
         val differ = WorkspaceDefaults.keys.filter { k -> k !in own && !WorkspaceDefaults.same(k, had, now) }
         w = differ.fold(now) { acc, k -> WorkspaceDefaults.take(k, acc, had) }.copy(ownSettings = own + differ)
+        // Its colour the same way.
+        if (w.accent == null && from.accent != to.accent) w = w.copy(accent = from.accent)
+        if (w.backdrop == null && (from.backdrop ?: true) != (to.backdrop ?: true)) w = w.copy(backdrop = from.backdrop ?: true)
+        // And its look, field by field.
+        val hadLook = from.look.over(ButtonLook.BUILT_IN)
+        val nowLook = to.look.over(ButtonLook.BUILT_IN)
+        w = w.copy(look = LookField.entries.fold(w.look) { r, f -> if (f.isSet(r) || f.same(hadLook, nowLook)) r else f.take(r, hadLook) })
         // Touchpad and gyro chips it took from the old Defaults (chip by chip, [Inheritance]): one the
         // new Defaults lack, or have with other options, becomes its own; one the new Defaults add, it stops.
         w = Inheritance.chipByChip(w, from)

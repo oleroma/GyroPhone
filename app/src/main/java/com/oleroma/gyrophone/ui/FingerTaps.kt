@@ -14,10 +14,12 @@ import androidx.compose.ui.composed
  * element. It is known when the fingers lift, so a one-finger tap never waits for a second finger;
  * the fingers count as a tap only while none has moved. Such a tap's lifts are consumed, so what
  * is under a finger isn't also tapped. Moves are never consumed: a two-finger scroll still scrolls.
+ * A gesture whose first finger lands where [skip] says (in this element) is left alone.
  */
-internal fun Modifier.fingerTaps(onTwo: () -> Unit, onThree: () -> Unit): Modifier = composed {
+internal fun Modifier.fingerTaps(onTwo: () -> Unit, onThree: () -> Unit, skip: (Offset) -> Boolean = { false }): Modifier = composed {
     val two by rememberUpdatedState(onTwo)
     val three by rememberUpdatedState(onThree)
+    val skips by rememberUpdatedState(skip)
     pointerInput(Unit) {
         val slop = viewConfiguration.touchSlop
         awaitPointerEventScope {
@@ -28,6 +30,8 @@ internal fun Modifier.fingerTaps(onTwo: () -> Unit, onThree: () -> Unit): Modifi
                 var moved = false
                 do {
                     val e = awaitPointerEvent(PointerEventPass.Initial)
+                    // Counts as moved: no tap, and nothing of it is consumed.
+                    if (start.isEmpty() && e.changes.any { it.pressed && skips(it.position) }) moved = true
                     for (c in e.changes) {
                         if (c.pressed) {
                             val at = start.getOrPut(c.id) { c.position }

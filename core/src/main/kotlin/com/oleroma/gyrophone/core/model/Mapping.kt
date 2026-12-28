@@ -55,7 +55,10 @@ enum class StickAxis { X, Y }
 /** Relative mouse output of a swipe axis ([OutputTarget.MouseAxis]). */
 @Serializable
 enum class MouseMotion(val label: String) {
-    MOVE_X("Mouse move X"), MOVE_Y("Mouse move Y"), WHEEL("Scroll"), HWHEEL("Scroll sideways"),
+    MOVE_X("Mouse move X"), MOVE_Y("Mouse move Y"), WHEEL("Scroll"), HWHEEL("Scroll sideways");
+
+    /** The wheel's, not the pointer's. */
+    val scrolls: Boolean get() = this == WHEEL || this == HWHEEL
 }
 
 /**
@@ -332,6 +335,20 @@ sealed interface InputSource {
     @SerialName("finger")
     data class Finger(val id: String, val axis: FingerAxis) : InputSource
 
+    /**
+     * Slot [slot] of touch button [id]'s action wheel ([SlideMode.WHEEL]): 0 at the top, then
+     * clockwise, [WheelSettings.CENTER] the middle one. A short press as the finger lets go on it,
+     * or held while the finger points at it ([WheelSettings.fire]).
+     */
+    @Serializable
+    @SerialName("wheel_slot")
+    data class WheelSlot(val id: String, val slot: Int) : InputSource
+
+    /** One step of touch button [id]'s dial ([SlideMode.DIAL]) turning [way]: a short press each. */
+    @Serializable
+    @SerialName("spin")
+    data class Spin(val id: String, val way: SpinWay) : InputSource
+
     /** A shake of the phone: a short press. [id] as for [Tilt]. */
     @Serializable
     @SerialName("shake")
@@ -362,16 +379,59 @@ sealed interface OutputTarget {
     /**
      * Mouse motion or scrolling that follows a swipe axis ([InputSource.TouchSwipe] FULL), scaled
      * by the button's swipe sensitivity. Scrolling is natural (the page follows the finger);
-     * [scale] -1 reverses.
+     * [scale] -1 reverses. On a stick or tilt axis ([movesMouseAtSpeed]) it keeps moving while the
+     * axis is off its rest, as fast as [stick] says (null = [StickSpeed.DEFAULT]).
      */
     @Serializable
     @SerialName("mouse_axis")
-    data class MouseAxis(val motion: MouseMotion, val scale: Float = 1f) : OutputTarget
+    data class MouseAxis(val motion: MouseMotion, val scale: Float = 1f, val stick: StickSpeed? = null) : OutputTarget
 
     /** Mouse wheel, +1 up / -1 down per press. */
     @Serializable
     @SerialName("wheel")
     data class Wheel(val step: Int) : OutputTarget
+
+    /** Sideways wheel, one notch right (+1) or left (-1) per press. */
+    @Serializable
+    @SerialName("side_wheel")
+    data class SideWheel(val step: Int) : OutputTarget
+
+    /**
+     * Turns the camera by [degrees] toward [way] with the mouse, by the game's full turn
+     * ([GyroSettings.gameCountsPer360]; without it set it does nothing): at once, or evenly over
+     * [overMs]. Each press turns once.
+     */
+    @Serializable
+    @SerialName("turn")
+    data class Turn(val degrees: Float = 180f, val way: Direction = Direction.RIGHT, val overMs: Int = 0) : OutputTarget {
+        companion object {
+            const val MAX_DEGREES = 360f
+            const val MAX_OVER_MS = 2_000
+        }
+    }
+
+    /**
+     * One press plays [steps] once, however long it is held; a press while it still plays does
+     * nothing. [stopOnLetGo]: letting go ends it. Whatever it holds is let go when it ends, is
+     * stopped, the layers or the workspace change, or everything is released.
+     */
+    @Serializable
+    @SerialName("sequence")
+    data class Sequence(
+        val steps: List<SequenceStep> = emptyList(),
+        val stopOnLetGo: Boolean = false,
+        val name: String = "",
+    ) : OutputTarget {
+        // Held event targets sit in the engine's hash sets: the steps are hashed once.
+        @Transient
+        private val hash: Int = java.util.Objects.hash(steps, stopOnLetGo, name)
+        override fun hashCode(): Int = hash
+    }
+
+    /** One press types [text] once ([TextTyping]), then Enter with [enter]; otherwise as a [Sequence]. */
+    @Serializable
+    @SerialName("type_text")
+    data class TypeText(val text: String = "", val enter: Boolean = false) : OutputTarget
 
     /** From before the hold / toggle mode went: now works as a ratchet ([GyroPause]). */
     @Serializable
@@ -715,7 +775,7 @@ enum class How(val label: String, val mark: String) {
 
 /**
  * How a mapping turns its source's activations into output: [how] (see [How]). [cycle]: the mappings of one source and set with cycle on take turns, one per activation, in
- * list order. [startDelayMs]: output starts this long after the activation; [minHoldMs]: it lasts
+ * list order; unused for [cycleResetMs] (0 = never) it starts from the first again. [startDelayMs]: output starts this long after the activation; [minHoldMs]: it lasts
  * at least this long (default [DEFAULT_MIN_HOLD_MS], long enough for apps that poll keys, such as
  * OBS hotkeys; never shorter than the engine's minimum pulse); [endDelayMs]: it lasts this much longer after the source lets go.
  * A TOGGLE also ends ("Also ends on") on [endsOnTap] (the next touch of the same button or
@@ -741,6 +801,8 @@ data class MapOptions(
     val endsOnSame: Boolean = false,
     /** [How.REPEAT]: how many short presses ([MIN_REPEAT]..[MAX_REPEAT]). */
     val repeat: Int = 2,
+    /** [cycle]: the next activation after this long without one starts the turns over; 0 = never. The longest of the taking-turns mappings counts. */
+    val cycleResetMs: Int = 0,
 ) {
     /** Changes nothing (such a mapping keeps no options). */
     val none: Boolean get() = this == MapOptions()
@@ -756,6 +818,7 @@ data class MapOptions(
         const val MAX_TOGGLE_MS = 60_000
         const val MIN_REPEAT = 2
         const val MAX_REPEAT = 5
+        const val MAX_CYCLE_RESET_MS = 30_000
     }
 
     /** What it outputs as it fires, to tell whether two mappings of a target do the same: its How, and a Repeat's count. */

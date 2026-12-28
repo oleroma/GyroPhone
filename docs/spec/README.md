@@ -46,9 +46,10 @@ On the phone:
 3. [Gyro math](phone-gyro-math.md): axes and spaces, sensitivity and real world sensitivity, ratchets and modes, acceleration, inertia, filters.
 4. [Mapping system](phone-mapping.md): inputs, outputs, Where / When / How, layers, touch surfaces, how the engine evaluates and merges.
 5. [Workspaces and inheritance](phone-workspaces.md): the one profile, workspaces, the Defaults, settings and mapping inheritance, storage and migrations.
-6. [Pad UI and edit mode](phone-pad-ui.md): the pad screen, capsules, ← / → buttons, edit mode, global controls, the mapping editor, touch visuals, gyro displays.
+6. [Pad UI and edit mode](phone-pad-ui.md): the pad screen, capsules, ← / → buttons, edit mode, global controls, the mapping editor, looks, shapes and the backdrop, touch visuals, gyro displays.
    - [Stats](phone-stats.md): turning speeds while aiming, moving and firing, and how much each press shakes the aim.
 7. [Settings](phone-settings.md): the Settings page (App and Defaults), the workspace settings page, the Connection page, search and categories.
+   - [Design](phone-design.md): the colours, glass, shapes and shared parts of the app's pages.
 8. [Controllers and remapping](phone-controllers.md): attached devices, device presets, the Controller screen, stick and trigger tuning, held-button gyro, PC controller ratchet.
 9. [Volume rocker and black screen](phone-volume-black-screen.md).
 
@@ -81,7 +82,7 @@ Shared:
 
 These came up in design talks and are not in the code. They are listed so nobody mistakes them for features.
 
-- Split touch zones and radial menus (Steam Input style).
+- Split touch zones (Steam Input style).
 - A layers "All" view in the editor.
 - Per-game automatic switching. `Profile.games` and the FOREGROUND packet exist in the model and the wire format, but nothing fills or sends them; game profiles were removed in favour of workspaces.
 - Linux, macOS and Android TV hosts, and an iPhone app.

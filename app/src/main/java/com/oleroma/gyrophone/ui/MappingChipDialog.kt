@@ -10,12 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,6 +46,9 @@ private fun triggerHint(t: Trigger, swipe: Boolean): String = if (swipe) when (t
     Trigger.DOUBLE_TAP -> "A second touch soon after a tap; ends when you let go."
 }
 
+/** How long the Cycle start-over slider goes (s); typed, it may be longer. */
+private const val CYCLE_RESET_SLIDER_S = 10f
+
 /** The Where choices' names. */
 internal const val WHERE_TOUCH = "Touch"
 internal const val WHERE_AREA = "Inside"
@@ -58,7 +57,7 @@ internal const val WHERE_OUTSIDE = "Outside"
 /** What a swipe chip's direction [d] (Any, ↑ → ↓ ←) means. */
 private fun directionHint(d: String?): String = when (d) {
     "Any" -> "Any way: how far the finger is from where it touched down, whichever way it went. Its zones go by that distance."
-    else -> "Only toward $d, inside its pie (the Swipe ⚙ sets each arrow's own pie and distances)."
+    else -> "Only toward $d, inside its pie (the Swipe line's gear sets each arrow's own pie and distances)."
 }
 
 private fun whereHint(w: String?): String = when (w) {
@@ -162,7 +161,7 @@ internal fun MappingChipDialog(
     swipe: Boolean,
     analog: Boolean,
     options: MapOptions?,
-    onApply: (Trigger, MapOptions?, Int, AxisRange?, Float?) -> Unit,
+    onApply: (Trigger, MapOptions?, Int, AxisRange?, Float?, all: Boolean) -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
     onTargetSettings: (() -> Unit)? = null,
@@ -182,7 +181,12 @@ internal fun MappingChipDialog(
     position: Boolean = false,
     /** Its button's How ([ButtonHow]) as this chip takes it, when it is a button's chip; null = none to follow. */
     buttonHow: How? = null,
+    /** After how long without a press this action's Cycle chips start over ([MapOptions.cycleResetMs]), as they have it now. */
+    cycleResetMs: Int = 0,
+    /** The other chips here that can take this one's When and How along ("all" of [onApply]); 0 = no such switch. */
+    others: Int = 0,
 ) {
+    var all by remember { mutableStateOf(false) }
     var perDp by remember { mutableStateOf(value?.let { it.shown(it.perDp ?: it.defaultPerDp) } ?: 0f) }
     val o0 = options ?: MapOptions()
     val r0 = range?.let { it.current ?: it.initial }
@@ -194,6 +198,7 @@ internal fun MappingChipDialog(
     var ownHow by remember { mutableStateOf(buttonHow == null || o0.how != null || o0.toggle) }
     var how by remember { mutableStateOf(if (ownHow) o0.mode else buttonHow ?: How.HELD) }
     var cycle by remember { mutableStateOf(o0.cycle) }
+    var cycleReset by remember { mutableIntStateOf(cycleResetMs) }
     var repeat by remember { mutableIntStateOf(o0.repeat.coerceIn(MapOptions.MIN_REPEAT, MapOptions.MAX_REPEAT)) }
     var start by remember { mutableIntStateOf(o0.startDelayMs) }
     var end by remember { mutableIntStateOf(o0.endDelayMs) }
@@ -361,8 +366,23 @@ internal fun MappingChipDialog(
                 if (value == null) {
                     switchRow("Cycle", cycle) { cycle = it }
                     hint("The mappings of this action with Cycle on take turns: each time it fires, the next one.")
+                    if (cycle) {
+                        Text(
+                            if (cycleReset == 0) "Never starts over" else "Starts over after %.1f s without a press".format(cycleReset / 1000f),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Slider(
+                            value = cycleReset / 1000f,
+                            onValueChange = { cycleReset = (it * 10f).roundToInt() * 100 },
+                            valueRange = 0f..CYCLE_RESET_SLIDER_S,
+                            typedRange = 0f..MapOptions.MAX_CYCLE_RESET_MS / 1000f,
+                            typedTitle = "Seconds",
+                        )
+                        hint("Then the first one comes next again. For all the taking-turns mappings of this action.")
+                    }
                     TextButton(onClick = { advanced = !advanced }, modifier = Modifier.padding(top = 4.dp)) {
-                        Text(if (advanced) "Advanced ▴" else "Advanced ▾")
+                        Text("Advanced")
+                        GpChevron(if (advanced) 180f else 0f, GpColor.accent)
                     }
                 }
                 if (advanced && value == null) {
@@ -371,13 +391,17 @@ internal fun MappingChipDialog(
                     msSlider("End delay", end) { end = it }
                     hint("Start delay: it starts this much later. Hold time: it lasts at least this long (80 ms by default, so apps that check keys now and then, like OBS hotkeys, see a quick tap). End delay: it lasts this much longer after you let go.")
                 }
+                if (others > 0) switchRow("Same for the $others other" + (if (others == 1) " chip" else " chips") + " here", all) { all = it }
                 if (onSavePreset != null) TextButton(onClick = onSavePreset) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PresetIcon(PresetLevel.CHIP, colors.primary)
                         Text("Save as chip preset")
                     }
                 }
-                TextButton(onClick = onRemove) { Text("Remove this mapping", color = colors.error) }
+                TextButton(onClick = onRemove) {
+                    GpIcon(GpIcons.Bin, Modifier.padding(end = 6.dp), 16.dp, colors.error)
+                    Text("Remove this mapping", color = colors.error)
+                }
             }
         },
         confirmButton = {
@@ -388,6 +412,7 @@ internal fun MappingChipDialog(
                     // At a lift Held and Once are the same short press: kept as Held (no options).
                     how = (if (how == How.ONCE && !t.holds) How.HELD else how).takeIf { ownHow && (buttonHow != null || it != How.HELD) },
                     cycle = cycle && value == null,
+                    cycleResetMs = if (cycle && value == null) cycleReset else 0,
                     startDelayMs = if (value == null) start else 0, endDelayMs = if (value == null) end else 0,
                     minHoldMs = if (value == null) minHold else MapOptions.DEFAULT_MIN_HOLD_MS,
                     endsOnTap = toggle && endsOnTap && (if (value != null) value.move else !position),
@@ -399,7 +424,7 @@ internal fun MappingChipDialog(
                 )
                 val r = range?.let { AxisRange(it.stored(rFrom), it.stored(rTo)) }?.takeUnless { it == range.identity }
                 val pd = value?.takeIf { it.move }?.let { v -> v.stored(perDp).takeUnless { kotlin.math.abs(it - v.defaultPerDp) < 1e-6f } }
-                onApply(t, o.takeUnless { it.none }, w, r, pd)
+                onApply(t, o.takeUnless { it.none }, w, r, pd, all)
             }) { Text("Done") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

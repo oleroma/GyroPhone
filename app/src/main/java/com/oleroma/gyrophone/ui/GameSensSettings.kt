@@ -1,5 +1,6 @@
 package com.oleroma.gyrophone.ui
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,15 +11,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -145,7 +141,7 @@ private fun GameSensDialog(runtime: GamepadRuntime, g: GyroSettings, onDismiss: 
                     "Turn off mouse acceleration and use raw input in the game, so its turn per mouse count is fixed.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                Text("Preset", style = MaterialTheme.typography.titleSmall)
+                GpHeading("Preset", Modifier.padding(top = 6.dp))
                 for (p in GameSens.builtin + own) {
                     Row(Modifier.fillMaxWidth().clickable { picked = p }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = picked == p, onClick = { picked = p })
@@ -156,7 +152,7 @@ private fun GameSensDialog(runtime: GamepadRuntime, g: GyroSettings, onDismiss: 
                         if (p in own) TextButton(onClick = {
                             if (picked == p) picked = null
                             runtime.editActiveProfile { it.copy(gamePresets = it.gamePresets - p) }
-                        }) { Text("✕") }
+                        }) { Text("Remove") }
                     }
                 }
                 OutlinedTextField(
@@ -169,8 +165,7 @@ private fun GameSensDialog(runtime: GamepadRuntime, g: GyroSettings, onDismiss: 
                     onSet(GameSens.countsPer360(p!!.yaw, s!!), "${p.name}, sens ${fmt(s)}")
                 }) { Text(if (p != null && s != null) "Use (%.0f counts per turn)".format(GameSens.countsPer360(p.yaw, s)) else "Use preset") }
 
-                HorizontalDivider()
-                Text("Counts per full turn", style = MaterialTheme.typography.titleSmall)
+                GpHeading("Counts per full turn", Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = counts, onValueChange = { counts = it }, label = { Text("Counts") },
@@ -181,8 +176,7 @@ private fun GameSensDialog(runtime: GamepadRuntime, g: GyroSettings, onDismiss: 
                 }
                 OutlinedButton(onClick = { measure = true }) { Text("Measure in the game…") }
 
-                HorizontalDivider()
-                Text("Add a preset", style = MaterialTheme.typography.titleSmall)
+                GpHeading("Add a preset", Modifier.padding(top = 6.dp))
                 OutlinedTextField(value = newName, onValueChange = { newName = it }, label = { Text("Game") }, singleLine = true)
                 OutlinedTextField(
                     value = newYaw, onValueChange = { newYaw = it }, label = { Text("Degrees per count at sensitivity 1") },
@@ -283,8 +277,7 @@ private fun MeasureTurnDialog(runtime: GamepadRuntime, onDismiss: () -> Unit, on
                         }) { Text("Verify") }
                         Button(enabled = !running, onClick = { onSet(result, "Measured") }) { Text("Use") }
                     }
-                    HorizontalDivider()
-                    Text("Save as a preset", style = MaterialTheme.typography.titleSmall)
+                    GpHeading("Save as a preset", Modifier.padding(top = 6.dp))
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Game") }, singleLine = true)
                     OutlinedTextField(
                         value = gameSens, onValueChange = { gameSens = it }, label = { Text("In-game sensitivity while measuring") },

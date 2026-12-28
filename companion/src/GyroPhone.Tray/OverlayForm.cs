@@ -106,7 +106,7 @@ internal sealed class OverlayForm : Form
     // shown at once, it flashed its empty (white) surface for a moment.
     private bool _revealed;
     private GpuSurface? _gpuSurface;
-    private readonly Dictionary<(float, bool), Font> _fonts = [];
+    private readonly Dictionary<(float, bool, bool), Font> _fonts = [];
     // Draw times and pictures in the last second, for the Debug window.
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private double _statStart, _statSumMs, _statMaxMs, _lastDrawAt;

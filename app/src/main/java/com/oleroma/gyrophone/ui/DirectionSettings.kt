@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import com.oleroma.gyrophone.runtime.GamepadRuntime
 import androidx.compose.runtime.getValue
@@ -189,7 +188,7 @@ private fun SurfaceQuickSwipe(level: SurfaceLevel, key: String) {
         OverrideSlider(
             key + "swipeturn", "Turn after %.1f dp", s.swipeTurnDp, 0f..TouchpadSettings.MAX_MOVE_TURN_DP, 0.5f,
             own(SurfaceField.SWIPE_TURN), reset(SurfaceField.SWIPE_TURN), children = level.kids(SurfaceField.SWIPE_TURN),
-            hint = "How far the finger must head another way, on end, before the quick swipe turns there. That travel counts for the new way.",
+            hint = "How far the finger must head another way before the quick swipe turns there. That travel counts for the new way.",
         ) { v -> edit { it.copy(swipeTurnDp = v) } }
     }
     ChildOverrides(level, DirField.SWIPE_TURN)
@@ -492,7 +491,7 @@ private fun inertiaExceptions(s: TouchpadSettings): String {
 }
 
 internal const val GLIDE_HINT =
-    "How long a glide goes on. Smooth fades out with a long soft tail; Linear slows evenly and stops after twice this, as far as Smooth goes."
+    "How long a glide goes on. Smooth has a long soft tail; Linear slows evenly and stops after twice this. Both go equally far."
 
 /** How a glide slows down ([InertiaCurve]), highlighted with a ↺ when [overridden]. */
 @Composable
@@ -517,11 +516,11 @@ private fun moveModeHint(mode: MoveMode): String = when (mode) {
 }
 
 private const val LOCK_HINT =
-    "A stroke keeps moving the way it started, so a wobbly finger doesn't drop movement or move the other axis."
+    "A stroke keeps moving the way it started, however the finger wobbles."
 private const val TURN_HINT =
-    "The stroke turns once it heads another way for this long; that travel then moves the new way, so none is lost. 0 turns at once."
+    "The stroke turns once it heads another way for this long; no travel is lost. 0 turns at once."
 private const val MARGIN_HINT =
-    "A Move that is moving keeps going until the finger heads this far past its pie, so it doesn't flicker at the pie's edge."
+    "A Move keeps going until the finger heads this far past its pie, so it doesn't flicker at the edge."
 private const val HOLD_STOPS_HINT =
     "Once a mapped Swipe presses, Move X and Y stop until the fingers lift, so a jump or crouch never moves the cursor."
 
@@ -648,7 +647,7 @@ internal fun ChildOverrides(level: SurfaceLevel, f: DirField, dirs: List<Directi
 
 @Composable
 private fun SectionTitle(text: String) = NotSearching {
-    Text(text, Modifier.padding(top = 10.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    GpHeading(text, Modifier.padding(top = 14.dp, bottom = 4.dp))
 }
 
 /**
@@ -786,7 +785,7 @@ private fun PiePicture(kind: PieKind, shown: Int = PieKind.ALL, width: (Directio
     val colors = MaterialTheme.colorScheme
     // Move: one colour per axis; swipes and held directions: one per direction.
     val pieColors = if (kind == PieKind.MOVE) listOf(colors.tertiary, colors.primary, colors.tertiary, colors.primary)
-    else listOf(colors.primary, colors.tertiary, colors.secondary, colors.error)
+    else listOf(colors.primary, colors.tertiary, colors.primary, colors.tertiary)
     var touch by remember { mutableStateOf<Offset?>(null) }
     val at = touch
     val widths = Direction.entries.map { width(it).coerceIn(TouchpadSettings.MIN_PIE_DEG, TouchpadSettings.MAX_PIE_DEG) }
@@ -812,11 +811,16 @@ private fun PiePicture(kind: PieKind, shown: Int = PieKind.ALL, width: (Directio
             val r = size.minDimension / 2f
             val c = Offset(size.width / 2f, size.height / 2f)
             drawCircle(colors.outline, r, c, style = Stroke(1.dp.toPx()))
+            for (i in 0 until 24) {
+                val a = Math.toRadians(i * 15.0)
+                val way = Offset(kotlin.math.cos(a).toFloat(), kotlin.math.sin(a).toFloat())
+                drawLine(colors.outline, c + way * r, c + way * (r - (if (i % 6 == 0) 8 else 4).dp.toPx()), 1.dp.toPx())
+            }
             for (d in Direction.entries) {
                 if (shown and (1 shl d.ordinal) == 0) continue
                 val w = widths[d.ordinal]
                 drawArc(
-                    pieColors[d.ordinal].copy(alpha = 0.35f),
+                    pieColors[d.ordinal].copy(alpha = 0.22f),
                     startAngle = d.deg - 90f - w / 2f, sweepAngle = w, useCenter = true,
                     topLeft = Offset(c.x - r, c.y - r), size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
                 )
@@ -834,7 +838,7 @@ private fun PiePicture(kind: PieKind, shown: Int = PieKind.ALL, width: (Directio
             } else Direction.entries.filter { shown and (1 shl it.ordinal) != 0 }.map { it.label to it }
             for ((label, d) in legend) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Canvas(Modifier.size(12.dp)) { drawCircle(pieColors[d.ordinal].copy(alpha = 0.6f)) }
+                    GpTick(pieColors[d.ordinal], 12.dp)
                     Text(label, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -881,7 +885,8 @@ private fun DirSlider(
 ) {
     var v by remember(key, value) { mutableStateOf(value) }
     Column {
-        Text(format.format(v), style = MaterialTheme.typography.bodyMedium)
+        val (name, shown) = nameAndValue(format, v)
+        SliderHeader(name, shown.orEmpty())
         Slider(
             value = v,
             onValueChange = { v = (it / step).roundToInt() * step },

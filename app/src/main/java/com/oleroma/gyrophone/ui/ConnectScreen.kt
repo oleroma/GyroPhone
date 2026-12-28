@@ -15,15 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,7 +41,6 @@ import com.oleroma.gyrophone.sensor.DirectChannelGyroSource
  * Bluetooth), key pairing and link quality over Wi-Fi, the report rate, the gyro poll rate and
  * when to stop while idle.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConnectScreen(runtime: GamepadRuntime, onRetry: () -> Unit) {
     val context = LocalContext.current
@@ -61,9 +52,13 @@ fun ConnectScreen(runtime: GamepadRuntime, onRetry: () -> Unit) {
     val gyroPollUsed by runtime.gyroPollUsed.collectAsStateWithLifecycle()
     val pcControllerGyro by runtime.pcControllerGyro.collectAsStateWithLifecycle()
     // Polled only while the app is on screen (at least STARTED), not with the screen off.
-    val stats by remember(transport) {
-        flow { while (true) { emit(runtime.linkStats()); delay(1000) } }
-    }.collectAsStateWithLifecycle(remember { runtime.linkStats() })
+    val reading by remember(transport) {
+        flow {
+            var r = LinkReading.first(runtime.linkStats())
+            while (true) { emit(r); delay(1000); r = r.next(runtime.linkStats()) }
+        }
+    }.collectAsStateWithLifecycle(remember(transport) { LinkReading.first(runtime.linkStats()) })
+    val stats = reading.stats
     val tips = rememberSetupTips(runtime)
     val retry by rememberUpdatedState(onRetry)
     val wifi = transport == TransportKind.WIFI
@@ -71,30 +66,22 @@ fun ConnectScreen(runtime: GamepadRuntime, onRetry: () -> Unit) {
     val items = listOfNotNull(
         category(runtime, "pc", "PC", if (wifi) "Wi-Fi: pairing, paired and found PCs" else "Bluetooth: pairing and paired PCs", defaultOpen = true) {
             Searchable("PC connection", "Wi-Fi Bluetooth transport link") {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    TransportKind.entries.forEachIndexed { i, kind ->
-                        SegmentedButton(
-                            selected = transport == kind,
-                            onClick = {
-                                runtime.setTransport(kind)
-                                if (kind == TransportKind.WIFI) {
-                                    // Wi-Fi needs no runtime permission: make sure the service runs.
-                                    GamepadService.start(context)
-                                } else if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
-                                    PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    retry() // starts the service once granted
-                                }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = TransportKind.entries.size),
-                            label = { Text(if (kind == TransportKind.WIFI) "Wi-Fi" else "Bluetooth") },
-                        )
+                GpSegments(TransportKind.entries.map { if (it == TransportKind.WIFI) "Wi-Fi" else "Bluetooth" }, transport.ordinal, { i ->
+                    val kind = TransportKind.entries[i]
+                    runtime.setTransport(kind)
+                    if (kind == TransportKind.WIFI) {
+                        // Wi-Fi needs no runtime permission: make sure the service runs.
+                        GamepadService.start(context)
+                    } else if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        retry() // starts the service once granted
                     }
-                }
+                })
             }
             when (transport) {
-                TransportKind.BLUETOOTH -> BluetoothPanel(runtime, retry)
-                TransportKind.WIFI -> WifiPanel(runtime)
+                TransportKind.BLUETOOTH -> BluetoothPanel(runtime, reading, retry)
+                TransportKind.WIFI -> WifiPanel(runtime, reading)
             }
         },
         if (wifi) category(runtime, "keyPairing", "Key pairing", "Connect without a code: keys, trusted PCs, connect automatically") {
@@ -184,7 +171,7 @@ fun ConnectScreen(runtime: GamepadRuntime, onRetry: () -> Unit) {
             }
         },
     )
-    SearchableSettings(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp), header = { SetupTipsCard(tips) }) {
+    SearchableSettings(Modifier.fillMaxSize().padding(start = 12.dp, end = 12.dp, top = 8.dp), header = { SetupTipsCard(tips) }) {
         Hint("Long press a tab to move it.")
         ReorderableSections(runtime, "connection", items)
     }
@@ -193,7 +180,7 @@ fun ConnectScreen(runtime: GamepadRuntime, onRetry: () -> Unit) {
 /** Connect tab, Bluetooth: the HID registration, discoverability and bonded PCs. */
 @SuppressLint("MissingPermission")
 @Composable
-private fun BluetoothPanel(runtime: GamepadRuntime, onRetry: () -> Unit) {
+private fun BluetoothPanel(runtime: GamepadRuntime, reading: LinkReading, onRetry: () -> Unit) {
     val context = LocalContext.current
     val state by runtime.hid.state.collectAsStateWithLifecycle()
     val hosts = remember(state) { runCatching { runtime.hid.bondedHosts() }.getOrDefault(emptyList()) }
@@ -202,18 +189,26 @@ private fun BluetoothPanel(runtime: GamepadRuntime, onRetry: () -> Unit) {
         "Bluetooth", "PC connection make discoverable paired devices connect disconnect retry HID",
         *hosts.map { it.name ?: it.address }.toTypedArray(),
     ) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            when (val s = state) {
-                HidDeviceManager.State.Off -> "Bluetooth HID is off"
-                HidDeviceManager.State.Registering -> "Registering as a gamepad…"
-                HidDeviceManager.State.Ready -> "Ready. On Windows: Settings › Bluetooth › Add device, pick this phone. Or connect below."
-                is HidDeviceManager.State.Connecting -> "Connecting to ${s.name}…"
-                is HidDeviceManager.State.Connected -> "Connected to ${s.name}"
-                is HidDeviceManager.State.Failed -> "Problem: ${s.reason}"
-            },
-        )
+        val start = {
+            onRetry()
+            // Without the permission HID would register before the dialog is answered and
+            // crash; the permission callback starts it once granted.
+            if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) runtime.hid.start()
+        }
+        when (val s = state) {
+            is HidDeviceManager.State.Connected -> LinkReadout(s.name, "", TransportKind.BLUETOOTH, reading)
+            HidDeviceManager.State.Off -> NextStep(LinkStep("Bluetooth is off", "Start it, then add this phone on Windows.", problem = true, action = "Start", onAction = start))
+            HidDeviceManager.State.Registering -> NextStep(LinkStep("Starting", "Registering as a gamepad…"))
+            HidDeviceManager.State.Ready -> NextStep(LinkStep(
+                "Ready",
+                if (hosts.isEmpty()) "On Windows: Settings › Bluetooth › Add device, then pick this phone."
+                else "Connect to a paired PC below, or add this phone on Windows: Settings › Bluetooth › Add device.",
+            ))
+            is HidDeviceManager.State.Connecting -> NextStep(LinkStep("Connecting", "Connecting to ${s.name}…"))
+            is HidDeviceManager.State.Failed -> NextStep(LinkStep("Problem", s.reason, problem = true, action = "Retry", onAction = start))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
+            OutlinedButton(onClick = {
                 // The system's discoverable request is guarded by these permissions: without them
                 // startActivity throws, so ask for them instead.
                 val granted = listOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
@@ -237,22 +232,11 @@ private fun BluetoothPanel(runtime: GamepadRuntime, onRetry: () -> Unit) {
             if (state is HidDeviceManager.State.Connected) {
                 OutlinedButton(onClick = { runtime.hid.disconnect() }) { Text("Disconnect") }
             }
-            if (state is HidDeviceManager.State.Failed || state == HidDeviceManager.State.Off) {
-                OutlinedButton(onClick = {
-                    onRetry()
-                    // Without the permission HID would register before the dialog is answered and
-                    // crash; the permission callback starts it once granted.
-                    if (context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
-                        PackageManager.PERMISSION_GRANTED
-                    ) {
-                        runtime.hid.start()
-                    }
-                }) { Text("Retry") }
-            }
         }
-        Text("Paired devices", style = MaterialTheme.typography.titleSmall)
+        SettingsGroupTitle("Paired devices")
         // A plain column: the page scrolls, and a lazy list inside a scrolling one has no height.
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (hosts.isEmpty()) Text("None yet.", style = MaterialTheme.typography.bodySmall, color = GpColor.textDim)
             hosts.forEach { device ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(device.name ?: device.address, Modifier.weight(1f))

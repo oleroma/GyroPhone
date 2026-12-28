@@ -268,12 +268,20 @@ public sealed class OverlaySamples
 public enum OverlayControlKind : byte { Button = 0, Stick = 1, Corner = 2, Display = 3, Curve = 4 }
 
 /// <summary>One control of <see cref="OverlayLayout"/>: centre and size as fractions of the pad area.</summary>
-public sealed record OverlayControl(OverlayControlKind Kind, bool Round, float X, float Y, float W, float H, float Opacity, string Label);
+public sealed record OverlayControl(OverlayControlKind Kind, bool Round, float X, float Y, float W, float H, float Opacity, string Label)
+{
+    /// <summary>Its shape and look on the pad; null (an older phone): drawn plain, by <see cref="Round"/>.</summary>
+    public OverlaySkin? Skin { get; init; }
+}
 
 /// <summary>What the phone's screen shows: the pad area's pixel size, names, and the controls back to front.</summary>
 public sealed record OverlayLayout(ushort Version, int WidthPx, int HeightPx, string Workspace, string Layer, IReadOnlyList<OverlayControl> Controls)
 {
     public const float CoordScale = 8192f;
+
+    /// <summary>One dp in pad pixels and the phone app's accent colour (ARGB), for the controls' looks; 0 without them.</summary>
+    public float Dp { get; init; }
+    public int Accent { get; init; }
 
     /// <summary>Decodes a layout blob, or null when it is malformed.</summary>
     public static OverlayLayout? Decode(ushort version, ReadOnlySpan<byte> b)
@@ -314,7 +322,11 @@ public sealed record OverlayLayout(ushort Version, int WidthPx, int HeightPx, st
             if (label == null) return null;
             list.Add(new OverlayControl(kind, round, x, y, cw, ch, op, label));
         }
-        return new OverlayLayout(version, w, h, ws, layer, list);
+        var layout = new OverlayLayout(version, w, h, ws, layer, list);
+        if (OverlayLooks.Decode(b[p..], count) is not { } looks) return layout;
+        for (int i = 0; i < count; i++)
+            if (looks.Skins[i] is { } skin) list[i] = list[i] with { Skin = skin };
+        return layout with { Dp = looks.Dp, Accent = looks.Accent };
     }
 }
 
@@ -325,7 +337,7 @@ public sealed record OverlayFrameLine(string Text, byte Color)
 }
 
 /// <summary>A Position bar on a button: <paramref name="Axis"/> 0 X, 1 Y, 2 distance, 3 angle; value 0..1; its Snap steps (0 none).</summary>
-public sealed record OverlayBar(byte Axis, float Value, int Steps);
+public sealed record OverlayBar(byte Axis, float Value, int Steps, bool Overridden = false);
 
 /// <summary>
 /// One button's frame and bars as the pad shows them: <paramref name="Control"/> its index in the layout (-1 the
@@ -388,7 +400,7 @@ public sealed record OverlayMarks(ushort Version, ushort LayoutVersion, float Te
             for (int k = 0; k < barCount; k++)
             {
                 if (!Has(5)) return null;
-                bars.Add(new OverlayBar(b[p], Le.U16(b, p + 1) / 65535f, Le.U16(b, p + 3)));
+                bars.Add(new OverlayBar(b[p], Le.U16(b, p + 1) / 65535f, Le.U16(b, p + 3), k < 4 && (flags & (8 << k)) != 0));
                 p += 5;
             }
             marks.Add(new OverlayMark(control, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, lines, bars));

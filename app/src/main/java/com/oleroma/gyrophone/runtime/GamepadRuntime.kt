@@ -391,6 +391,9 @@ class GamepadRuntime(context: Context) {
     /** Edit mode's lock: drags and pinches on the pad don't move or resize controls. */
     val editLayoutLocked: StateFlow<Boolean> = _editLayoutLocked
 
+    /** Edit mode's snapping and thumb reach arcs. */
+    val editAids = EditAids(prefs)
+
     private val _touchVisuals = MutableStateFlow(
         prefs.getString(KEY_TOUCH_VISUALS, null)
             ?.let { runCatching { visualsJson.decodeFromString(TouchVisuals.serializer(), it) }.getOrNull() }

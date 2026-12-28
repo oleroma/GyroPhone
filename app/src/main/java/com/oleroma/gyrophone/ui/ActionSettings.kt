@@ -4,13 +4,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import com.oleroma.gyrophone.core.engine.GyroMouse
+import com.oleroma.gyrophone.core.model.layered
 import com.oleroma.gyrophone.core.model.SliderOverrides
 import com.oleroma.gyrophone.core.model.SensLink
 import com.oleroma.gyrophone.core.model.AxisGlide
@@ -377,6 +377,9 @@ internal fun touchControlSettings(
             category(runtime, "buttonTouchpad", "Touchpad", "Touchpad cursor speed while held", prefKey = "button.Touchpad") {
                 ButtonTouchpadSpeed(g, key)
             },
+            category(runtime, "buttonSlide", "Wheel and dial", "Hold and slide to a slot, or turn step by step", prefKey = "button.Slide") {
+                WheelDialSettings(control, key, update)
+            },
         )
     }
     // Its own haptic feel and edge, over the workspace's: for its haptic chips and Buzz cards.
@@ -410,6 +413,7 @@ internal fun touchControlSettings(
                         overridden = control.longPressMs != null,
                         onReset = { update { it.copy(longPressMs = null) } },
                         hint = if (isSwipeTiming(input)) longHint(true, "this button's") else LONG_HINT,
+                        picture = { TapTimeline(it) },
                     ) { ms -> update { it.copy(longPressMs = ms) } }
                 }
 
@@ -417,6 +421,10 @@ internal fun touchControlSettings(
 
                 src is InputSource.Finger -> fingerGear(key, control.fingerOf(src.axis)) { s ->
                     update { it.copy(fingers = it.fingers.withFinger(s)) }
+                }
+
+                src is InputSource.WheelSlot -> ui {
+                    SlotSettings(control, src.slot, slotMaps(control, src.slot, layered(ws.mappings, set, emptyList())), update)
                 }
 
                 else -> null
@@ -509,6 +517,7 @@ internal fun touchpadSettings(runtime: GamepadRuntime, level: WorkspaceLevel): M
                         onReset = { level.reset(WorkspaceDefaults.LONG_PRESS) },
                         children = level.kids(WorkspaceDefaults.LONG_PRESS),
                         hint = longHint(isSwipeTiming(input), "the workspace's: every button and key without a time of its own uses it"),
+                        picture = { TapTimeline(it) },
                     ) { ms -> level.edit { it.copy(longPressMs = ms) } }
                 }
 
@@ -791,7 +800,7 @@ private fun ButtonToggleRows(control: TouchControl, key: String, update: ((Touch
         check("Next input (another key or button pressed and let go)", control.endsOnNextInput) { c, v -> c.copy(endsOnNextInput = v) }
         check("Same keystroke (one of its keys pressed by another mapping)", control.endsOnSame) { c, v -> c.copy(endsOnSame = v) }
         var timer by remember(key, control.endsAfterMs) { mutableStateOf(control.endsAfterMs / 1000f) }
-        Text("Timer: " + if (timer <= 0f) "off" else "%.1f s".format(timer), style = MaterialTheme.typography.labelLarge)
+        SliderHeader("Timer", if (timer <= 0f) "off" else "%.1f s".format(timer))
         Slider(
             value = timer,
             onValueChange = { timer = (it * 10f).roundToInt() / 10f },
@@ -830,7 +839,7 @@ private fun physicalActionSettings(
                 }
                 ui { StickTuningSettings(runtime, preset, stickId, only, update) }
             }
-            triggerId != null -> ui { TriggerTuningSettings(preset, triggerId, update) }
+            triggerId != null -> ui { TriggerTuningSettings(runtime, preset, triggerId, update) }
             else -> when (src?.gesture) {
                 ButtonGesture.TAP, ButtonGesture.LONG_PRESS, ButtonGesture.DOUBLE_TAP -> ui {
                     MsOverride(
@@ -839,6 +848,7 @@ private fun physicalActionSettings(
                         overridden = own?.longPressMs != null,
                         onReset = { update { p -> p.withTiming(src.keyCode) { it.copy(longPressMs = null) } } },
                         hint = "$LONG_HINT Kept in the preset. Without a time of its own it uses the workspace's.",
+                        picture = { TapTimeline(it) },
                     ) { ms -> update { p -> p.withTiming(src.keyCode) { it.copy(longPressMs = ms) } } }
                 }
 
@@ -969,24 +979,31 @@ private fun StickTuningSettings(
 
 /** A physical trigger's tuning in [preset] (trigger [id]): where Press and Full pull fire. */
 @Composable
-private fun TriggerTuningSettings(preset: DevicePreset, id: String, update: ((DevicePreset) -> DevicePreset) -> Unit) {
+private fun TriggerTuningSettings(runtime: GamepadRuntime, preset: DevicePreset, id: String, update: ((DevicePreset) -> DevicePreset) -> Unit) {
     val t = preset.trigger(id)
     val d = TriggerTuning()
     fun set(f: (TriggerTuning) -> TriggerTuning) = update { p -> p.withTrigger(id, f(p.trigger(id))) }
     // Press stays at or below Full pull: setting one past the other moves the other along.
-    fun press(v: Float) = set { it.copy(press = v, full = it.full.coerceIn(v.coerceAtLeast(0.5f), 1f)) }
-    fun full(v: Float) = set { it.copy(full = v, press = it.press.coerceAtMost(v)) }
+    fun pressAt(s: TriggerTuning, v: Float) = s.copy(press = v, full = s.full.coerceIn(v.coerceAtLeast(0.5f), 1f))
+    fun fullAt(s: TriggerTuning, v: Float) = s.copy(full = v, press = s.press.coerceAtMost(v))
+    fun press(v: Float) = set { pressAt(it, v) }
+    fun full(v: Float) = set { fullAt(it, v) }
     val key = preset.id + ":" + id + ":"
+    // What a slider being dragged would set, shown in the bar before it is let go.
+    var live by remember(key) { mutableStateOf<TriggerTuning?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        NotSearching { TriggerBar(live ?: t) { runtime.triggerPull(id) } }
         OverrideSlider(
             key + "press", "Press at %.0f%%", t.press * 100, 1f..100f, 1f, t.press != d.press,
             { press(d.press) },
             "The Press card fires once the trigger is pulled this far.",
+            onLive = { v -> live = v?.let { pressAt(t, it / 100) } },
         ) { v -> press(v / 100) }
         OverrideSlider(
             key + "full", "Full pull at %.0f%%", t.full * 100, 50f..100f, 1f, t.full != d.full,
             { full(d.full) },
             "The Full pull card fires from here, on top of Press.",
+            onLive = { v -> live = v?.let { fullAt(t, it / 100) } },
         ) { v -> full(v / 100) }
     }
 }
@@ -1051,9 +1068,7 @@ private fun FingerAxisOptions(key: String, s: FingerAxisSettings, own: Boolean, 
         OverrideRow(
             "Deadzones %.0f %% – %.0f %%".format(a * 100, b * 100), own && deadzoned,
             if (deadzoned) ({ onSet(s.copy(start = 0f, end = 1f)) }) else null,
-            hint = "Where on the button the value starts and stops growing, $along. Before the first handle it is 0, " +
-                    "past the second it is full, and it grows evenly between them. Every chip of this input uses it; " +
-                    "each chip's Range then says what 0 and full send. Tap near a handle to type its exact value.",
+            hint = "0 before the first handle, full past the second, measured $along. Tap near a handle to type its value.",
         ) {
             TwoHandleSlider(
                 a * 100f, b * 100f, 0f..100f, 1f,
@@ -1068,17 +1083,18 @@ private fun FingerAxisOptions(key: String, s: FingerAxisSettings, own: Boolean, 
                 fromTitle = "Start (%)", toTitle = "End (%)",
             )
         }
+        // The value (up) by where the finger is (across), as the handles and Snap shape it.
+        var liveSnap by remember(key, s.axis, s.snap) { mutableStateOf(s.snap) }
+        NotSearching { TravelPicture(minOf(a, b), maxOf(a, b), liveSnap) }
         var sn by remember(key, s.axis, s.snap) { mutableStateOf(s.snap * 100f) }
         OverrideRow(
             if (sn <= 0f) "Snap off" else "Snap %.0f %%".format(sn), own && s.snap > 0f,
             if (s.snap > 0f) ({ onSet(s.copy(snap = 0f)) }) else null,
-            hint = "The value goes in steps of this share of the travel (25 %: 0, 25, 50, 75, 100 %; a share that doesn't " +
-                    "divide 100 evenly takes the nearest even split). Every chip of this input lands on the same step of " +
-                    "its own Range, so they move together, and the ruler on the button marks each step. Off: smooth.",
+            hint = "The value goes in steps this large (25 %: 0, 25, 50, 75, 100 %), marked on the button's ruler. Off: smooth.",
         ) {
             Slider(
                 value = sn.coerceIn(0f, MAX_SNAP_PCT),
-                onValueChange = { sn = it.roundToInt().toFloat() },
+                onValueChange = { sn = it.roundToInt().toFloat(); liveSnap = sn / 100f },
                 valueRange = 0f..MAX_SNAP_PCT,
                 onValueChangeFinished = { onSet(s.copy(snap = sn / 100f)) },
                 typedRange = 0f..100f,

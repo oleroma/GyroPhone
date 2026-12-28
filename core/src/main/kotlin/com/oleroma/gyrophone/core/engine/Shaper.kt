@@ -283,13 +283,16 @@ internal class NextInputWatch {
 /** Whose turn it is among the cycle mappings of one source ([MapOptions.cycle]): each activation moves on. */
 internal class CycleTurn {
     private var raw = false
+    private var lastNs = Long.MIN_VALUE
     var turn = -1
         private set
 
-    /** The shared source is [on]: a new activation moves to the next of [size]. */
-    fun update(on: Boolean, size: Int) {
+    /** The shared source is [on] at [now]: a new activation moves to the next of [size], to the first after [resetNs] (0 = never) without one. */
+    fun update(on: Boolean, size: Int, now: Long, resetNs: Long) {
         if (on == raw) return
         raw = on
-        if (on && size > 0) turn = (turn + 1) % size
+        val idle = resetNs > 0 && lastNs != Long.MIN_VALUE && now - lastNs >= resetNs
+        lastNs = now
+        if (on && size > 0) turn = if (idle) 0 else (turn + 1) % size
     }
 }

@@ -1,12 +1,12 @@
 <!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="lib.css"><script src="lib.js"></script>
-<style>.tm{min-width:300px;background:#2B2B2B;border:1px solid #444;border-radius:8px;padding:4px 0;font:13px "Segoe UI",Inter,Arial,sans-serif;color:#eee;box-shadow:0 8px 24px rgba(0,0,0,.5)}.tm div{padding:6px 16px;display:flex;justify-content:space-between}.tm .dis{color:#888}.tm hr{border:0;border-top:1px solid #444;margin:4px 0}.sub{position:absolute}.chk::before{content:"✓";position:absolute;margin-left:-12px}</style></head><body>
+<style>.tm{min-width:300px;background:linear-gradient(90deg,#F0F0F0 25px,#FDFDFD 25px);border:1px solid #C4C4C4;padding:2px;font:12px "Segoe UI",Inter,Arial,sans-serif;color:#1B1B1B;box-shadow:3px 3px 6px rgba(0,0,0,.28)}.tm div{padding:3px 10px 3px 32px;height:22px;box-sizing:border-box;line-height:15px;display:flex;justify-content:space-between;border:1px solid transparent;position:relative;white-space:nowrap}.tm .dis{color:#8D8D8D}.tm .hot{background:#B3D7F3;border-color:#0078D7}.tm hr{border:0;border-top:1px solid #D7D7D7;margin:3px 0 3px 30px}.sub{position:absolute}.chk::before{content:"✓";position:absolute;left:2px;top:0;width:20px;height:18px;line-height:18px;text-align:center;background:#B3D7F3;outline:1px solid #0078D7}</style></head><body>
 <div class="stage pad-callouts" id="st" style="min-height:460px;min-width:900px"></div>
 <script>
 const st = document.getElementById('st');
-// TrayApp.cs: the right-click menu, with Overlays opened.
+// TrayApp.cs: the right-click menu, with Overlays opened. A plain Windows menu, light in either app mode.
 const m = el(st, `<div class="tm" style="position:absolute;left:70px;top:64px">
- <div class="dis">GyroPhone Companion 0.1.859-3fa291c</div><div class="dis">OnePlus 15 · 1000/s · 0.0% · p99 3.1 ms</div><hr>
- <div style="font-weight:600">Open GyroPhone</div><div>Pause input</div><div>Gamepad output<span>▸</span></div><div style="background:#3d3d3d">Overlays<span>▸</span></div>
+ <div class="dis">GyroPhone Companion 0.1.859-3fa291c</div><div class="dis">OnePlus 15 · 1000/s · 0.0% · p99 4.8 ms</div><hr>
+ <div>Open GyroPhone</div><div>Pause input</div><div>Gamepad output<span>▸</span></div><div class="hot">Overlays<span>▸</span></div>
  <div>Pair new phone…</div><hr><div>Exit</div></div>`);
 const sub = el(st, `<div class="tm sub" style="left:372px;top:182px">
  <div class="chk">Show Pointer</div><div>Show Phone</div><hr>

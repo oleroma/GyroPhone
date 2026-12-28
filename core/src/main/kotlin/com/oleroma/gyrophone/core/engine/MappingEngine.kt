@@ -41,6 +41,10 @@ import com.oleroma.gyrophone.core.model.Mapping
 import com.oleroma.gyrophone.core.model.MotionAxis
 import com.oleroma.gyrophone.core.model.MouseMotion
 import com.oleroma.gyrophone.core.model.OutputTarget
+import com.oleroma.gyrophone.core.model.SequenceStep
+import com.oleroma.gyrophone.core.model.StickSpeed
+import com.oleroma.gyrophone.core.model.TextTyping
+import com.oleroma.gyrophone.core.model.movesMouseAtSpeed
 import com.oleroma.gyrophone.core.model.nothing
 import com.oleroma.gyrophone.core.model.Profile
 import com.oleroma.gyrophone.core.model.StickAxis
@@ -553,7 +557,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
 
     /** The pad area is [w] × [h] px, in portrait or not: where finger positions on buttons are worked out. */
     fun setPadArea(w: Float, h: Float, portrait: Boolean) {
-        synchronized(lock) { padW = w; padH = h; padPortrait = portrait }
+        synchronized(lock) { padW = w; padH = h; padPortrait = portrait; slides.setArea(w, h) }
     }
 
     /**
@@ -949,7 +953,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     private data class CycleKey(val source: InputSource, val set: Int)
 
     /** Each cycle mapping in use: its cycle, its place in it and the cycle's size. */
-    private class CycleInfo(val key: CycleKey, val index: Int, val size: Int)
+    private class CycleInfo(val key: CycleKey, val index: Int, val size: Int, val resetNs: Long)
 
     private var cycleInfo: Map<Mapping, CycleInfo> = emptyMap()
 
@@ -1304,6 +1308,9 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         var outer = false
     }
 
+    /** The action wheels and dials of the workspace in use; every use on the touch path is behind [SlideInputs.any]. */
+    private val slides = SlideInputs()
+
     // Fingers on touch buttons (see buttonDown), fixed slots so pointer events allocate little.
     private val bpPointer = LongArray(MAX_BUTTON_FINGERS)
     private val bpControl = arrayOfNulls<String>(MAX_BUTTON_FINGERS)
@@ -1519,6 +1526,25 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     /** Sideways wheel from swipes, in 1/120 notch. */
     private var hwheel = 0
     private val touchpad = Touchpad(profile.workspace(0).touchpad)
+
+    // Sequences and typed text, camera turns by degrees, and sticks moving the mouse at a speed. Each
+    // costs a snapshot one check while nothing uses it.
+    private val sequences = SequencePlayer(::onPress)
+    private val turns = CameraTurn()
+    private val stickMouse = StickMouse()
+
+    /** The stick and tilt axes that move the mouse in use ([movesMouseAtSpeed]), split as [forEachGroup] takes them. */
+    private var touchMouseSticks: List<Mapping> = emptyList()
+    private var padMouseSticks: Array<List<Mapping>> = emptyArray()
+    private var mouseSticksMapped = false
+
+    /** Goes up with each input change that may fire events ([fireEvents]): what one press started together shares it. */
+    private var eventBatch = 0
+
+    // The text typed last with the steps that type it on the PC's layout then, so pressing it again works nothing out.
+    private var typed: OutputTarget.TypeText? = null
+    private var typedLabels: Map<Int, String> = emptyMap()
+    private var typedSteps: List<SequenceStep> = emptyList()
 
     // Snapshot scratch, reused so the 1000 Hz pump allocates little.
     private val stick = FloatArray(4)
@@ -1815,6 +1841,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         }
         surfaceList = surfaces.values.toTypedArray()
         surfaceBase = null
+        slides.load(w)
+        slides.setPxPerDp(touchpad.pxPerDp); slides.setArea(padW, padH)
         tapStates.clear(); tapList.clear()
         for (d in deviceList) d.gestures.clear()
         anyDevice.gestures.clear()
@@ -1889,8 +1917,10 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         pulses.clear()
         keyModeHeld.clear(); toggledKeys.fill(false); nextKeys.clear()
         shakeOn = false; shakeShown = true
+        sequences.reset(); turns.reset(); stickMouse.reset()
         clearShapers()
         for (t in tapList) t.reset()
+        slides.reset()
         gyroToggled = false
         toggleEpoch++
         keyOrderSize = 0; inKeyOrder.fill(false)
@@ -2006,10 +2036,12 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     fun buttonDown(pointer: Long, id: String, x: Float, y: Float, eventNanos: Long = clock()) {
         synchronized(lock) {
             val now = clock()
+            var landed = false
             firingEvents(now) {
                 if (slotOf(pointer) >= 0) return@firingEvents
                 val slot = bpState.indexOf(BP_FREE)
                 if (slot < 0) return@firingEvents
+                landed = true
                 bpPointer[slot] = pointer; bpControl[slot] = id
                 bpDownX[slot] = x; bpDownY[slot] = y; bpDownNs[slot] = now
                 trace?.let { val px = x.toInt(); val py = y.toInt(); traceTouch(it, id, withTargets = true) { "down at $px,$py" } }
@@ -2033,6 +2065,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                     touchpad.down(pointer, x, y, now, aim = if (aiming) Aim.BUTTON else Aim.NONE, eventNs = eventNanos)
                 }
             }
+            // After its press: a layer the button holds counts for its wheel too.
+            if (landed && slides.any) slideDown(id, pointer, x, y, now)
         }
         onChange?.run()
     }
@@ -2041,14 +2075,22 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     fun buttonMove(pointer: Long, x: Float, y: Float, eventNanos: Long = clock()) {
         synchronized(lock) {
             val now = clock()
+            var turned = 0
+            var dial: SlideInputs.Dial? = null
             firingEvents(now) {
                 val slot = slotOf(pointer)
                 if (slot < 0) return@firingEvents
                 fingerTrack(bpControl[slot]!!, pointer, x, y, 1)
+                if (slides.any) {
+                    val id = bpControl[slot]!!
+                    dial = slides.dials[id]
+                    turned = slideMove(slot, id, pointer, x, y, now)
+                }
                 if (bpPass[slot]) touchpad.move(pointer, x, y, now, eventNanos)
                 if (bpState[slot] != BP_SWIPE) return@firingEvents
                 surfaces[bpControl[slot]]?.move(pointer, x, y, now, eventNanos)
             }
+            if (turned != 0) dial?.let { fireTurn(it, turned) }
         }
         onChange?.run()
     }
@@ -2063,6 +2105,11 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 val id = bpControl[slot]!!
                 trace?.let { val heldMs = (now - bpDownNs[slot]) / 1_000_000; traceTouch(it, id, withTargets = false) { "up after $heldMs ms" } }
                 fingerTrack(id, pointer, 0f, 0f, 2)
+                if (slides.any) {
+                    // Before the button lets go: a layer it holds still counts for the slot.
+                    slides.wheels[id]?.up(pointer, now, touchpad.minPulseNanos)
+                    slides.dials[id]?.jog?.up(pointer)
+                }
                 if (bpState[slot] == BP_SWIPE) surfaces[id]?.up(pointer, now)
                 if (bpPass[slot]) { touchpad.up(pointer, now); unpass(slot); settleTouchpad() }
                 // A quick tap stays pressed until a snapshot has shown it for the minimum pulse,
@@ -2087,6 +2134,9 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 val id = bpControl[slot]!!
                 trace?.let { traceTouch(it, id, withTargets = false) { "cancelled by the system" } }
                 fingerTrack(id, pointer, 0f, 0f, 2)
+                if (slides.any) {
+                    slides.wheels[id]?.cancel(pointer); slides.dials[id]?.jog?.up(pointer)
+                }
                 if (bpState[slot] == BP_SWIPE) surfaces[id]?.cancelFinger(pointer, now)
                 if (bpPass[slot]) { touchpad.cancelFinger(pointer, now); unpass(slot); settleTouchpad() }
                 release(id)
@@ -2094,6 +2144,93 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
             }
         }
         onChange?.run()
+    }
+
+    // ---- Action wheels and dials ----
+
+    private fun slideDown(id: String, pointer: Long, x: Float, y: Float, now: Long) {
+        slides.wheels[id]?.let { w ->
+            surfaces[id]?.let { w.tapNs = it.longPressNanos }
+            w.down(pointer, x, y, now)
+        }
+        val dial = slides.dials[id] ?: return
+        val c = controlsById[id] ?: return
+        // Without the pad's size there is no telling where the dial's centre is.
+        if (padW <= 0f || padH <= 0f) return
+        val half = c.placeSize(padPortrait) * min(padW, padH) / 2f
+        dial.jog.down(
+            pointer, x, y, c.placeX(padPortrait) * padW, c.placeY(padPortrait) * padH,
+            if (c.shape == TouchShape.CIRCLE) half else min(half, half * c.heightRatio),
+        )
+    }
+
+    /** Finger [pointer] (in [slot]) on [id] moved; returns the steps it turned [id]'s dial. */
+    private fun slideMove(slot: Int, id: String, pointer: Long, x: Float, y: Float, now: Long): Int {
+        slides.wheels[id]?.let { w ->
+            w.move(pointer, x, y, now)
+            if (w.claimed && w.owns(pointer)) claimFinger(slot, w.claimNs)
+        }
+        val dial = slides.dials[id] ?: return 0
+        val steps = dial.jog.move(pointer, x, y)
+        if (dial.jog.claimed && dial.jog.owns(pointer)) claimFinger(slot, now)
+        if (steps != 0 && dial.pressed[if (steps > 0) 0 else 1]) dial.jog.queue(steps, now)
+        return steps
+    }
+
+    /**
+     * The finger in [slot] is a wheel's or a dial's alone from now on: the button's taps, long press
+     * and swipes, and the touchpad's it takes, let go of it. The button stays pressed.
+     */
+    private fun claimFinger(slot: Int, now: Long) {
+        val pointer = bpPointer[slot]
+        if (bpState[slot] == BP_SWIPE) {
+            bpState[slot] = BP_PRESSED
+            surfaces[bpControl[slot]]?.cancelFinger(pointer, now)
+        }
+        if (bpPass[slot]) { touchpad.cancelFinger(pointer, now); unpass(slot); settleTouchpad() }
+    }
+
+    /** What time alone changes in wheels and dials: a wheel opens, a pulse ends, the next step presses. */
+    private fun resolveSlides(now: Long) {
+        slides.resolve(now, touchpad.minPulseNanos)
+        for (slot in 0 until MAX_BUTTON_FINGERS) {
+            if (bpState[slot] == BP_SWIPE || bpPass[slot]) {
+                val w = slides.wheels[bpControl[slot] ?: continue] ?: continue
+                if (w.claimed && w.owns(bpPointer[slot])) claimFinger(slot, w.claimNs)
+            }
+        }
+    }
+
+    /** [dial] turned [steps] steps: what fires by itself does so now, once a step, so none is lost however fast it spins. */
+    private fun fireTurn(dial: SlideInputs.Dial, steps: Int) {
+        val direct = dial.direct[if (steps > 0) 0 else 1]
+        if (direct.isEmpty()) return
+        for (n in 0 until abs(steps)) for (i in direct.indices) onPress(direct[i].target)
+        refreshSens()
+    }
+
+    /** [m]'s target only needs to be fired, not held: each step of a dial fires it itself ([fireTurn]). */
+    private fun firesOnTurn(m: Mapping): Boolean =
+        m.source is InputSource.Spin && m.options == null && isEvent(m.target) && !holdsLayer(m)
+
+    /**
+     * Touch button [id]'s action wheel now, for drawing: the slot pointed at, [WheelSettings.CENTER]
+     * for its middle, [ActionWheel.NONE] when it is not open. [out]: where it opened (x, y) and the
+     * finger (x, y), px of the pad area, and the slot its last touch fired.
+     */
+    fun wheelNow(id: String, out: FloatArray): Int = synchronized(lock) {
+        val w = slides.wheels[id] ?: return@synchronized ActionWheel.NONE
+        // With no PC to send to, no snapshot opens it in time.
+        clock().let { now -> if (w.due(now, touchpad.minPulseNanos)) resolveIfDue(now) }
+        out[0] = w.originX; out[1] = w.originY; out[2] = w.x; out[3] = w.y; out[4] = w.fired.toFloat()
+        w.pointed
+    }
+
+    /** Where touch button [id]'s dial stands, degrees clockwise from the top; negative (-1 - degrees) while no finger turns it. */
+    fun dialNow(id: String): Float = synchronized(lock) {
+        val d = slides.dials[id]?.jog ?: return@synchronized -1f
+        val at = (d.position + WheelGeometry.FULL_TURN) % WheelGeometry.FULL_TURN
+        if (d.touched) at else -1f - at
     }
 
     /** Touch controls whose swipe holds are latched, for highlighting. */
@@ -2611,7 +2748,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     var touchpadPxPerDp: Float
         get() = synchronized(lock) { touchpad.pxPerDp }
         set(value) {
-            synchronized(lock) { touchpad.pxPerDp = value; for (s in surfaceList) s.pxPerDp = value }
+            synchronized(lock) { touchpad.pxPerDp = value; for (s in surfaceList) s.pxPerDp = value; slides.setPxPerDp(value) }
         }
 
     /** Shortest visible click press/release; see [Touchpad.minPulseFor]. Also times button taps. */
@@ -2634,6 +2771,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         d = min(d, shapersDeadline(clock()))
         if (eventsDue(clock())) d = min(d, clock())
         if (kept.isNotEmpty()) d = min(d, keptDeadline())
+        d = min(d, min(sequences.deadline(), min(turns.deadline(), stickMouse.deadline())))
+        if (slides.any) d = min(d, slides.deadline(touchpad.minPulseNanos))
         // A shake's press ends by itself: a snapshot then lets it go.
         if (shakeOn) d = min(d, shakeAt + SHAKE_PULSE_NS)
         // A held haptic is renewed from snapshots, so they keep coming while it is held.
@@ -2890,6 +3029,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         if (!anyDevice.modeSeen) anyDevice.modeHeld.clear()
         anyDevice.modeSeen = false
         shakeShown = true
+        if (sequences.playing) playSequences(now)
         // The gyro's push adds to the sticks' and triggers' own (aim with the stick, correct with the gyro), up to full.
         for (a in 0 until 4) stick[a] = (stick[a] + gyroPad[a]).coerceIn(-1f, 1f)
         trigger[0] = (trigger[0] + abs(gyroPad[GamepadAxis.LT.ordinal])).coerceAtMost(1f)
@@ -2918,6 +3058,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         for (i in tapList.indices) {
             tapList[i].markSeen()
         }
+        if (slides.any) slides.markSeen()
 
         // Touchpad gestures (Alt+Tab, Ctrl zoom, Win shortcuts) hold keys like any binding.
         if (touchpad.key != 0) heldKeys[touchpad.key and 0xFF] = true
@@ -2936,6 +3077,11 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         keyOrderSize = n
         for (u in 0 until 256) if (heldKeys[u] && !inKeyOrder[u]) {
             keyOrder[keyOrderSize++] = u; inKeyOrder[u] = true
+        }
+        if (mouseSticksMapped) moveMouseSticks(now)
+        if (turns.turning) {
+            turns.step(now)
+            takeTurn()
         }
         var modifiers = 0
         val array = ArrayList<Int>(6)
@@ -2967,6 +3113,74 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         return HidState(gamepad, KeyboardState(modifiers, array), mouse, all ?: array)
     }
 
+    /** Plays the sequences' steps due and holds what they press, like a mapping's output. */
+    private fun playSequences(now: Long) {
+        sequences.advance(now, touchpad.minPulseNanos)
+        sequences.forEachHeld(holdStep)
+    }
+
+    /** Holds a sequence's output in this snapshot; kept, so playing allocates nothing. */
+    private val holdStep: (OutputTarget) -> Unit = { t ->
+        when (t) {
+            is OutputTarget.Key -> if (t.usage in 0..255) heldKeys[t.usage] = true
+            is OutputTarget.Mouse -> accMouse = accMouse or (1 shl t.button.bit)
+            is OutputTarget.Pad -> pressPad(t.button)
+            else -> Unit
+        }
+    }
+
+    /** The counts of the camera turns under way go out with the rest of the mouse motion. */
+    private fun takeTurn() {
+        mouseDx += turns.dx; mouseDy += turns.dy
+        turns.take()
+    }
+
+    /** Adds how far the sticks and tilt that move the mouse take it since the last snapshot. */
+    private fun moveMouseSticks(now: Long) {
+        forEachGroup(touchMouseSticks, padMouseSticks) { ms, dev -> for (i in ms.indices) pushMouse(ms[i], dev) }
+        if (!stickMouse.step(now)) return
+        val o = stickMouse.out
+        mouseDx += o[MouseMotion.MOVE_X.ordinal]; mouseDy += o[MouseMotion.MOVE_Y.ordinal]
+        wheel += o[MouseMotion.WHEEL.ordinal]; hwheel += o[MouseMotion.HWHEEL.ordinal]
+    }
+
+    /** Mapping [m]'s stick or tilt axis pushes the mouse as far as it is off its rest now, past its deadzone. */
+    private fun pushMouse(m: Mapping, dev: Dev?) {
+        val t = m.target as OutputTarget.MouseAxis
+        val v: Float
+        val push: Float
+        when (val s = m.source) {
+            is InputSource.TouchStick -> {
+                val st = touchSticks[s.id] ?: return
+                v = if (s.axis == StickAxis.X) st.x else st.y
+                push = st.mag
+            }
+
+            is InputSource.Tilt -> {
+                if (s.id.isNotEmpty() && !touches.containsKey(s.id)) return
+                v = if (s.axis == StickAxis.X) tiltX else tiltY
+                push = min(1f, hypot(tiltX, tiltY))
+            }
+
+            is InputSource.Axis -> {
+                if (dev == null || s.axis !in 0 until AXIS_SLOTS) return
+                // A stick without tuning has the default deadzone here: its rest is never quite 0.
+                val tune = axisStick[s.axis] ?: DEFAULT_STICK
+                if (tune.flick) return
+                val own = dev.axis(s.axis)
+                val partner = STICKS.partner[s.axis]
+                val r = if (partner < 0) abs(own) else hypot(own, dev.axis(partner))
+                val travel = ((r - tune.inner) / (tune.outer - tune.inner).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+                if (travel <= 0f) return
+                push = (tune.curve.apply(travel) * tune.sensitivity).coerceAtMost(1f)
+                v = own / r * push
+            }
+
+            else -> return
+        }
+        stickMouse.add(t.motion, v, push, t.scale, t.stick ?: StickSpeed.DEFAULT, eff.gyro.gameCountsPer360)
+    }
+
     /**
      * Haptics of this snapshot: a tick that crossed half since the last one (up, down or either
      * way by its [HapticEdge]), a per-step one that moved to another step, and the held one pushed
@@ -2979,6 +3193,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         for ((m, v) in hapticNow) pressTick(m, v)
         releaseTicks()
         stepsBackToZero()
+        if (slides.any) slides.drainTicks { id -> hapticTicks.add(controlsById[id]?.haptics ?: eff.haptics) }
         val held = strongestHeld
         hapticDue = hapticTicks.isNotEmpty() || held != null || hapticHeld != null
         hapticHeld = held
@@ -3141,7 +3356,9 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 } else keyModePress(m, t, v >= PRESS_THRESHOLD, dev?.modeHeld ?: keyModeHeld)
             }
             is OutputTarget.Mouse -> if (v >= PRESS_THRESHOLD) accMouse = accMouse or (1 shl t.button.bit)
-            // Mouse motion follows swipe steps as they come (swipeMove).
+            // Sequences, typed text and turns play from their press ([onPress]).
+            is OutputTarget.Sequence, is OutputTarget.TypeText, is OutputTarget.Turn, is OutputTarget.SideWheel,
+            // Mouse motion follows swipe steps as they come (swipeMove), a stick's its speed ([moveMouseSticks]).
             // Surface motion, switching apps and zoom run in the touchpad (Touchpad.route).
             is OutputTarget.Wheel, is OutputTarget.MouseAxis,
             OutputTarget.GyroHold, OutputTarget.GyroToggle, OutputTarget.GyroPause, is OutputTarget.GyroPauseAxis,
@@ -3516,12 +3733,13 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     }
 
     private inline fun fireEvents(now: Long, change: () -> Unit) {
+        eventBatch++
         engagedEvents(eventsBefore, now, before = true)
         resolveButtons(now)
         change()
         engagedEvents(eventsAfter, now, before = false)
         if (eventsAfter.isNotEmpty()) for (t in eventsAfter) if (t !in eventsBefore) onPress(t)
-        if (eventsBefore.isNotEmpty()) for (t in eventsBefore) if (t is OutputTarget.Layer && t !in eventsAfter) layerReleased(t)
+        if (eventsBefore.isNotEmpty()) for (t in eventsBefore) if (t !in eventsAfter) onRelease(t)
         if (anyCarried) pruneCarried()
         if (heldPhys.isNotEmpty()) physHeldChanged()
         refreshSens()
@@ -3593,6 +3811,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         for (a in areas) if (a.late.isNotEmpty()) for ((id, t) in a.late) if (areaDone(a, id, t, now)) return true
         if (shakeDone(now)) return true
         if (kept.isNotEmpty() && keptDeadline() <= now) return true
+        if (slides.any && slides.due(now, touchpad.minPulseNanos)) return true
         return shapersDeadline(now) <= now
     }
 
@@ -3670,6 +3889,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     private fun resolveButtons(now: Long) {
         resolveTaps(now)
         if (shakeDone(now)) shakeOn = false
+        if (slides.any) resolveSlides(now)
         var i = 0
         while (i < pulses.size) {
             val p = pulses[i]
@@ -3711,7 +3931,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     }
 
     /** [t] fires when it is pressed ([onPress]) rather than being held. */
-    private fun isEvent(t: OutputTarget) = t is OutputTarget.Wheel || t == OutputTarget.GyroToggle || t is OutputTarget.Layer ||
+    private fun isEvent(t: OutputTarget) = t is OutputTarget.Wheel || t is OutputTarget.SideWheel || t is OutputTarget.Turn ||
+            t is OutputTarget.Sequence || t is OutputTarget.TypeText || t == OutputTarget.GyroToggle || t is OutputTarget.Layer ||
             t == OutputTarget.LayerBack || t == OutputTarget.LetGo || t == OutputTarget.BlackScreen ||
             t is OutputTarget.SetOrientation || t == OutputTarget.ClearDisplays || t is OutputTarget.Calibrate || isPadAction(t)
 
@@ -3769,7 +3990,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         sh.split = split
         if (split != Shaper.Split.NONE) timeSplit(sh, src, dev)
         if (derived == Trigger.RELEASE && src is InputSource.Surface) on = swipeReleased(sh, src)
-        if (o.cycle) cycleInfo[m]?.let { c -> on = cycleTurn(c, on, dev) }
+        if (o.cycle) cycleInfo[m]?.let { c -> on = cycleTurn(c, on, dev, now) }
         if (src is InputSource.Surface) {
             val surface = if (src.id.isEmpty()) touchpad else surfaces[src.id]
             if (surface != null) {
@@ -3812,9 +4033,9 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
     }
 
     /** A cycle's press [on] counts its turn; it presses only on its own turn. */
-    private fun cycleTurn(c: CycleInfo, on: Boolean, dev: Dev?): Boolean {
+    private fun cycleTurn(c: CycleInfo, on: Boolean, dev: Dev?, now: Long): Boolean {
         val turn = (dev?.cycles ?: touchCycles).getOrPut(c.key) { CycleTurn() }
-        turn.update(on, c.size)
+        turn.update(on, c.size, now, c.resetNs)
         return on && turn.turn == c.index
     }
 
@@ -3886,7 +4107,10 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         fun cycles(ms: List<Mapping>) {
             val groups = LinkedHashMap<CycleKey, ArrayList<Mapping>>()
             for (m in ms) if (m.options?.cycle == true) groups.getOrPut(CycleKey(m.source, m.set)) { ArrayList() }.add(m)
-            for ((k, list) in groups) list.forEachIndexed { i, m -> info[m] = CycleInfo(k, i, list.size) }
+            for ((k, list) in groups) {
+                val reset = list.maxOf { it.options!!.cycleResetMs }.coerceIn(0, MapOptions.MAX_CYCLE_RESET_MS) * 1_000_000L
+                list.forEachIndexed { i, m -> info[m] = CycleInfo(k, i, list.size, reset) }
+            }
         }
         cycles(touchMappings)
         for (ms in padMappings) cycles(ms)
@@ -3924,6 +4148,13 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         when (t) {
             OutputTarget.GyroToggle -> gyroToggled = !gyroToggled
             is OutputTarget.Wheel -> wheel += t.step * MouseState.WHEEL_UNIT
+            is OutputTarget.SideWheel -> hwheel += t.step * MouseState.WHEEL_UNIT
+            is OutputTarget.Turn -> {
+                turns.start(t, eff.gyro.gameCountsPer360, clock())
+                takeTurn()
+            }
+            is OutputTarget.Sequence -> play(t, if (t.steps.size > SequenceStep.MAX_STEPS) t.steps.take(SequenceStep.MAX_STEPS) else t.steps)
+            is OutputTarget.TypeText -> play(t, stepsOf(t))
             is OutputTarget.Layer -> layerPressed(t)
             OutputTarget.LayerBack -> layerBack()
             OutputTarget.LetGo -> letGoAll(clock())
@@ -3937,6 +4168,28 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
             )
             else -> Unit
         }
+    }
+
+    /** Event target [t] is no longer held: a "while held" layer goes, a sequence that stops on it stops. */
+    private fun onRelease(t: OutputTarget) {
+        when {
+            t is OutputTarget.Layer -> layerReleased(t)
+            t is OutputTarget.Sequence && t.stopOnLetGo -> sequences.cancel(t)
+        }
+    }
+
+    /** Plays [steps] for [t] from the next snapshot on ([SequencePlayer.start]). */
+    private fun play(t: OutputTarget, steps: List<SequenceStep>) {
+        sequences.start(t, steps, eventBatch, clock())
+    }
+
+    private fun stepsOf(t: OutputTarget.TypeText): List<SequenceStep> {
+        val labels = HidUsage.pcLabels
+        if (t != typed || labels !== typedLabels) {
+            typed = t; typedLabels = labels
+            typedSteps = TextTyping.type(t.text + if (t.enter) "\n" else "", labels).steps
+        }
+        return typedSteps
     }
 
     // ---- Mapping sets ----
@@ -3965,6 +4218,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 layerOverrides.clear()
             }
         }
+        sequences.cancelBefore(eventBatch)
         applyLayers()
     }
 
@@ -3998,6 +4252,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
                 for ((k, o) in layerHolds) if (k.override && o.added && k.set !in layerOverrides) layerOverrides.add(k.set)
             }
         }
+        sequences.cancelBefore(eventBatch)
         applyLayers()
     }
 
@@ -4009,6 +4264,7 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         layerHolds.clear()
         layerSet = b.set
         layerOverrides.clear(); layerOverrides.addAll(b.overrides)
+        sequences.cancelBefore(eventBatch)
         applyLayers()
     }
 
@@ -4053,7 +4309,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         val t = m.target
         if (t is OutputTarget.Layer || t == OutputTarget.LayerBack) return true
         if (!keep || continuous(m.source)) return false
-        return t is OutputTarget.Pad || t is OutputTarget.Key || t is OutputTarget.Mouse ||
+        // A sequence that stops as its button lets go must still see that.
+        return t is OutputTarget.Pad || t is OutputTarget.Key || t is OutputTarget.Mouse || (t is OutputTarget.Sequence && t.stopOnLetGo) ||
                 t is OutputTarget.PadAxis || t == OutputTarget.GyroPause || t == OutputTarget.GyroHold || t is OutputTarget.GyroPauseAxis
     }
 
@@ -4168,8 +4425,14 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
         touchRatchets = ratchets(touchMappings)
         padRatchets = Array(padMappings.size) { ratchets(padMappings[it]) }
         ratchetMapped = touchRatchets.isNotEmpty() || padRatchets.any { it.isNotEmpty() }
-        touchEvents = touchMappings.filter { isEvent(it.target) }
+        touchEvents = touchMappings.filter { isEvent(it.target) && !firesOnTurn(it) }
+        slides.use(touchMappings, touchpad.minPulseNanos, passes = { it in passBlocks }, firesItself = ::firesOnTurn)
         padEvents = Array(padMappings.size) { padMappings[it].filter { m -> isEvent(m.target) } }
+        fun mouseSticks(ms: List<Mapping>) = ms.filter { it.target is OutputTarget.MouseAxis && it.source.movesMouseAtSpeed }
+        touchMouseSticks = mouseSticks(touchMappings)
+        padMouseSticks = Array(padMappings.size) { mouseSticks(padMappings[it]) }
+        mouseSticksMapped = touchMouseSticks.isNotEmpty() || padMouseSticks.any { it.isNotEmpty() }
+        if (!mouseSticksMapped) stickMouse.reset()
         eventsMapped = touchEvents.isNotEmpty() || padEvents.any { it.isNotEmpty() }
         sensMapped = touchMappings.any { it.target.settingTarget } || padMappings.any { l -> l.any { it.target.settingTarget } }
         valueMapped = touchMappings.any { valueChip(it) } || padMappings.any { l -> l.any { valueChip(it) } }
@@ -4367,6 +4630,8 @@ class MappingEngine(profile: Profile, private val clock: () -> Long = System::na
 
         is InputSource.Shake -> oneIf((source.id.isEmpty() || touches.containsKey(source.id)) && shakeOn)
         is InputSource.Finger -> fingerValue(source)
+        is InputSource.WheelSlot -> oneIf(slides.value(source))
+        is InputSource.Spin -> oneIf(slides.value(source))
         is InputSource.TouchStickDiagonal -> touchStickDiagonalValue(source)
     }
 

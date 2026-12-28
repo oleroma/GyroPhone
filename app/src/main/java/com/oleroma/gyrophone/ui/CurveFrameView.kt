@@ -413,7 +413,7 @@ internal fun CurveFrameGraph(
                     val pk = peak.floatValue
                     if (pk > 0f) {
                         val px = x(pk.coerceAtMost(maxS))
-                        drawLine(Color(0x66FFC857), Offset(px, g.top), Offset(px, g.bottom), 2f, pathEffect = dash)
+                        drawLine(GpColor.accent.copy(alpha = 0.4f), Offset(px, g.top), Offset(px, g.bottom), 2f, pathEffect = dash)
                         val t = "max %.0f°/s".format(pk)
                         val tw = paint.measureText(t)
                         val tx = (px - tw - 3f * pxPerDp).let { if (it < g.left) px + 3f * pxPerDp else it }.coerceAtMost(g.right - tw)
@@ -422,16 +422,16 @@ internal fun CurveFrameGraph(
                         nc.drawText(t, tx, g.bottom - 3f * pxPerDp, paint)
                         paint.color = dim
                     }
-                    drawPath(path, Color(0xFF7CC4FF), style = Stroke(width = 4f))
+                    drawPath(path, GpColor.accent, style = Stroke(width = 4f))
                     // Locked: hollow points. Unlocked: filled points and a border round the frame.
                     for (q in pts) {
-                        if (unlocked) drawCircle(Color(0xFF7CC4FF), 9f, Offset(x(q.speed), y(q.gain)))
-                        else drawCircle(Color(0xFF7CC4FF), 7f, Offset(x(q.speed), y(q.gain)), style = Stroke(width = 2.5f))
+                        if (unlocked) drawCircle(GpColor.accent, 9f, Offset(x(q.speed), y(q.gain)))
+                        else drawCircle(GpColor.accent, 7f, Offset(x(q.speed), y(q.gain)), style = Stroke(width = 2.5f))
                     }
                     if (unlocked) {
                         val b = 1.5f * pxPerDp
                         drawRoundRect(
-                            Color(0xFF7CC4FF), topLeft = Offset(b, b), size = Size(size.width - 2 * b, size.height - 2 * b),
+                            GpColor.accent, topLeft = Offset(b, b), size = Size(size.width - 2 * b, size.height - 2 * b),
                             // The button's own corners (12 % of its shorter side), so the border lies on its edge.
                             cornerRadius = CornerRadius((minOf(size.width, size.height) * 0.12f - b).coerceAtLeast(0f)),
                             style = Stroke(width = 2 * b),
@@ -439,8 +439,8 @@ internal fun CurveFrameGraph(
                     }
                     if (v >= 0f) {
                         val lx = x(v.coerceAtMost(maxS))
-                        drawLine(Color(0xFFFFC857), Offset(lx, g.top), Offset(lx, g.bottom), 2f)
-                        drawCircle(Color(0xFFFFC857), 7f, Offset(lx, y(curve.gainAt(v))))
+                        drawLine(GpColor.accent, Offset(lx, g.top), Offset(lx, g.bottom), 2f)
+                        drawCircle(GpColor.accent, 7f, Offset(lx, y(curve.gainAt(v))))
                     }
                     // A point being dragged: a small tooltip with where it lands, kept inside the frame.
                     val q = dragPoint?.let { pts.getOrNull(it) }

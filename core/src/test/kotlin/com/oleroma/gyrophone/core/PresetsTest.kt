@@ -12,6 +12,8 @@ import com.oleroma.gyrophone.core.model.ProfileJson
 import com.oleroma.gyrophone.core.model.TouchControl
 import com.oleroma.gyrophone.core.model.TouchKind
 import com.oleroma.gyrophone.core.model.TouchShape
+import com.oleroma.gyrophone.core.model.contains
+import com.oleroma.gyrophone.core.model.heightRatio
 import com.oleroma.gyrophone.core.model.placeSize
 import com.oleroma.gyrophone.core.model.placeX
 import com.oleroma.gyrophone.core.model.placeY
@@ -117,6 +119,40 @@ class PresetsTest {
         assertEquals(GyroMode.OFF, w.gyro.mode)
         assertEquals(1, w.pads.size)
         assertEquals(null, w.pads[0].match)
+    }
+
+    /** The Dial controller on [w] x [h] pads. */
+    private fun dial(w: Float, h: Float) = maxOf(w, h).let { long -> BuiltinProfiles.addable(long / min(w, h)).first() }
+
+    @Test fun dialControllerHasEveryControlOfTheController() {
+        val d = dial(2400f, 1080f)
+        assertEquals(BuiltinProfiles.controllerWorkspace.touchControls.map { it.id }.toSet(), d.touchControls.map { it.id }.toSet())
+        assertTrue(d.touchControls.all { it.portrait != null })
+        assertEquals(BuiltinProfiles.controllerWorkspace.mappings, BuiltinProfiles.dialWorkspace().mappings)
+    }
+
+    @Test fun dialControllersControlsStayApart() {
+        for (inPortrait in listOf(false, true)) for ((w, h) in sizes(inPortrait)) {
+            val controls = dial(w, h).touchControls
+            for (c in controls) {
+                val half = c.placeSize(inPortrait) * min(w, h) / 2
+                val x = c.placeX(inPortrait) * w
+                val y = c.placeY(inPortrait) * h
+                assertTrue("${c.id} outside ${w}x$h", x - half >= 0 && x + half <= w && y - half * c.heightRatio >= 0 && y + half * c.heightRatio <= h)
+            }
+            // By their drawn outlines: a wheel's slots stand in each other's boxes, and their touch margins meet.
+            val corners = NavCorners.defaults()
+            var py = 0f
+            while (py < h) {
+                var px = 0f
+                while (px < w) {
+                    val hit = (controls + corners).filter { it.contains(px, py, w, h, 1f, inPortrait) }.map { it.id }
+                    assertTrue("$hit overlap at $px, $py of ${w}x$h", hit.size <= 1)
+                    px += w / 160
+                }
+                py += h / 160
+            }
+        }
     }
 
     @Test fun wasdTriggersClickOnPadsWithBrakeAndGas() {

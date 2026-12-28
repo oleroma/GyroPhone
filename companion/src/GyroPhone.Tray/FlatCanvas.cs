@@ -69,6 +69,10 @@ internal sealed class FlatCanvas : ICanvas
 
     public void FillBall(RectangleF r, PointF litAt, Color lit, Color body) => throw new NotSupportedException("ball");
 
+    public void FillGradient(PointF[] points, PointF a, PointF b, Color ca, Color cb) => throw new NotSupportedException("gradient");
+
+    public void FillRadial(PointF[] points, PointF middle, float r, Color ca, Color cb, Color cc, float from, float mid) => throw new NotSupportedException("gradient");
+
     public void DrawPixels(RectangleF dest, int w, int h, int[] pixels, long stamp) => throw new NotSupportedException("pixels");
 
     public void PushClip(PointF[] polygon) => throw new NotSupportedException("clip");
@@ -81,7 +85,7 @@ internal sealed class FlatCanvas : ICanvas
 
     public void Pop() => throw new NotSupportedException("pop");
 
-    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v) => throw new NotSupportedException("text");
+    public void DrawText(string text, float px, bool bold, Color color, RectangleF r, TextAlign h, TextAlign v, bool mono = false) => throw new NotSupportedException("text");
 
-    public SizeF MeasureText(string text, float px, bool bold) => throw new NotSupportedException("text");
+    public SizeF MeasureText(string text, float px, bool bold, bool mono = false) => throw new NotSupportedException("text");
 }

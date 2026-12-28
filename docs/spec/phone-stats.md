@@ -7,11 +7,14 @@ The pad's **Stats** capsule (top row, right after Defaults) opens a page about h
 - **Collect** switch (app-wide, off by default). While on, stats add up for whichever workspace is in use. Off, nothing is recorded. Only time with the gyro driving something counts (a held ratchet, Gyro off or a covered pad don't).
 - **Fire** and **Aim**: which input fires and which aims, per workspace. Default: **Left click** and **Right click**, meaning whatever input makes GP send that click. Any input pressed while collecting can be picked instead (a controller key, a trigger, a screen button). A new choice applies from then on. Reset leaves these.
 - **Turning speed**: typical (median) and 1-in-10 (90th percentile) speed in °/s, and the share of time, for **Aiming** (Aim held), **Firing** (Fire held, which wins over Aim) and **Moving** (the rest). Speed is the yaw and pitch turn about the screen (the workspace's yaw axis), roll left out.
+- Each of the three is a line on a log scale (1 to 2000 °/s): a mark at the typical speed, a bar to the 1-in-10 speed (`ui/StatsInstruments.kt`).
 - **Turning speed** also has a graph: the share of time at each speed (1 to 2000 °/s, log scale), one line each for Aiming, Moving and Firing.
 - **How it works**: a short note on the press curves below.
 - **Your hand alone**: the hand's own shake level, aiming and not aiming, on the four channels (see Press curves), from moments with no press edge within 0.5 s (one every 0.7 s while not firing).
 - **Fire while aiming**, **Hip fire** and **Aim** cards (Fire presses split by whether Aim was held at the press): once an input has 10 presses, its split *At the press* and at its *Worst* moment, per channel: total = hand + press (kick, varies); a *Kick* line saying how much of what the press adds is the same every press (a fixed kick, which a filter could take out, or random); and four graphs. *Details* opens the older short-window measures: *Off your line before* (80 ms before), *Kick after* (most thrown off in the 150 ms after), *On letting go*, *Sharpest jerk*, *Turning when pressed*, each also ↔ sideways and ↕ up/down.
-- **What shakes your aim most**: every physical input with at least 10 presses, ordered by what its press adds to the cursor sideways at its worst moment (sideways misses). Each row: what it adds ↔ and ↕ in pixels, when, and how fixed its kick is. Tap a row for its full card. Clicks (outputs) are left out of this list.
+- **What shakes your aim most**: every physical input with at least 10 presses, ordered by what its press adds to the cursor sideways at its worst moment (sideways misses). Each row: what it adds ↔ and ↕ in pixels, when, and how fixed its kick is. The bar under a row is that against the worst input's. Tap a row for its full card. Clicks (outputs) are left out of this list.
+
+Before anything is measured the page shows three steps instead (turn Collect on, play with the gyro on, come back), the one you are at lit, over the empty Turning speed scale; Reset stats is hidden.
 
 ## Press curves
 

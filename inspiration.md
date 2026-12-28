@@ -6,7 +6,7 @@ GyroPhone was written with the help of AI (Claude). No screenshots, images or co
 
 - **Alpakka** (Input Labs, [alpakka_firmware](https://github.com/inputlabs/alpakka_firmware)): named as the inspiration. The README says GyroPhone is "in the spirit of" the Alpakka controller, and the gyro-to-mouse code comment says "Alpakka / JoyShockMapper style". No Alpakka code is included.
 - **JoyShockMapper** (Jibb Smart): named for the "player space" gyro mode and its "relax factor" in code comments and the README. No JoyShockMapper code is included.
-- **Steam Input** (Valve): named in the spec as the style for an idea (split touch zones and radial menus), and in docs as something that can sit between GyroPhone's pad and a game.
+- **Steam Input** (Valve): named in the spec as the style for an idea (split touch zones), and in docs as something that can sit between GyroPhone's pad and a game.
 
 ## Controllers and devices
 
@@ -24,6 +24,8 @@ GyroPhone was written with the help of AI (Claude). No screenshots, images or co
 
 - **ViGEmBus** (Nefarius): named as the separately installed driver the companion talks to for a virtual Xbox 360 / DualShock 4 pad.
 - **Material Icons** (Google, Apache 2.0): named as the source of the edit menu's icon paths, which are copied from it.
+- **Compose Multiplatform** (JetBrains): its desktop version is named in the agent docs as what the app's screens are type-checked and drawn with in the cloud. It is not in the app.
+- **Robolectric**: named in the agent docs for its Android class files, used by the same checks. It is not in the app.
 
 ## History
 

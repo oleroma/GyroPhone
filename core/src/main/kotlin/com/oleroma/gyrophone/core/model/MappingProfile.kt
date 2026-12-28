@@ -59,6 +59,8 @@ object MappingProfiles {
         is InputSource.TouchTap -> source.id
         is InputSource.TouchLongPress -> source.id
         is InputSource.TouchArea -> source.id
+        is InputSource.WheelSlot -> source.id
+        is InputSource.Spin -> source.id
         is InputSource.Surface -> source.id.ifEmpty { null }
         is InputSource.Gyro -> source.id.ifEmpty { null }
         is InputSource.Tilt -> source.id.ifEmpty { null }

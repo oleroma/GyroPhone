@@ -169,11 +169,10 @@ internal sealed class OverlaysPage : Page
         _root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         // Top: the title and the switches for every overlay.
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
-        var title = Parts.Text("Overlays", "H1");
-        title.Margin = new Thickness(0, 0, 24, 0);
-        top.Children.Add(title);
-        var global = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        var top = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        top.Children.Add(Parts.PageTitle("Overlays"));
+        // Wraps in a narrow window, where the last ones were cut off.
+        var global = new WrapPanel();
         _edit = Parts.Toggle("Edit", () => _app.SetOverlayEdit(!_app.OverlayEdit));
         _edit.ToolTip = "Drag the overlay windows to move and resize them. Click where they overlap to pick the next one.";
         _edit.Margin = new Thickness(0, 0, 24, 0);
@@ -192,8 +191,7 @@ internal sealed class OverlaysPage : Page
         global.Children.Add(_behindAll);
         global.Children.Add(_behindAllFollow);
         global.Children.Add(_levelAll);
-        DockPanel.SetDock(global, Dock.Right);
-        top.Children.Insert(0, global);
+        top.Children.Add(global);
         Grid.SetColumnSpan(top, 3);
         _root.Children.Add(top);
 
@@ -311,7 +309,7 @@ internal sealed class OverlaysPage : Page
         sb.Children.Add(_behind);
         var behindFromRow = new DockPanel { Margin = new Thickness(0, 2, 0, 4) };
         _behindFollow = Parts.Button("↺ Follow All behind", () => Change(o => o.BehindWindows = null), "Quiet");
-        _behindFollow.ToolTip = "Drops this overlay's own setting: it follows All behind (top right) again.";
+        _behindFollow.ToolTip = "Drops this overlay's own setting: it follows All behind (under the page's title) again.";
         DockPanel.SetDock(_behindFollow, Dock.Right);
         behindFromRow.Children.Add(_behindFollow);
         _behindFrom = Parts.Text("", "Hint");
@@ -346,7 +344,7 @@ internal sealed class OverlaysPage : Page
         _fps = new Seg<int>(f => Change(o => o.MaxFps = f), false, ("Every screen refresh", 0), ("About 60 fps", 60), ("About 30 fps", 30));
         _fps.View.Margin = new Thickness(0, 6, 0, 2);
         db.Children.Add(_fps.View);
-        db.Children.Add(Parts.Text("Every screen refresh is smoothest but costs more. About 60 and 30 draw every 2nd, 3rd… refresh, whichever is nearest (72 fps on a 144 Hz screen, 55 on 165 Hz), so the motion stays even. Draw times are in companion.log with Overlay timing log on, and in the Debug window (Performance page, Debug).", "Hint"));
+        db.Children.Add(Parts.Text("Every screen refresh is smoothest but costs more. About 60 and 30 draw every 2nd, 3rd… refresh, whichever is nearest (72 fps on a 144 Hz screen, 55 on 165 Hz), so the motion stays even. Diagnostics (Performance page) logs the draw times.", "Hint"));
         _windowTab.Children.Add(draw);
 
         // Look tab
@@ -483,7 +481,7 @@ internal sealed class OverlaysPage : Page
         _lookTab.Children.Add(systemCard);
 
         var (laser, lb) = Parts.Card("Pointer");
-        lb.Children.Add(Parts.Text("A see-through sphere seen from above and to the side. The laser at its centre aims along the phone's roll axis (out of its top edge, into the screen at rest) onto the inside; the tick at the dot shows which way the phone's screen faces. The beam dims while a ratchet is held.", "Hint"));
+        lb.Children.Add(Parts.Text("A see-through sphere seen from above and to the side. The beam from its centre aims along the phone's roll axis (out of its top edge, into the screen at rest) onto the inside; the tick at the dot shows which way the phone's screen faces. The beam dims while a ratchet is held.", "Hint"));
         _laserShape = new Seg<int>(k => Change(o => { o.LaserRifle = k == 1; o.LaserCrosshair = k == 2; }), false, ("Sphere", 0), ("Gun", 1), ("Crosshair", 2));
         _laserShape.View.Margin = new Thickness(0, 6, 0, 2);
         lb.Children.Add(_laserShape.View);
@@ -503,7 +501,7 @@ internal sealed class OverlaysPage : Page
         _gunOptions.Children.Add(_gunScope);
         lb.Children.Add(_gunOptions);
         _chOptions = new StackPanel { Margin = new Thickness(20, 0, 0, 4) };
-        _chOptions.Children.Add(Parts.Text("A crosshair instead: no sphere or beam, just a crosshair lying on the sphere where the laser lands, facing its centre, so it squashes toward the edge. It turns about the beam as the Trackball's Roll row maps it (Lock keeps it upright, Invert turns it the other way). Draw mode still paints where it points.", "Hint"));
+        _chOptions.Children.Add(Parts.Text("A crosshair instead: no sphere or beam, just a crosshair lying on the sphere where the beam lands, facing its centre, so it squashes toward the edge. It turns about the beam as the Trackball's Roll row maps it (None keeps it upright, Invert turns it the other way). Draw mode still paints where it points.", "Hint"));
         _chShape = new Seg<int>(k => Change(o => o.CrosshairShape = k), true,
             [.. GyroPhone.Host.LaserTrace.Crosshairs.Select((n, i) => (n, i))]);
         _chShape.View.Margin = new Thickness(0, 6, 0, 2);
@@ -584,7 +582,7 @@ internal sealed class OverlaysPage : Page
         _spreadOptions.Children.Add(_laserBloom);
         _fireOptions.Children.Add(_spreadOptions);
         lb.Children.Add(_fireOptions);
-        _aimPick = new ButtonPick("Aim display", "While this button is held the crosshair shrinks and turns laser red (its Crosshair aiming colour), the gun is shouldered with a scope and a laser sight, and Draw mode paints in the Aim colours. Firing wins over aiming. Click to pick another, or None.", k => Change(o => o.LaserAim = k));
+        _aimPick = new ButtonPick("Aim display", "While this button is held the crosshair shrinks and turns red (its Crosshair aiming colour), the gun is shouldered with a scope and a laser sight, and Draw mode paints in the Aim colours. Firing wins over aiming. Click to pick another, or None.", k => Change(o => o.LaserAim = k));
         lb.Children.Add(_aimPick.View);
         _aimOptions = new StackPanel { Margin = new Thickness(20, 0, 0, 0) };
         _aimSize = new SliderRow("Crosshair while aiming", 0.2, 1, 0.05, v => $"{v * 100:0}%", v => Change(o => o.LaserAimSize = (float)v));
@@ -1381,11 +1379,11 @@ internal sealed class OverlaysPage : Page
                 {
                     Width = 34,
                     Height = 22,
-                    CornerRadius = new CornerRadius(5),
+                    CornerRadius = new CornerRadius(6),
                     BorderThickness = new Thickness(1),
                     Margin = new Thickness(0, 0, 10, 0),
                 };
-                swatch.SetResourceReference(Border.BorderBrushProperty, "LineBrush");
+                swatch.SetResourceReference(Border.BorderBrushProperty, "EdgeBrush");
                 var colorKey = c.Key;
                 var row = new Button { Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(8, 5, 12, 5), MinWidth = 200, HorizontalContentAlignment = HorizontalAlignment.Left };
                 var content = new StackPanel { Orientation = Orientation.Horizontal };

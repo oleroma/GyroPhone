@@ -1,11 +1,7 @@
 package com.oleroma.gyrophone.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,15 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +26,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -83,6 +72,8 @@ internal fun ControlSettingsScreen(
     onDelete: () -> Unit,
     onClose: () -> Unit,
     shared: MappingSettings? = null,
+    /** Its [TouchControl.look] over its workspace's; null for a control that has none (a curve frame, a display). */
+    look: LookLevel? = null,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     val library by runtime.buttonLibrary.collectAsStateWithLifecycle()
@@ -118,9 +109,10 @@ internal fun ControlSettingsScreen(
         },
     ) {
         val items = listOfNotNull(
-            category(runtime, "look", "Look", "Label, shape, layer, size, opacity, fade", defaultOpen = true, prefKey = "control.Look") {
+            category(runtime, "look", "Shape & size", "Shape, size, layer, opacity, fade", defaultOpen = true, prefKey = "control.Look") {
                 LookSettings(control, inPortrait, onControlChange, onSize, workspace.controlOpacity)
             },
+            if (look != null) category(runtime, "style", "Style", "Theme, colours, fill, edge, press effects, label, slider", prefKey = "control.Style") { LookEditor(look) } else null,
             if (workspace.sets.isNotEmpty()) category(runtime, "layers", "Layers", "What it does when the layer changes while held", prefKey = "control.Layers") {
                 SwitchSetting(
                     "Follows layers while held",
@@ -160,17 +152,7 @@ internal fun LookSettings(
 ) {
     val current by rememberUpdatedState(control)
     // The label is edited in the mapping editor's title (LabelField). A curve frame is always a rectangle.
-    if (control.kind != TouchKind.CURVE) Searchable("Shape", "Circle Square") { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Shape", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(52.dp))
-        SelectChip(
-            "Circle",
-            control.shape == TouchShape.CIRCLE
-        ) { onControlChange(current.copy(shape = TouchShape.CIRCLE)) }
-        SelectChip(
-            "Square",
-            control.shape == TouchShape.SQUARE
-        ) { onControlChange(current.copy(shape = TouchShape.SQUARE)) }
-    } }
+    if (control.kind == TouchKind.BUTTON || control.kind == TouchKind.FULLSCREEN) ShapePicker(control, onControlChange)
     Searchable(
         "Layer", "overlap front back in front", *TouchLayer.entries.map { it.label }.toTypedArray(),
     ) { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -213,7 +195,7 @@ internal fun LookSettings(
         }
     }
     val size = control.placeSize(inPortrait)
-    if ((control.kind == TouchKind.BUTTON || control.kind == TouchKind.CURVE) && control.shape == TouchShape.SQUARE) {
+    if ((control.kind == TouchKind.BUTTON || control.kind == TouchKind.CURVE) && control.shape.rect) {
         // Width and height apart: each slider keeps the other side as it is.
         val height = size * control.aspect
         SizeSlider("Width", size) { onSize(it, height) }
@@ -225,15 +207,7 @@ internal fun LookSettings(
 
 /** A switch with a title and an explanation under it. */
 @Composable
-private fun SwitchSetting(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) = Searchable(title, hint) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
+private fun SwitchSetting(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) = SwitchRow(title, checked, hint, onChange)
 
 /** A stick's deadzone and direction zones. */
 @Composable
@@ -245,7 +219,7 @@ internal fun StickSettings(control: TouchControl, turnKnown: Boolean, onControlC
         control.flick, control.flick, { onControlChange(current.copy(flick = false)) },
     ) { on -> onControlChange(current.copy(flick = on)) }
     Searchable("Deadzone", "stick rest centre") { Column {
-        Text("Deadzone " + (control.deadzone * 100).roundToInt() + "%", style = MaterialTheme.typography.labelLarge)
+        SliderHeader("Deadzone", "${(control.deadzone * 100).roundToInt()}%")
         Slider(
             value = control.deadzone,
             onValueChange = { onControlChange(current.copy(deadzone = it)) },
@@ -258,7 +232,7 @@ internal fun StickSettings(control: TouchControl, turnKnown: Boolean, onControlC
         )
     } }
     Searchable("Directions", "stick zones diagonal", *StickZones.entries.map { it.label }.toTypedArray()) { Column {
-    Text("Directions", style = MaterialTheme.typography.labelLarge)
+    Text("Directions", style = MaterialTheme.typography.bodyMedium)
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -284,6 +258,8 @@ internal fun StickSettings(control: TouchControl, turnKnown: Boolean, onControlC
  * button; "Press" is now a trigger). Its triggers (Tap, Long press...) are chips on that card.
  */
 internal fun actionLabel(control: TouchControl, input: BindableInput): String = when {
+    (input.sources.firstOrNull() as? InputSource.WheelSlot)?.slot in control.wheel.names ->
+        input.label + " · " + control.wheel.names[(input.sources.first() as InputSource.WheelSlot).slot]
     control.kind != TouchKind.BUTTON || input.sources.firstOrNull() !is InputSource.Touch -> input.label
     else -> "Touch"
 }
@@ -296,7 +272,7 @@ internal fun actionLabel(control: TouchControl, input: BindableInput): String = 
 internal fun SizeSlider(title: String, value: Float, onChange: (Float) -> Unit) = Searchable(title, "size") {
     val span = TouchControl.MAX_SIZE - TouchControl.MIN_SIZE
     Column {
-        Text(title + " " + (value * 100).roundToInt() + "%", style = MaterialTheme.typography.labelLarge)
+        SliderHeader(title, "${(value * 100).roundToInt()}%")
         Slider(
             value = sqrt(((value - TouchControl.MIN_SIZE) / span).coerceIn(0f, 1f)),
             onValueChange = { t -> onChange(TouchControl.MIN_SIZE + span * t * t) },
@@ -309,7 +285,7 @@ internal fun SizeSlider(title: String, value: Float, onChange: (Float) -> Unit) 
 private fun OpacitySlider(title: String, value: Float, max: Float = 1f, onChange: (Float) -> Unit) = Searchable(title, "transparency fade") {
     val top = max.coerceAtLeast(Profile.MIN_CONTROL_OPACITY + 0.01f)
     Column {
-        Text(title + " " + (value * 100).roundToInt() + "%", style = MaterialTheme.typography.labelLarge)
+        SliderHeader(title, "${(value * 100).roundToInt()}%")
         Slider(
             value = value.coerceIn(Profile.MIN_CONTROL_OPACITY, top),
             onValueChange = onChange,
@@ -331,23 +307,6 @@ internal fun presetMatches(
     return inputs.all { Bindings.targets(applied, it).toSet() == Bindings.targets(mappings, it).toSet() }
 }
 
+/** [FilterChip] with a plain name. */
 @Composable
-internal fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(8.dp)
-    val colors = MaterialTheme.colorScheme
-    Box(
-        Modifier
-            .clip(shape)
-            .background(if (selected) colors.secondaryContainer else Color.Transparent, shape)
-            .border(1.dp, if (selected) colors.secondaryContainer else colors.outline, shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) colors.onSecondaryContainer else colors.onSurface,
-            maxLines = 1,
-        )
-    }
-}
+internal fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit) = FilterChip(selected, onClick, label = { Text(text, maxLines = 1) })

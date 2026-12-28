@@ -15,7 +15,10 @@ data class BindableInput(
     val extra: List<OutputTarget> = emptyList(),
     /** A mouse's movement: only mouse motion and scrolling make sense. */
     val mouseMotion: Boolean = false,
-)
+) {
+    /** A stick or tilt axis: the mouse moves as fast as it is pushed. */
+    val mouseSpeed: Boolean get() = analog && !swipe && sources.any { it.movesMouseAtSpeed }
+}
 
 /**
  * Editing helpers that read and rewrite a mapping list per [BindableInput]: a workspace's touch
@@ -246,7 +249,8 @@ object Bindings {
     /**
      * Inputs a touch control exposes: BUTTON -> [Touch(id)] (its press), tap, double tap, long
      * press, release, outside and zone; in swipe mode its press, outside and zone, then its
-     * surface's inputs for 1–4 fingers, one finger's hold being the press ([swipeInputs]);
+     * surface's inputs for 1–4 fingers, one finger's hold being the press ([swipeInputs]), then
+     * its action wheel's slots or its dial's two ways ([TouchControl.slide]);
      * STICK -> X axis, Y axis (analog), Left, Right, Up, Down (halves), with 8 zones the four
      * diagonals, then on touch, outside and zone; FULLSCREEN, DISPLAY -> none.
      */
@@ -263,11 +267,11 @@ object Bindings {
                 area(control, TouchAreaKind.ZONE),
             )
             // Swipe mode: a touch surface, with the touchpad's inputs per finger count.
-            if (!control.swipes) events else listOf(press) + events.filter { it.sources.first() is InputSource.TouchArea } +
+            (if (!control.swipes) events else listOf(press) + events.filter { it.sources.first() is InputSource.TouchArea } +
                     (1..4).flatMap { n ->
                         surfaceInputs(n, control.id).filterNot { n == 1 && isOneFingerHold(it) }
                             .map { it.copy(label = "${n}f " + it.label) }
-                    } + gyroInputs(control.id) + motionInputs(control.id)
+                    } + gyroInputs(control.id) + motionInputs(control.id)) + slideInputs(control)
         }
 
         TouchKind.STICK -> {
@@ -576,7 +580,7 @@ object Bindings {
     }
 
     enum class StickPreset(val label: String) {
-        LEFT_STICK("Left stick"), RIGHT_STICK("Right stick"), WASD("WASD"), ARROWS("Arrow keys"), DPAD("D-pad"), NONE("None"),
+        LEFT_STICK("Left stick"), RIGHT_STICK("Right stick"), WASD("WASD"), ARROWS("Arrow keys"), DPAD("D-pad"), MOUSE("Mouse"), SCROLL("Scroll"), NONE("None"),
     }
 
     /**
@@ -599,6 +603,11 @@ object Bindings {
             emptyList(), emptyList(), listOf(left), listOf(right), listOf(up), listOf(down),
         )
 
+        fun mouse(x: MouseMotion, y: MouseMotion) = listOf(
+            listOf(OutputTarget.MouseAxis(x)), listOf(OutputTarget.MouseAxis(y)),
+            emptyList(), emptyList(), emptyList(), emptyList(),
+        )
+
         fun key(usage: Int) = OutputTarget.Key(usage)
         fun pad(b: GamepadButton) = OutputTarget.Pad(b)
         val plan: List<List<OutputTarget>> = when (preset) {
@@ -611,6 +620,8 @@ object Bindings {
                 pad(GamepadButton.DPAD_UP), pad(GamepadButton.DPAD_DOWN),
             )
 
+            StickPreset.MOUSE -> mouse(MouseMotion.MOVE_X, MouseMotion.MOVE_Y)
+            StickPreset.SCROLL -> mouse(MouseMotion.HWHEEL, MouseMotion.WHEEL)
             StickPreset.NONE -> List(6) { emptyList() }
         }
         var m = mappings

@@ -1,6 +1,9 @@
 package com.oleroma.gyrophone.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,11 +11,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,8 +20,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -134,41 +132,51 @@ internal fun OverrideRow(
     hint: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     children: ChildInfo? = null,
+    /** The setting's value, at the right end of the title row. */
+    value: String? = null,
     content: @Composable ColumnScope.() -> Unit = {},
 ) = Searchable(title, hint) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(if (overridden) colors.primaryContainer.copy(alpha = 0.5f) else Color.Transparent, shape)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .drawBehind {
+                if (!overridden) return@drawBehind
+                // Set here: a bar in the accent and the faintest tint, so a page of them stays calm.
+                // Drawn into the panel's margin, so its text lines up with the rows that follow the parent.
+                val out = 8.dp.toPx()
+                drawRect(GpColor.accent.copy(alpha = 0.06f), Offset(-out, 0f), Size(size.width + 2 * out, size.height))
+                drawRect(GpColor.accent, Offset(-out, 0f), Size(2.dp.toPx(), size.height))
+            }
+            .padding(vertical = 2.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                Modifier.weight(1f).padding(vertical = 4.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (overridden) colors.primary else colors.onSurface,
-            )
+        // Beside a switch the hint goes on under the title, so the row is no taller than its text.
+        val notes = @Composable {
+            if (children != null) ChildLine(children)
+            if (hint != null) {
+                Text(
+                    hint,
+                    Modifier.padding(top = 2.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        Row(Modifier.heightIn(min = if (trailing != null) GpDim.touch else 32.dp), verticalAlignment = if (trailing != null) Alignment.Top else Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(top = if (trailing != null) 12.dp else 4.dp, bottom = 4.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
+                if (trailing != null) notes()
+            }
             if (overridden && onReset != null) {
                 TextButton(onClick = onReset, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                     Text("↺ Reset")
                 }
             }
+            if (value != null) ValueText(value, overridden)
             trailing?.invoke()
         }
         content()
-        if (children != null) ChildLine(children)
-        if (hint != null) {
-            Text(
-                hint,
-                Modifier.padding(bottom = 4.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        }
+        if (trailing == null) notes()
     }
 }
 
@@ -193,7 +201,8 @@ internal fun OverrideSlider(
     onDone: (Float) -> Unit,
 ) {
     var v by remember(key, value) { mutableStateOf(value) }
-    OverrideRow(format.format(v), overridden, onReset, hint, children = children) {
+    val (name, shown) = nameAndValue(format, v)
+    OverrideRow(name, overridden, onReset, hint, children = children, value = shown) {
         Slider(
             value = v,
             onValueChange = {
@@ -210,6 +219,38 @@ internal fun OverrideSlider(
         )
     }
 }
+
+/** A slider's value beside its name, in monospace digits so it doesn't jump while dragged. */
+@Composable
+internal fun ValueText(text: String, own: Boolean = false) =
+    Text(text, Modifier.padding(start = 8.dp), color = if (own) GpColor.accent else GpColor.text, style = GpText.value, maxLines = 1)
+
+/** A slider's name and value, over it. */
+@Composable
+internal fun SliderHeader(name: String, value: String) = Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+    Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    ValueText(value)
+}
+
+/** [format]'s name and [v] in it: "Glide %.0f ms" gives "Glide" and "325 ms". One with no number ("Smoothing off") splits before "off". */
+internal fun nameAndValue(format: String, v: Float): Pair<String, String?> {
+    val at = format.indexOf('%')
+    val cut = when {
+        at > 0 -> format.lastIndexOf(' ', at)
+        format.endsWith(" off") -> format.length - " off".length
+        else -> -1
+    }
+    if (cut <= 0) return format.format(v) to null
+    return format.take(cut).trimEnd(':', ' ') to format.drop(cut + 1).format(v)
+}
+
+/** A text of a name and a value ("Line 2.5 dp") parted before its first number, "×" or "off"; no value if it has none. */
+internal fun nameAndValue(text: String): Pair<String, String> {
+    val m = VALUE_START.find(text) ?: return text to ""
+    return text.take(m.range.first).trimEnd(':', ' ') to text.drop(m.range.first).trim()
+}
+
+private val VALUE_START = Regex(" (?=× ?\\d|[-−]?\\d|off$)")
 
 /** A switch setting, highlighted when [overridden]. */
 @Composable
@@ -237,18 +278,24 @@ internal fun MsOverride(
     onReset: (() -> Unit)?,
     hint: String? = null,
     children: ChildInfo? = null,
+    /** Under the slider, drawn with the time as it is dragged. */
+    picture: (@Composable (Int) -> Unit)? = null,
     onSet: (Int) -> Unit,
-) = OverrideSlider(
-    key, "$title %.0f ms", ms.toFloat(), range.first.toFloat()..range.last.toFloat(), 10f,
-    overridden, onReset, hint, children = children,
-) { onSet(it.roundToInt()) }
+) {
+    var live by remember(key, ms) { mutableStateOf<Float?>(null) }
+    OverrideSlider(
+        key, "$title %.0f ms", ms.toFloat(), range.first.toFloat()..range.last.toFloat(), 10f,
+        overridden, onReset, hint, onLive = { live = it }, children = children,
+    ) { onSet(it.roundToInt()) }
+    if (picture != null) NotSearching { picture((live ?: ms.toFloat()).roundToInt()) }
+}
 
 /** "Reset all to …": every setting of a level back to its parent's, once confirmed. */
 @Composable
 internal fun ResetAllButton(parentName: String, enabled: Boolean, onClick: () -> Unit) {
     var asking by remember { mutableStateOf(false) }
     TextButton(onClick = { asking = true }, enabled = enabled) { Text("↺ Reset all to $parentName") }
-    if (asking) ConfirmResetAll("Every setting here goes back to $parentName's.", { asking = false }) { asking = false; onClick() }
+    if (asking) ConfirmResetAll("Every setting here goes back to $parentName.", { asking = false }) { asking = false; onClick() }
 }
 
 /** Asks before a Reset all, which [text] explains: [onConfirm] or [onDismiss]. */
